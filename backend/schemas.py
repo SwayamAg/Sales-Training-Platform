@@ -91,6 +91,7 @@ class AssessmentSubmit(BaseModel):
     assessment_id: int
     answers: dict[str, str]
     proctor_warnings: int = 0
+    duration_seconds: Optional[int] = None
 
 
 class AssessmentWindowUpdate(BaseModel):
@@ -100,6 +101,18 @@ class AssessmentWindowUpdate(BaseModel):
     duration_minutes: Optional[int] = None
     channel: Optional[str] = None
     status: Optional[str] = None
+    title: Optional[str] = None
+    pass_percent: Optional[float] = None
+    is_locked: Optional[int] = None
+
+
+class AssessmentAssignRequest(BaseModel):
+    """Who a test is for. `channel` alone means everyone in that channel;
+    `team_id` / `user_ids` add specific learners (the test channel becomes 'Global')."""
+    channel: Optional[str] = None
+    team_id: Optional[int] = None
+    user_ids: list[int] = []
+    replace: bool = True
 
 
 class LeadPracticeSubmit(BaseModel):
@@ -145,7 +158,7 @@ class BulkDeleteQuestionsRequest(BaseModel):
 
 
 class TestComposeRequest(BaseModel):
-    policy_id: int
+    policy_id: Optional[int] = None
     title: str
     channel: Optional[str] = None
     team_id: Optional[int] = None
@@ -154,6 +167,12 @@ class TestComposeRequest(BaseModel):
     active_window_end: Optional[datetime] = None
     qids: list[str]
     assigned_users: Optional[list[int]] = None
+    # Sent by the Assign dialog: assign_mode "staff" + target_users
+    assign_mode: Optional[str] = None
+    target_users: Optional[list[int]] = None
+    pass_percent: float = 70.0
+    max_marks: Optional[int] = None
+    is_locked: int = 0
     is_dynamic: bool = False
     mcq_count: int = 0
     scenario_count: int = 0
@@ -168,17 +187,20 @@ class QuestionBankReviewRequest(BaseModel):
     items: list[QuestionBankReviewItem]
 
 class LeadAssignRequest(BaseModel):
-    lead_ids: list[int]
+    lead_ids: list[int] = []
+    lead_id: Optional[int] = None  # single-lead form used by the Leads page
     channel: Optional[str] = None
     team_id: Optional[int] = None
     user_id: Optional[int] = None
+    user_ids: list[int] = []  # "Assign Individually" / multi-select staff
 
 
 class AssetAssignRequest(BaseModel):
-    asset_id: int
+    asset_id: Optional[int] = None
     channel: Optional[str] = None
     team_id: Optional[int] = None
     user_id: Optional[int] = None
+    user_ids: list[int] = []
 
 class QuestionGenerateRequest(BaseModel):
     policy_id: int

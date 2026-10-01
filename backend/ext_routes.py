@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .models import Team, User, Lead, LearningAsset, Policy
 from .schemas import TeamCreate, TeamOut, LeadAssignRequest, AssetAssignRequest
+from .services import json_id_list, resolve_target_user_ids
 from typing import List, Dict, Any
 
 router = APIRouter()
@@ -97,124 +98,61 @@ async def bulk_upload_leads(file: UploadFile = File(...), db: Session = Depends(
     db.commit()
     return {"status": "success", "leads_added": leads_added}
 
+# Profile columns copied onto each learner's practice copy of a lead
+LEAD_COPY_FIELDS = [c.name for c in Lead.__table__.columns if c.name not in ("id", "assigned_to_id")]
+
+
 @router.post("/api/admin/leads/bulk-assign")
 def bulk_assign_leads(req: LeadAssignRequest, db: Session = Depends(get_db)):
-    original_leads = db.query(Lead).filter(Lead.id.in_(req.lead_ids)).all()
+    """Give each target learner their own practice copy of every selected lead."""
+    lead_ids = req.lead_ids or ([req.lead_id] if req.lead_id else [])
+    original_leads = db.query(Lead).filter(Lead.id.in_(lead_ids)).all()
     if not original_leads:
-        return {"status": "no leads found"}
-    
-    users = []
-    if req.user_id:
-        u = db.query(User).filter(User.id == req.user_id).first()
-        if u: users.append(u)
-    elif req.team_id:
-        team = db.query(Team).filter(Team.id == req.team_id).first()
-        if team:
-            users = team.members
-    elif req.channel:
-        users = db.query(User).filter(User.channel == req.channel).all()
-        
-    if not users:
-        return {"status": "no users found to assign"}
-        
+        raise HTTPException(status_code=404, detail="No leads found")
+
+    user_ids = resolve_target_user_ids(db, req.channel, req.team_id, req.user_id, req.user_ids)
+    if not user_ids:
+        raise HTTPException(status_code=400, detail="No active learners match this assignment")
+
     added = 0
-    for user in users:
+    for uid in user_ids:
         for lead in original_leads:
-            new_lead = Lead(
-                name=lead.name,
-                masked_phone=lead.masked_phone,
-                age=lead.age,
-                cibil_score=lead.cibil_score,
-                annual_income=lead.annual_income,
-                location=lead.location,
-                segment=lead.segment,
-                category=lead.category,
-                family_profile=lead.family_profile,
-                intent=lead.intent,
-                assigned_to_id=user.id
-            )
-            db.add(new_lead)
+            if lead.assigned_to_id is None:
+                # Unassigned pool lead: hand the lead itself to the first learner
+                lead.assigned_to_id = uid
+            elif lead.assigned_to_id != uid:
+                db.add(Lead(**{f: getattr(lead, f) for f in LEAD_COPY_FIELDS}, assigned_to_id=uid))
+            else:
+                continue
             added += 1
-            
+
     db.commit()
-    return {"status": "success", "assignments_created": added}
+    return {"status": "success", "assignments_created": added, "learners": len(user_ids)}
+
 
 @router.post("/api/admin/assets/assign")
 def assign_assets(req: AssetAssignRequest, db: Session = Depends(get_db)):
-    asset = db.query(LearningAsset).filter(LearningAsset.id == req.asset_id).first()
+    asset = db.get(LearningAsset, req.asset_id) if req.asset_id else None
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
-        
-    users = []
-    if req.user_id:
-        users.append(req.user_id)
-    elif req.team_id:
-        team = db.query(Team).filter(Team.id == req.team_id).first()
-        if team:
-            users.extend([u.id for u in team.members])
-    elif req.channel:
-        channel_users = db.query(User).filter(User.channel == req.channel).all()
-        users.extend([u.id for u in channel_users])
-        
-    if not users:
-        return {"status": "no users found to assign"}
-        
-    current_assigned = []
-    if asset.assigned_to_users:
-        try:
-            current_assigned = json.loads(asset.assigned_to_users)
-        except:
-            current_assigned = []
-            
-    for uid in users:
-        if uid not in current_assigned:
-            current_assigned.append(uid)
-            
-    asset.assigned_to_users = json.dumps(current_assigned)
+    user_ids = resolve_target_user_ids(db, req.channel, req.team_id, req.user_id, req.user_ids)
+    if not user_ids:
+        raise HTTPException(status_code=400, detail="No active learners match this assignment")
+    current = json_id_list(asset.assigned_to_users)
+    asset.assigned_to_users = json.dumps(list(dict.fromkeys(current + user_ids)))
     db.commit()
-    
-    return {"status": "success", "assigned_count": len(current_assigned)}
+    return {"status": "success", "assigned_count": len(json_id_list(asset.assigned_to_users))}
 
-@router.put("/api/admin/policies/{policy_id}/archive")
-def archive_policy(policy_id: int, db: Session = Depends(get_db)):
-    policy = db.query(Policy).filter(Policy.id == policy_id).first()
-    if not policy:
-        raise HTTPException(status_code=404, detail="Policy not found")
-    policy.approval_status = "Archived"
-    db.commit()
-    return {"status": "success"}
 
 @router.put("/api/admin/policies/{policy_id}/assign")
 def assign_policy(policy_id: int, payload: AssetAssignRequest, db: Session = Depends(get_db)):
-    policy = db.query(Policy).filter(Policy.id == policy_id).first()
+    policy = db.get(Policy, policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
-    
-    existing = []
-    if policy.assigned_to_users:
-        import json
-        try:
-            existing = json.loads(policy.assigned_to_users)
-        except:
-            pass
-            
-    users_to_add = []
-    if payload.user_id:
-        users_to_add.append(payload.user_id)
-        
-    if payload.team_id:
-        from .models import Team
-        team = db.get(Team, payload.team_id)
-        if team:
-            users_to_add.extend([u.id for u in team.members])
-            
-    if payload.channel:
-        from .models import User
-        channel_users = db.query(User).filter(User.channel == payload.channel).all()
-        users_to_add.extend([u.id for u in channel_users])
-            
-    existing.extend(users_to_add)
-    import json
-    policy.assigned_to_users = json.dumps(list(set(existing)))
+    user_ids = resolve_target_user_ids(db, payload.channel, payload.team_id, payload.user_id, payload.user_ids)
+    if not user_ids:
+        raise HTTPException(status_code=400, detail="No active learners match this assignment")
+    current = json_id_list(policy.assigned_to_users)
+    policy.assigned_to_users = json.dumps(list(dict.fromkeys(current + user_ids)))
     db.commit()
-    return {"status": "success"}
+    return {"status": "success", "assigned_count": len(json_id_list(policy.assigned_to_users))}

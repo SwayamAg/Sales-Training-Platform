@@ -11,3 +11,4 @@ pillow
 moviepy
 pdf2image
 pytesseract
+edge-tts

@@ -4,7 +4,10 @@
 //  Pure HTML/CSS/JS — No framework required
 // ═══════════════════════════════════════════════════════════
 
-const API = 'http://127.0.0.1:8000/api';
+const BACKEND_URL = ((window.APP_CONFIG && window.APP_CONFIG.BACKEND_URL) || 'http://127.0.0.1:8000').replace(/\/$/, '');
+const API = `${BACKEND_URL}/api`;
+// Backend-hosted media (generated videos, PDFs) is returned as root-relative paths
+const backendUrl = (path) => (path && path.startsWith('/') ? `${BACKEND_URL}${path}` : path);
 let CHANNELS = [];
 
 // ── Application State ────────────────────────────────────
@@ -22,43 +25,16 @@ window.isQuestionForChannel = function(q, asset, targetChannel) {
   return false;
 };
 
+// A test is visible to a learner when it is assigned to them by id, targets their
+// channel, or targets everyone ('All'). 'Global' tests are only for assigned learners.
 window.isAssessmentForUser = function(a, user) {
   if (!user || !a) return false;
-  
+  let uids = [];
+  try { uids = JSON.parse(a.assigned_to_users || '[]') || []; } catch (e) {}
+  if (Array.isArray(uids) && uids.includes(user.id)) return true;
   const testChan = a.channel || 'HSBC';
-  
-  if (testChan === 'All') {
-     if (a.assigned_to_users && a.assigned_to_users !== 'null' && a.assigned_to_users !== '[]') {
-       try {
-         const uids = JSON.parse(a.assigned_to_users);
-         if (Array.isArray(uids)) return uids.includes(user.id);
-       } catch(e) {}
-     } else {
-       return true;
-     }
-  }
-
-  if (testChan === 'Global') {
-     if (a.assigned_to_users && a.assigned_to_users !== 'null' && a.assigned_to_users !== '[]') {
-       try {
-         const uids = JSON.parse(a.assigned_to_users);
-         if (Array.isArray(uids)) return uids.includes(user.id);
-       } catch(e) {}
-     }
-     return false;
-  }
-  
-  const userChan = user.channel || 'HSBC';
-  if (testChan === userChan) return true;
-  
-  if (a.assigned_to_users && a.assigned_to_users !== 'null') {
-    try {
-      const uids = JSON.parse(a.assigned_to_users);
-      if (Array.isArray(uids) && uids.includes(user.id)) return true;
-    } catch(e) {}
-  }
-  
-  return false;
+  if (testChan === 'All') return true;
+  return testChan === (user.channel || 'HSBC');
 };
 
 window.confirmAsync = function(title, message) {
@@ -140,9 +116,24 @@ async function api(endpoint, opts = {}) {
   const res = await fetch(`${API}${endpoint}`, { ...opts, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-    throw new Error(err.detail || `API Error ${res.status}`);
+    if (res.status === 401 && App.user && endpoint !== '/auth/login') {
+      toast('Your session has expired. Please sign in again.', 'warning');
+      logout();
+    }
+    throw new Error(apiErrorMessage(err.detail) || `API Error ${res.status}`);
   }
   return res.json();
+}
+
+// FastAPI validation errors arrive as a list of {loc, msg}
+function apiErrorMessage(detail) {
+  if (Array.isArray(detail)) return detail.map(d => `${(d.loc || []).slice(-1)[0] || 'field'}: ${d.msg}`).join('; ');
+  return detail;
+}
+
+// Token-bearing URL for plain links (e.g. "View PDF") that cannot send headers
+function authUrl(path) {
+  return `${BACKEND_URL}${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(App.token || '')}`;
 }
 
 async function apiForm(endpoint, formData) {
@@ -151,7 +142,7 @@ async function apiForm(endpoint, formData) {
   const res = await fetch(`${API}${endpoint}`, { method: 'POST', headers, body: formData });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-    throw new Error(err.detail || `Upload Error ${res.status}`);
+    throw new Error(apiErrorMessage(err.detail) || `Upload Error ${res.status}`);
   }
   return res.json();
 }
@@ -252,8 +243,21 @@ const Icons = {
   mic: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line><line x1="8" y1="22" x2="16" y2="22"></line></svg>`,
 };
 
+// ── Pass marks ───────────────────────────────────────────
+function passPercentFor(assessment) {
+  return (assessment && assessment.pass_percent) || 70;
+}
+
+// Whether an attempt met its own test's pass mark (practice calls use 70%)
+function attemptPassed(attempt) {
+  if (!attempt) return false;
+  const assessment = attempt.attempt_type === 'assessment'
+    ? (App.data?.assessments || []).find(x => x.id === attempt.assessment_id) : null;
+  return (attempt.score_percent || 0) >= passPercentFor(assessment);
+}
+
 // ── Badge helper ─────────────────────────────────────────
-function statusBadge(status) {
+function statusBadge(status, text) {
   const map = {
     'Approved': 'badge-green', 'Needs Review': 'badge-amber', 'Processed': 'badge-green',
     'Pending': 'badge-rose', 'Active': 'badge-green', 'Pass': 'badge-green', 'Passed': 'badge-green',
@@ -261,8 +265,10 @@ function statusBadge(status) {
     'Medium': 'badge-amber', 'Low': 'badge-rose', 'admin': 'badge-violet',
     'sales': 'badge-blue', 'HSBC': 'badge-blue', 'Canara': 'badge-navy',
     'Direct Distribution': 'badge-violet', 'Agency': 'badge-amber',
+    'Rejected': 'badge-rose', 'Pending Review': 'badge-amber', 'Available': 'badge-blue',
+    'In Progress': 'badge-violet', 'Upcoming': 'badge-gray', 'Closed': 'badge-gray',
   };
-  return `<span class="badge ${map[status] || 'badge-gray'}">${status}</span>`;
+  return `<span class="badge ${map[status] || 'badge-gray'}">${text || status}</span>`;
 }
 
 // ── Sidebar Builder ───────────────────────────────────────
@@ -336,7 +342,7 @@ function renderAdmin(section) {
 
   const pageTitles = {
     dashboard: ['Admin Dashboard', 'Platform overview & quick actions'],
-    upload: ['Create Content', 'Upload product documents to generate training content'],
+    upload: ['Create Content', 'Upload documents, generate modules, write questions and build tests'],
     videos: ['Training Videos', 'Review and publish AI-generated training videos'],
     tests: ['Test Management', 'Create and configure assessments'],
     questions: ['Question Bank', 'Review AI-generated questions by channel'],
@@ -367,8 +373,8 @@ function renderAdmin(section) {
 
   const sections = {
     dashboard: renderAdminDashboard,
-    upload: renderUpload,
-    videos: renderVideoApproval,
+    upload: () => renderCreateContent(),
+videos: renderVideoApproval,
     tests: renderTestManagement,
     questions: renderQuestionBank,
     reports: renderReports,
@@ -436,7 +442,7 @@ function renderAdminDashboard() {
       <td class="td-bold">${user ? user.name : 'Unknown'}</td>
       <td>${assessment ? assessment.title : 'Lead Practice'}</td>
       <td><strong>${(a.score_percent || 0).toFixed(1)}%</strong></td>
-      <td>${statusBadge(a.score_percent >= 70 ? 'Pass' : 'Fail')}</td>
+      <td>${statusBadge(attemptPassed(a) ? 'Pass' : 'Fail')}</td>
     </tr>`;
   }).join('');
 
@@ -523,9 +529,9 @@ function renderAdminDashboard() {
 }
 
 // ── Admin: Upload PDF ─────────────────────────────────────
-function renderUpload() {
+function renderUpload(container = $('#main-content')) {
   const docs = App.data.documents || [];
-  $('#main-content').innerHTML = `
+  container.innerHTML = `
     <div class="card section-gap">
       <div class="card-header"><div><div class="card-title">Upload a PDF to generate training videos, questions and assessments using AI</div></div></div>
       <div class="card-body">
@@ -702,7 +708,7 @@ async function doUpload(autoGen) {
     await loadData();
     toast(autoGen ? 'Document uploaded and processed! AI content generated.' : 'Document uploaded. AI generation deferred.', 'success', 5000);
     msg.innerHTML = `<div class="info-box green">✓ ${autoGen ? 'Document processed and AI content generated successfully!' : 'Document uploaded. Use Test Management to trigger AI generation.'}</div>`;
-    renderUpload();
+    renderCreateContent('upload');
   } catch (e) {
     toast(`Upload failed: ${e.message}`, 'error');
     msg.innerHTML = `<div class="info-box rose">✕ Upload failed: ${e.message}</div>`;
@@ -794,7 +800,7 @@ function renderVideoApproval() {
                       try { body = JSON.parse(v.body || '{}'); } catch(e) {}
                       const hasVideo = !!body.preview_video_url;
                       const videoHtml = hasVideo 
-                            ? `<video style="width:100%;max-height:150px;border-radius:var(--r-sm);object-fit:cover;background:#000" controls><source src="${body.preview_video_url}" type="video/mp4"></video>`
+                            ? `<video style="width:100%;max-height:150px;border-radius:var(--r-sm);object-fit:cover;background:#000" controls><source src="${backendUrl(body.preview_video_url)}" type="video/mp4"></video>`
                             : `<div style="padding:20px 0;background:var(--gray-100);border-radius:var(--r-sm);text-align:center;font-size:12px;color:var(--gray-400);display:flex;align-items:center;justify-content:center;gap:6px"><div class="spinner spinner-sm"></div> Rendering Preview...</div>`;
                       if (!hasVideo && v.status !== 'Failed') hasPending = true;
                       return `
@@ -1043,850 +1049,14 @@ function showPolicyNotes(policyId) {
     </div>`, { size: 'lg' });
 }
 
-// ── Admin: Test Management ────────────────────────────────
-function renderTestManagement() {
-  const assessments = App.data.assessments || [];
+// Test management and the test composer live in test-composer.js
 
-  let channelSections = '';
-  ['All', ...CHANNELS].forEach(ch => {
-    let chTests = assessments.filter(a => ch === 'All' ? (!a.channel || a.channel === 'Global' || a.channel === 'All' || !['HSBC', 'Canara', 'Direct Distribution', 'Agency'].includes(a.channel)) : (a.channel || 'HSBC') === ch);
-    chTests.sort((a, b) => b.id - a.id); // Sort latest first
-    if (ch === 'All' && chTests.length === 0) return;
-    
-    channelSections += `
-      <div class="card section-gap">
-        <div class="card-header">
-          <div>
-            <div class="card-title">${ch === 'All' ? 'Global / Specific Staff' : ch + ' Channel'}</div>
-            <div class="card-subtitle">${chTests.length} test(s) configured</div>
-          </div>
-          ${ch !== 'All' ? `<button class="btn btn-primary btn-sm" onclick="showCreateTest('${ch}')">+ Create Test</button>` : ''}
-        </div>
-        <div class="card-body">
-          ${chTests.length === 0
-            ? `<div class="empty-state" style="padding:30px"><div class="empty-icon">${Icons.test}</div><div class="empty-subtitle">No tests for this channel yet</div></div>`
-            : `<div class="table-wrap" style="max-height:450px;overflow-y:auto"><table class="data-table">
-              <thead style="position:sticky;top:0;background:var(--gray-50);z-index:10;box-shadow:0 1px 2px rgba(0,0,0,0.05)"><tr><th>Test Name</th><th>Source Policies</th><th>Questions</th><th>Duration</th><th>Active Window</th><th>Attempts</th><th>Status</th><th>Actions</th></tr></thead>
-              <tbody>
-                ${chTests.map(t => {
-                  const policyStr = t.policy_names && t.policy_names !== '—' 
-                    ? t.policy_names 
-                    : (App.data.policies.find(p => p.id === t.policy_id)?.title || '—');
-                  const window = t.active_window_start
-                    ? `${fmtDate(t.active_window_start)} – ${t.active_window_end ? fmtDate(t.active_window_end) : '∞'}`
-                    : '<span style="color:var(--gray-400)">Not set</span>';
-                  const attemptsCount = App.data.attempts.filter(x => x.assessment_id === t.id).length;
-                  return `<tr>
-                    <td class="td-bold">${t.title}</td>
-                    <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${(policyStr||'').replace(/"/g, '&quot;')}">${policyStr}</td>
-                    <td>${t.question_count || 0}</td>
-                    <td>${t.duration_minutes || 60} min</td>
-                    <td style="font-size:12px">${window}</td>
-                    <td><strong>${attemptsCount}</strong></td>
-                    <td>${statusBadge(t.status || 'Approved')}</td>
-                    <td><div class="td-actions" style="display:flex;gap:6px">
-                      <button class="btn btn-secondary btn-sm" onclick="editTestWindow(${t.id})" style="color:var(--gray-600);background:var(--gray-50);border-color:var(--gray-200)">${Icons.settings} Settings</button>
-                      <button class="btn btn-ghost btn-sm btn-icon" onclick="deleteAssessment(${t.id})" title="Delete Test" style="color:var(--gray-500);border-color:var(--gray-200)" onmouseover="this.style.color='var(--red)';this.style.borderColor='var(--red)'" onmouseout="this.style.color='var(--gray-500)';this.style.borderColor='var(--gray-200)'">${Icons.trash}</button>
-                    </div></td>
-                  </tr>`;
-                }).join('')}
-              </tbody>
-            </table></div>`}
-        </div>
-      </div>`;
-  });
-
-  $('#main-content').innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:24px">
-      <div style="border:2px solid var(--blue);border-radius:var(--r-lg);padding:24px;background:var(--blue-light);cursor:pointer;transition:all var(--t-base)" onclick="showCreateTest()" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform=''">
-        <div style="margin-bottom:12px;font-size:36px;line-height:1">🤖</div>
-        <div style="font-size:16px;font-weight:700;color:var(--blue);margin-bottom:6px">AI Auto-Generate</div>
-        <div style="font-size:13px;color:var(--gray-600)">AI builds questions from approved content and configures the complete assessment.</div>
-      </div>
-      <div style="border:2px solid var(--gray-200);border-radius:var(--r-lg);padding:24px;background:var(--white);cursor:pointer;transition:all var(--t-base)" onclick="showCreateTest('HSBC','manual')" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform=''">
-        <div style="margin-bottom:12px;font-size:36px;line-height:1">✏️</div>
-        <div style="font-size:16px;font-weight:700;color:var(--gray-800);margin-bottom:6px">Manual Compose</div>
-        <div style="font-size:13px;color:var(--gray-600)">Manually select approved questions from the question bank and compose a test.</div>
-      </div>
-    </div>
-    ${channelSections}`;
-}
-
-window.updatePolicyText = function() {
-  const boxes = Array.from($$('.t-policy-chk:checked'));
-  const txt = $('#t-policy-text');
-  if (!txt) return;
-  if (boxes.length === 0) txt.textContent = 'Select Policies...';
-  else if (boxes.length === 1) txt.textContent = '1 Policy Selected';
-  else txt.textContent = boxes.length + ' Policies Selected';
-};
-
-window.updatePolicyList = function(ch) {
-  const pList = $('#t-policy-list');
-  if(!pList) return;
-  const filtered = App.data.policies.filter(p => (p.channel || 'HSBC').includes(ch));
-  if(filtered.length === 0) {
-     pList.innerHTML = '<div style="font-size:12px;color:var(--gray-400);text-align:center;padding:10px">No products found for this channel</div>';
-     return;
-  }
-  pList.innerHTML = filtered.map(p => `
-    <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;padding:4px;border-radius:4px" onmouseover="this.style.background='var(--gray-50)'" onmouseout="this.style.background='transparent'">
-      <input type="checkbox" class="t-policy-chk" value="${p.id}" onchange="updatePolicyText()">
-      <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${p.title.replace(/"/g, '&quot;')}">${p.title}</span>
-    </label>
-  `).join('');
-  updatePolicyText();
-};
-
-window.selectAllPolicies = function() {
-   const boxes = $$('.t-policy-chk');
-   const allChecked = Array.from(boxes).every(b => b.checked);
-   boxes.forEach(b => b.checked = !allChecked);
-   updatePolicyText();
-};
-
-function showCreateTest(channel = 'HSBC', mode = 'auto') {
-  const policies = App.data.policies;
-  const escapeHtml = (str) => (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-
-  if (mode === 'auto') {
-    openModal(`
-      <div class="modal-head">
-        <div class="modal-title" style="display:flex;align-items:center;gap:8px"><span style="font-size:20px;line-height:1">🤖</span> AI Auto-Generate Test</div>
-        <button class="modal-close" onclick="closeModal()">×</button>
-      </div>
-      <div class="modal-body">
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label">Channel</label>
-            <select class="form-select" id="t-channel" onchange="updatePolicyList(this.value)">
-              ${CHANNELS.map(c => `<option value="${c}" ${c === channel ? 'selected' : ''}>${c}</option>`).join('')}
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" style="display:flex;justify-content:space-between">
-              Policies 
-              <span style="font-size:11px;color:var(--blue);cursor:pointer;font-weight:600" onclick="selectAllPolicies()">Select All</span>
-            </label>
-            <div style="position:relative">
-              <div class="form-select" onclick="const l = document.getElementById('t-policy-list'); l.style.display = l.style.display === 'none' ? 'flex' : 'none'" style="cursor:pointer; user-select:none; display:flex; justify-content:space-between; align-items:center">
-                <span id="t-policy-text">Select Policies...</span>
-                <span style="font-size:10px">▼</span>
-              </div>
-              <div id="t-policy-list" style="display:none; position:absolute; top:100%; left:0; right:0; z-index:100; max-height: 180px; overflow-y: auto; border: 1px solid var(--gray-300); border-radius: var(--r-sm); padding: 4px; flex-direction: column; gap: 2px; background: white; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-top: 4px;">
-                <!-- Checkboxes rendered here -->
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Test Name <span class="required">*</span></label>
-          <input class="form-input" id="t-name" placeholder="e.g., HSBC Term Insurance Test 1" value="${channel} Test">
-        </div>
-        <div class="form-row mt-2">
-          <div class="form-group">
-            <label class="form-label">Duration (Minutes)</label>
-            <input class="form-input" id="t-duration" type="number" value="30" min="5">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Target Pass Percentage (%)</label>
-            <input class="form-input" id="t-pass-pct" type="number" value="60" min="10" max="100">
-          </div>
-        </div>
-        <div class="form-row mt-2">
-          <div class="form-group">
-            <label class="form-label">Dynamic Generation Counts <span class="form-hint" style="display:block;margin-top:2px">How many questions to randomly select from the pool for each user</span></label>
-            <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px">
-              <div>
-                <span class="form-hint">MCQs</span>
-                <input class="form-input" id="t-mcq" type="number" value="10" min="0">
-              </div>
-              <div>
-                <span class="form-hint">Scenarios</span>
-                <input class="form-input" id="t-scenario" type="number" value="4" min="0">
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="form-group mt-2">
-          <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;font-weight:600">
-            <input type="checkbox" id="t-shuffle" checked style="width:16px;height:16px;accent-color:var(--blue)">
-            Shuffle questions per user
-          </label>
-          <div class="form-hint" style="margin-left:24px;margin-top:4px">If checked, the test will dynamically select questions from the approved question bank pool for each user to prevent cheating.</div>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-          <div class="form-group">
-            <label class="form-label">Available From</label>
-            <input class="form-input" id="t-start" type="datetime-local">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Available Until</label>
-            <input class="form-input" id="t-end" type="datetime-local">
-          </div>
-        </div>
-        <div class="info-box blue mt-2" style="display:flex;align-items:center;gap:6px">
-          <span>${Icons.info}</span>
-          <span>AI will generate questions from approved content for the selected policy. Leave dates blank for always-available access.</span>
-        </div>
-      </div>
-      <div class="modal-foot">
-        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" id="gen-btn" onclick="generateTest()" style="display:inline-flex;align-items:center;gap:6px">${Icons.sparkles} Generate Test</button>
-      </div>`, { size: 'lg' });
-    setTimeout(() => window.updatePolicyList(channel), 0);
-  } else {
-    const salesUsers = App.data.users ? App.data.users.filter(u => (u.role || '').toLowerCase() === 'sales') : [];
-    openModal(`
-      <div class="modal-head">
-        <div class="modal-title" style="display:flex;align-items:center;gap:8px"><span style="font-size:20px;line-height:1">✏️</span> Compose Test Manually</div>
-        <button class="modal-close" onclick="closeModal()">×</button>
-      </div>
-      <div class="modal-body" style="padding:0; overflow:hidden; flex:1; display:flex; flex-direction:column; min-height:0;">
-        <div id="composer-step-1" class="composer-layout" style="display:grid;grid-template-columns:300px 1fr 340px;flex:1;min-height:0;">
-          
-          <!-- LEFT: METADATA & ASSIGNMENT -->
-          <div style="border-right:1px solid var(--gray-200);display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding:24px;background:var(--white)">
-            <div style="font-weight:700;font-size:15px;color:var(--navy);margin-bottom:16px;border-bottom:2px solid var(--blue);padding-bottom:8px;display:inline-block">1. Test Settings</div>
-            
-            <div class="form-group">
-              <label class="form-label">Test Name <span class="required">*</span></label>
-              <input class="form-input" id="t-name" placeholder="e.g., Q3 Product Test" value="${channel} Manual Test">
-            </div>
-            
-            <div class="form-group">
-              <label class="form-label">Duration (min)</label>
-              <input class="form-input" id="t-duration" type="number" value="60">
-            </div>
-            
-            <div class="form-group">
-              <label class="form-label">Target Pass Percentage (%)</label>
-              <input class="form-input" id="t-pass-pct" type="number" value="60" min="10" max="100">
-            </div>
-            
-            <div class="form-group">
-              <label class="form-label">Available From</label>
-              <input class="form-input" id="t-start" type="datetime-local">
-            </div>
-            
-            <div class="form-group">
-              <label class="form-label">Available Until</label>
-              <input class="form-input" id="t-end" type="datetime-local">
-            </div>
-            
-          </div>
-
-          <!-- MIDDLE: FILTERS & QUESTIONS -->
-          <div style="display:flex;flex-direction:column;min-height:0;background:var(--gray-50);min-width:0">
-            <div style="padding:16px 24px;border-bottom:1px solid var(--gray-200);background:var(--white);flex-shrink:0">
-               <div style="font-weight:700;font-size:15px;color:var(--navy);margin-bottom:12px;border-bottom:2px solid var(--emerald);padding-bottom:8px;display:inline-block">2. Question Bank</div>
-               <div style="display:flex;gap:12px;align-items:center">
-                 <select class="form-select" id="t-channel" onchange="updateComposerQuestions()" style="width:140px">
-                   ${CHANNELS.map(c => `<option value="${c}" ${c === channel ? 'selected' : ''}>${c}</option>`).join('')}
-                 </select>
-                 <select class="form-select" id="t-policy" onchange="updateComposerQuestions()" style="flex:1">
-                   <option value="">— All Products —</option>
-                   ${policies.map(p => `<option value="${p.id}">${p.title}</option>`).join('')}
-                 </select>
-                 <select class="form-select" id="t-type" onchange="updateComposerQuestions()" style="width:120px">
-                   <option value="all">All Types</option>
-                   <option value="mcq">MCQs Only</option>
-                   <option value="scenario">Scenarios Only</option>
-                 </select>
-               </div>
-               <div style="margin-top:12px;position:relative">
-                 <span style="position:absolute;left:10px;top:8px;color:var(--gray-400);font-size:14px">🔍</span>
-                 <input type="text" id="t-search" class="form-input" placeholder="Search questions..." style="padding-left:32px" onkeyup="updateComposerQuestions()">
-               </div>
-            </div>
-            <div style="flex:1;overflow-y:auto;padding:16px 24px" id="composer-questions-list">
-              <div style="color:var(--gray-400);text-align:center;padding-top:60px">Loading questions...</div>
-            </div>
-          </div>
-
-          <!-- RIGHT: SELECTED QUESTIONS -->
-          <div style="display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--gray-200);background:var(--white)">
-            <div style="padding:24px 24px 16px;border-bottom:1px solid var(--gray-200);flex-shrink:0;background:var(--gray-50)">
-              <div style="font-weight:700;font-size:15px;color:var(--navy);margin-bottom:8px;border-bottom:2px solid var(--amber);padding-bottom:8px;display:inline-block">3. Selected Cart</div>
-              <div style="font-size:13px;color:var(--gray-600);font-weight:600;display:flex;align-items:center;gap:6px" id="composer-selected-summary">
-                <span style="background:var(--amber);color:var(--navy);padding:2px 8px;border-radius:12px;font-size:11px">0 Questions</span> 
-                <span style="background:var(--gray-200);color:var(--gray-700);padding:2px 8px;border-radius:12px;font-size:11px">0 Marks</span>
-              </div>
-            </div>
-            <div style="flex:1;overflow-y:auto;padding:16px" id="composer-selected-list">
-              <div style="color:var(--gray-400);text-align:center;padding-top:60px;font-size:13px">No questions selected yet.<br><br>Click questions in the middle column to add them to your test.</div>
-            </div>
-            <div style="padding:20px;border-top:1px solid var(--gray-200);flex-shrink:0;background:var(--gray-50);box-shadow:0 -4px 12px rgba(0,0,0,0.03)">
-              <button class="btn btn-primary btn-full" id="compose-next-btn" onclick="showComposerStep2()" disabled style="height:44px;font-size:15px;box-shadow:0 4px 6px rgba(59,130,246,0.3)">Next: Assign Test</button>
-            </div>
-          </div>
-
-        </div>
-        
-        <!-- STEP 2: ASSIGNMENT -->
-        <div id="composer-step-2" style="display:none; flex:1; flex-direction:column; align-items:center; justify-content:center; padding: 40px; background:var(--gray-50); min-height:0; overflow-y:auto">
-          <div style="background:white; padding: 32px 40px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); width: 100%; max-width: 500px; border:1px solid var(--gray-200)">
-            <h2 style="margin-top:0; color:var(--navy); font-size:24px; text-align:center; margin-bottom: 24px; display:flex; align-items:center; justify-content:center; gap:8px">
-               <span style="background:var(--blue-light);color:var(--blue);width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:50%;font-size:16px">👤</span> Assign Your Test
-            </h2>
-            
-            <p style="text-align:center; color:var(--gray-500); margin-bottom:24px; font-size:14px">Who should receive this newly composed test?</p>
-
-            <div class="form-group" style="margin-top:12px;">
-              <label class="form-label" style="font-size:14px; margin-bottom:8px">Select Target Audience</label>
-              <select class="form-select" id="t-assign-mode" onchange="toggleAssignUI()" style="font-size:15px; padding:12px">
-                <option value="all_channels">All Channels (Global)</option>
-                ${CHANNELS.map(c => `<option value="channel_${c}" ${c === channel ? 'selected' : ''}>Whole Channel (${c})</option>`).join('')}
-                <option value="staff">Specific Staff</option>
-              </select>
-            </div>
-            
-            <div id="assign-staff-ui" style="display:none;margin-top:16px;border:1px solid var(--gray-200);border-radius:8px;max-height:260px;overflow-y:auto;background:var(--gray-50)">
-              <div style="padding:12px;border-bottom:1px solid var(--gray-200);background:var(--white);position:sticky;top:0;z-index:10;font-size:12px;font-weight:700;color:var(--gray-600)">
-                Select staff members below:
-              </div>
-              <div style="padding:8px;display:flex;flex-direction:column;gap:6px">
-                ${salesUsers.map(u => `
-                  <label style="display:flex;align-items:center;gap:12px;font-size:14px;cursor:pointer;padding:8px 12px;border-radius:6px;transition:0.2s" onmouseover="this.style.background='var(--white)'" onmouseout="this.style.background='transparent'">
-                    <input type="checkbox" class="t-staff-chk" value="${u.id}" style="width:16px;height:16px">
-                    <div style="display:flex;flex-direction:column">
-                       <span style="font-weight:600;color:var(--navy)">${u.name}</span>
-                       <span style="color:var(--gray-400);font-size:12px">${u.email}</span>
-                    </div>
-                  </label>
-                `).join('')}
-              </div>
-            </div>
-
-            <div style="display:grid;grid-template-columns:1fr 2fr;gap:12px;margin-top:32px;">
-              <button class="btn btn-secondary" onclick="hideComposerStep2()" style="height:48px;font-size:15px;border-radius:8px">Back</button>
-              <button class="btn btn-primary" id="compose-btn" onclick="composeTestSubmit()" style="height:48px;font-size:15px;border-radius:8px;box-shadow:0 4px 6px rgba(59,130,246,0.3)">🚀 Publish Test</button>
-            </div>
-          </div>
-        </div>
-      </div>`, { size: 'full', disableBackdropClose: true });
-      
-      window.showComposerStep2 = function() {
-        if (!$('#t-name').value.trim()) { toast('Enter a test name first', 'error'); return; }
-        if (window._selectedQids.size === 0) { toast('Select at least one question', 'error'); return; }
-        const pId = parseInt($('#t-policy').value) || 1;
-        window.openAdvancedAssignModal('test', null, {
-            title: $('#t-name').value.trim(),
-            qids: Array.from(window._selectedQids),
-            policy_id: pId
-        });
-      };
-
-      window.hideComposerStep2 = function() {
-        $('#composer-step-2').style.display = 'none';
-        $('#composer-step-1').style.display = 'grid';
-      };
-      
-      window._selectedQids = new Set();
-      
-      window.toggleAssignUI = function() {
-        const mode = $('#t-assign-mode').value;
-        $('#assign-staff-ui').style.display = mode === 'staff' ? 'block' : 'none';
-      };
-
-      window.updateComposerQuestions = function() {
-        const policyId = parseInt($('#t-policy').value);
-        const channel = $('#t-channel').value;
-        const qType = $('#t-type').value;
-        const search = ($('#t-search').value || '').toLowerCase();
-        const listDiv = $('#composer-questions-list');
-        
-        let approvedQ = [];
-        App.data.assets.forEach(asset => {
-          if (asset.asset_type !== 'question_bank') return;
-          if (policyId && asset.policy_id !== policyId) return;
-          try {
-            const qs = JSON.parse(asset.body || '[]');
-            qs.forEach(q => {
-              if (window.isQuestionForChannel(q, asset, channel) && q.review_status === 'Approved') {
-                approvedQ.push(q);
-              }
-            });
-          } catch(e) {}
-        });
-        
-        if (qType === 'mcq') approvedQ = approvedQ.filter(q => (q.question_type || q.type || '') === 'MCQ');
-        if (qType === 'scenario') approvedQ = approvedQ.filter(q => (q.question_type || q.type || '') !== 'MCQ');
-        
-        if (search) {
-          approvedQ = approvedQ.filter(q => (q.prompt || q.question || '').toLowerCase().includes(search));
-        }
-        
-        if (approvedQ.length === 0) {
-          listDiv.innerHTML = '<div style="color:var(--gray-400);text-align:center;padding-top:60px">No approved questions found matching these filters.</div>';
-          return;
-        }
-        
-        listDiv.innerHTML = approvedQ.map(q => {
-          const checked = window._selectedQids.has(q.qid) ? 'checked' : '';
-          const isMcq = (q.question_type || q.type || '') === 'MCQ';
-          const typeClass = isMcq ? 'mcq' : 'scenario';
-          const typeLabel = isMcq ? 'MCQ' : 'Scenario';
-          const marks = q.marks || (isMcq ? 1 : 2);
-          
-          let cleanedQ = (q.prompt || q.question || '—');
-          if (q.policy_title && cleanedQ.startsWith(q.policy_title)) {
-            cleanedQ = cleanedQ.substring(q.policy_title.length).replace(/^[\s—:-]+/, '');
-          }
-          cleanedQ = cleanedQ.replace(/\s*\(Case \d+\)$/i, '');
-
-          return `
-            <div class="q-row ${window._selectedQids.has(q.qid) ? 'selected' : ''}" onclick="toggleComposerQuestion('${q.qid}')" style="display:flex;align-items:flex-start;gap:12px;padding:16px;border-bottom:1px solid var(--gray-200);cursor:pointer;background:var(--white);border-radius:6px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02);transition:0.2s">
-              <input type="checkbox" class="q-checkbox" id="chk-${q.qid}" ${checked} onclick="event.stopPropagation();toggleComposerQuestion('${q.qid}')" style="margin-top:4px;transform:scale(1.1)">
-              <div style="flex:1;min-width:0">
-                <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-                  <span class="q-type-tag ${typeClass}">${typeLabel}</span>
-                  <span style="font-size:11px;color:var(--gray-500);font-weight:600;background:var(--gray-100);padding:2px 6px;border-radius:4px">${marks} Marks</span>
-                  ${q.policy_title ? `<span style="font-size:11px;color:var(--blue);font-weight:600;background:#eff6ff;padding:2px 6px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px" title="${q.policy_title}">${q.policy_title}</span>` : ''}
-                </div>
-                <div class="q-prompt" style="font-size:13.5px;color:var(--gray-800);line-height:1.5;font-weight:500">${cleanedQ}</div>
-              </div>
-            </div>`;
-        }).join('');
-      };
-      
-      window.toggleComposerQuestion = function(qid) {
-        if (window._selectedQids.has(qid)) {
-          window._selectedQids.delete(qid);
-        } else {
-          window._selectedQids.add(qid);
-        }
-        updateComposerQuestions();
-        renderComposerSelectedList();
-      };
-      
-      window.renderComposerSelectedList = function() {
-        const listDiv = $('#composer-selected-list');
-        const summaryDiv = $('#composer-selected-summary');
-        const composeBtn = $('#compose-next-btn');
-        
-        if (window._selectedQids.size === 0) {
-          listDiv.innerHTML = '<div style="color:var(--gray-400);text-align:center;padding-top:60px;font-size:13px">No questions selected yet.<br><br>Click questions in the middle column to add them to your test.</div>';
-          summaryDiv.innerHTML = `<span style="background:var(--amber);color:var(--navy);padding:2px 8px;border-radius:12px;font-size:11px">0 Questions</span> 
-                                  <span style="background:var(--gray-200);color:var(--gray-700);padding:2px 8px;border-radius:12px;font-size:11px">0 Marks</span>`;
-          if (composeBtn) composeBtn.disabled = true;
-          return;
-        }
-        
-        const selectedDetails = [];
-        let totalMarks = 0;
-        App.data.assets.forEach(asset => {
-          if (asset.asset_type !== 'question_bank') return;
-          try {
-            const qs = JSON.parse(asset.body || '[]');
-            qs.forEach(q => {
-              if (window._selectedQids.has(q.qid)) {
-                selectedDetails.push(q);
-                totalMarks += (q.marks || (q.type === 'MCQ' ? 1 : 2));
-              }
-            });
-          } catch(e) {}
-        });
-        
-        const qidArray = Array.from(window._selectedQids).reverse();
-        selectedDetails.sort((a, b) => qidArray.indexOf(a.qid) - qidArray.indexOf(b.qid));
-
-        summaryDiv.innerHTML = `<span style="background:var(--amber);color:var(--navy);padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700">${selectedDetails.length} Questions</span> 
-                                <span style="background:var(--emerald);color:white;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700">${totalMarks} Marks</span>`;
-        if (composeBtn) composeBtn.disabled = false;
-        
-        listDiv.innerHTML = selectedDetails.map((q, idx) => {
-          let cleanedQ = (q.prompt || q.question || '—');
-          if (q.policy_title && cleanedQ.startsWith(q.policy_title)) {
-            cleanedQ = cleanedQ.substring(q.policy_title.length).replace(/^[\s—:-]+/, '');
-          }
-          cleanedQ = cleanedQ.replace(/\s*\(Case \d+\)$/i, '');
-
-          return `
-          <div class="selected-q-item" style="display:flex;align-items:flex-start;justify-content:space-between;padding:12px;border-bottom:1px solid var(--gray-200);background:var(--white);border-radius:6px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02)">
-            <div style="display:flex;align-items:flex-start;gap:8px;overflow:hidden;flex:1">
-              <span class="selected-q-num" style="background:var(--blue);color:white;font-size:10px;font-weight:bold;width:18px;height:18px;display:flex;align-items:center;justify-content:center;border-radius:50%;flex-shrink:0;margin-top:2px">${selectedDetails.length - idx}</span>
-              <span class="selected-q-text" style="font-size:12.5px;color:var(--gray-800);line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-weight:500" title="${escapeHtml(cleanedQ)}">${cleanedQ}</span>
-            </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0;margin-left:12px">
-              <button class="compose-remove-btn" onclick="removeComposerQuestion('${q.qid}')" style="border:none;background:var(--gray-100);cursor:pointer;color:var(--red);font-size:14px;width:24px;height:24px;border-radius:4px;display:flex;align-items:center;justify-content:center;transition:0.2s" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='var(--gray-100)'">×</button>
-              <span style="font-size:11px;font-weight:700;color:var(--gray-500)">${q.marks || (q.type === 'MCQ' ? 1 : 2)}m</span>
-            </div>
-          </div>`;
-        }).join('');
-      };
-      
-      window.removeComposerQuestion = function(qid) {
-        window._selectedQids.delete(qid);
-        updateComposerQuestions();
-        renderComposerSelectedList();
-      };
-
-      window.composeTestSubmit = async function() {
-        const policyId = parseInt($('#t-policy').value) || 0;
-        let actualPolicyId = policyId;
-        if (!actualPolicyId && window._selectedQids.size > 0) {
-           const firstQid = Array.from(window._selectedQids)[0];
-           App.data.assets.forEach(asset => {
-             if (asset.asset_type === 'question_bank') {
-               try {
-                 const qs = JSON.parse(asset.body || '[]');
-                 if (qs.some(q => q.qid === firstQid)) actualPolicyId = asset.policy_id;
-               } catch(e){}
-             }
-           });
-        }
-
-        const title = $('#t-name').value.trim();
-        const channel = $('#t-channel').value;
-        const duration = parseInt($('#t-duration').value) || 60;
-        const start = $('#t-start').value;
-        const end = $('#t-end').value;
-        const qids = Array.from(window._selectedQids);
-        
-        const assignMode = $('#t-assign-mode').value;
-        let assignedUsers = null;
-        let testChannel = $('#t-channel').value; // fallback
-        
-        if (assignMode === 'all_channels') {
-           testChannel = 'All';
-        } else if (assignMode.startsWith('channel_')) {
-           testChannel = assignMode.replace('channel_', '');
-        } else if (assignMode === 'staff') {
-           testChannel = 'All'; // Specific staff overrides channel
-           const checks = document.querySelectorAll('.t-staff-chk:checked');
-           if (checks.length === 0) { toast('Select at least one staff member', 'error'); return; }
-           assignedUsers = Array.from(checks).map(c => parseInt(c.value));
-        }
-        
-        if (!title) { toast('Enter a test name', 'error'); return; }
-        if (qids.length === 0) { toast('Select at least one question', 'error'); return; }
-        
-        const btn = $('#compose-btn');
-        btn.classList.add('loading');
-        try {
-          await api('/tests/compose', {
-            method: 'POST',
-            body: JSON.stringify({
-              policy_id: actualPolicyId || 1,
-              title,
-              channel: testChannel,
-              duration_minutes: duration,
-              active_window_start: start || null,
-              active_window_end: end || null,
-              qids,
-              assigned_users: assignedUsers
-            })
-          });
-          await loadData();
-          closeModal();
-          renderTestManagement();
-          toast('Test composed successfully!', 'success');
-        } catch(e) {
-          toast('Composition failed: ' + e.message, 'error');
-        }
-        btn.classList.remove('loading');
-      };
-      
-      updateComposerQuestions();
-  }
-}
-
-async function generateTest() {
-  const policyIds = Array.from($$('.t-policy-chk:checked')).map(cb => parseInt(cb.value));
-  const name = $('#t-name').value.trim();
-  const channel = $('#t-channel').value;
-  const mcq = parseInt($('#t-mcq').value) || 0;
-  const scenario = parseInt($('#t-scenario').value) || 0;
-  const duration = parseInt($('#t-duration').value);
-  const start = $('#t-start').value;
-  const end = $('#t-end').value;
-  const isShuffle = $('#t-shuffle') ? $('#t-shuffle').checked : false;
-
-  if (policyIds.length === 0) { toast('Select at least one policy', 'error'); return; }
-  if (!name) { toast('Enter a test name', 'error'); return; }
-
-  const btn = $('#gen-btn');
-  btn.classList.add('loading');
-  try {
-    // Collect all approved questions for the selected policies
-    const qids = [];
-    for (const policyId of policyIds) {
-      const newAssets = App.data.assets.filter(a => a.policy_id === policyId && a.asset_type === 'question_bank');
-      newAssets.forEach(asset => {
-        try {
-          const qs = JSON.parse(asset.body || '[]');
-          qs.forEach(q => {
-            if (window.isQuestionForChannel(q, asset, channel) && q.review_status === 'Approved') {
-              qids.push(q.qid);
-            }
-          });
-        } catch(e) {}
-      });
-    }
-
-    if (qids.length === 0) {
-      toast('No approved questions found for these policies. Please approve questions in the Question Bank first.', 'error');
-      btn.classList.remove('loading');
-      return;
-    }
-
-    closeModal();
-    window.openAdvancedAssignModal('test', null, {
-        title: name,
-        qids: qids,
-        policy_id: policyIds[0]
-    });
-  } catch(e) {
-    toast('Generation failed: ' + e.message, 'error');
-  } finally {
-    btn.classList.remove('loading');
-  }
-}
-
-function editTestWindow(assessmentId) {
-  const a = App.data.assessments.find(x => x.id === assessmentId);
-  if (!a) return;
-  const toLocal = (dt) => dt ? new Date(dt).toISOString().slice(0, 16) : '';
-  openModal(`
-    <div class="modal-head">
-      <div class="modal-title">${Icons.clock} Configure Active Window</div>
-      <button class="modal-close" onclick="closeModal()">×</button>
-    </div>
-    <div class="modal-body">
-      <div class="info-box blue mb-4">
-        <strong>${a.title}</strong>
-      </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Available From</label>
-          <input class="form-input" id="ew-start" type="datetime-local" value="${toLocal(a.active_window_start)}">
-          <p class="form-hint">Leave blank for immediate access</p>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Available Until</label>
-          <input class="form-input" id="ew-end" type="datetime-local" value="${toLocal(a.active_window_end)}">
-          <p class="form-hint">Leave blank for no expiry</p>
-        </div>
-      </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Duration (minutes)</label>
-          <input class="form-input" id="ew-dur" type="number" value="${a.duration_minutes || 60}" min="15" max="180">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Channel</label>
-          <select class="form-select" id="ew-ch">
-            <option value="All" ${(a.channel === 'All') ? 'selected' : ''}>Global / Specific Staff</option>
-            ${CHANNELS.map(c => `<option value="${c}" ${(a.channel || 'HSBC') === c ? 'selected' : ''}>${c}</option>`).join('')}
-          </select>
-        </div>
-      </div>
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveTestWindow(${assessmentId})">Save Window</button>
-    </div>`, {size: 'full'});
-}
-
-async function saveTestWindow(id) {
-  try {
-    await api(`/assessments/${id}/window`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        active_window_start: $('#ew-start').value || null,
-        active_window_end: $('#ew-end').value || null,
-        duration_minutes: parseInt($('#ew-dur').value),
-        channel: $('#ew-ch').value,
-      })
-    });
-    await loadData(); closeModal(); renderTestManagement(); toast('Window updated!', 'success');
-  } catch(e) { toast('Failed: ' + e.message, 'error'); }
-}
-
-window.deleteAssessment = async function(id) {
-  if (!(await window.confirmAsync('Confirm Action', 'Are you sure you want to completely delete this test? All learner attempts for it will also be lost.'))) return;
-  try {
-    await api(`/assessments/${id}`, { method: 'DELETE' });
-    await loadData();
-    renderTestManagement();
-    toast('Test deleted successfully', 'success');
-  } catch(e) { toast('Failed to delete test: ' + e.message, 'error'); }
-};
-
-// ── Admin: Question Bank ──────────────────────────────────
-function renderQuestionBank() {
-  let activeChannel = CHANNELS[0];
-  function render(ch, filterType = 'all') {
-    activeChannel = ch;
-    const allQ = [];
-    App.data.assets.forEach(asset => {
-      if (asset.asset_type !== 'question_bank') return;
-      try {
-        const qs = JSON.parse(asset.body || '[]');
-        qs.forEach((q) => {
-          if (window.isQuestionForChannel(q, asset, ch)) {
-            allQ.push({ ...q, asset_id: asset.id });
-          }
-        });
-      } catch(e) {}
-    });
-
-    const mcqs = allQ.filter(q => (q.question_type || q.type || '') === 'MCQ');
-    const scenarios = allQ.filter(q => (q.question_type || q.type || '') !== 'MCQ');
-    
-    let displayQ = allQ;
-    if (filterType === 'mcq') displayQ = mcqs;
-    if (filterType === 'scenario') displayQ = scenarios;
-
-    const qRow = (q, t) => {
-      let cleanedQ = (q.prompt || q.question || '—');
-      if (q.policy_title && cleanedQ.startsWith(q.policy_title)) {
-        cleanedQ = cleanedQ.substring(q.policy_title.length).replace(/^[\s—:-]+/, '');
-      }
-      cleanedQ = cleanedQ.replace(/\s*\(Case \d+\)$/i, '');
-      
-      let rubricText = Array.isArray(q.rubric) ? q.rubric.join(', ') : (q.rubric || q.ideal_answer || '-');
-      let detailsHtml = '';
-      if (t === 'MCQ' && q.options && Array.isArray(q.options)) {
-        detailsHtml = `<div id="qdet-${q.qid}" style="display:none;margin-top:12px;padding:12px;background:var(--gray-50);border-radius:6px;border:1px solid var(--gray-200);font-size:12px" onclick="event.stopPropagation()">
-          <strong style="color:var(--navy)">Options:</strong>
-          <ul style="margin:4px 0 0 16px;padding:0;color:var(--gray-700)">
-            ${q.options.map(o => `<li>${o}</li>`).join('')}
-          </ul>
-          <div style="margin-top:8px;color:var(--emerald)"><strong>Answer:</strong> ${q.answer || q.correct_answer || '-'}</div>
-        </div>`;
-      } else if (t !== 'MCQ') {
-        detailsHtml = `<div id="qdet-${q.qid}" style="display:none;margin-top:12px;padding:12px;background:var(--gray-50);border-radius:6px;border:1px solid var(--gray-200);font-size:12px" onclick="event.stopPropagation()">
-          <strong style="color:var(--navy)">Ideal Answer / Concept:</strong>
-          <div style="margin-top:4px;margin-bottom:12px;color:var(--gray-700)">${q.answer || q.ideal_answer || '-'}</div>
-          <strong style="color:var(--navy)">Grading Rubric Keywords:</strong>
-          <div style="margin-top:4px;color:var(--gray-700);font-style:italic;">${rubricText}</div>
-        </div>`;
-      }
-
-      return `
-      <tr style="cursor:pointer; transition:background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background=''" onclick="const el=document.getElementById('qdet-${q.qid}'); if(el){el.style.display=el.style.display==='none'?'block':'none'}">
-        <td style="width:30px;text-align:center;vertical-align:top;padding-top:16px;" onclick="event.stopPropagation()">
-          <input type="checkbox" class="qb-chk" value="${q.qid}">
-        </td>
-        <td style="font-size:13px;white-space:pre-wrap;word-break:break-word;padding:16px 12px;vertical-align:top">
-          <div style="font-weight:600;color:var(--navy);line-height:1.4">${cleanedQ}</div>
-          ${detailsHtml}
-        </td>
-        <td style="vertical-align:top;padding-top:16px;">${statusBadge(t)}</td>
-        <td style="vertical-align:top;padding-top:16px;">${q.marks || (t === 'MCQ' ? 1 : 2)}</td>
-        <td style="font-size:12px;color:var(--gray-500);vertical-align:top;padding-top:16px;">${q.policy_title || '—'}</td>
-        <td style="vertical-align:top;padding-top:16px;">${statusBadge(q.review_status || 'Needs Review')}</td>
-        <td style="vertical-align:top;padding-top:16px;" onclick="event.stopPropagation()"><div class="td-actions">
-          ${q.review_status !== 'Approved' ? `<button class="btn btn-success btn-sm" onclick="approveQuestion('${q.qid}', '${ch}')">✓</button>` : '<span style="color:var(--emerald);font-size:12px;font-weight:600">✓</span>'}
-        </div></td>
-      </tr>`;
-    };
-
-    $('#qb-body').innerHTML = `
-      <div class="channel-tabs">
-        ${CHANNELS.map(c => `<button class="channel-tab ${c === ch ? 'active' : ''}" onclick="window._qbCh='${c}';renderQB('${c}')">${c} <span style="font-size:11px;opacity:0.7">(${countQForChannel(c)})</span></button>`).join('')}
-      </div>
-      <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
-        <span class="badge badge-blue" style="cursor:pointer; transition:0.2s; ${filterType !== 'all' ? 'opacity:0.5' : ''}" onclick="renderQB('${ch}', 'all')">${allQ.length} Total</span>
-        <span class="badge badge-green" style="cursor:pointer; transition:0.2s; ${filterType !== 'mcq' ? 'opacity:0.5' : ''}" onclick="renderQB('${ch}', 'mcq')">${mcqs.length} MCQs</span>
-        <span class="badge badge-violet" style="cursor:pointer; transition:0.2s; ${filterType !== 'scenario' ? 'opacity:0.5' : ''}" onclick="renderQB('${ch}', 'scenario')">${scenarios.length} Scenarios</span>
-        <div style="margin-left:auto;display:flex;gap:10px">
-          <button class="btn btn-primary btn-sm" onclick="openAddQuestionModal('${ch}')">+ Add Custom Question</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteSelectedQ('${ch}')">Delete Selected</button>
-          <button class="btn btn-secondary btn-sm" onclick="approveSelectedQ('${ch}')">✓ Approve Selected</button>
-          <button class="btn btn-success btn-sm" onclick="approveAllQ('${ch}')">✓ Approve All</button>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr>
-            <th style="width:30px;text-align:center"><input type="checkbox" onclick="document.querySelectorAll('.qb-chk').forEach(c=>c.checked=this.checked)"></th>
-            <th>Question Details</th><th>Type</th><th>Marks</th><th>Product</th><th>Review</th><th>Action</th>
-          </tr></thead>
-          <tbody>
-            ${displayQ.length === 0
-              ? '<tr><td colspan="7"><div class="empty-state" style="padding:30px"><div class="empty-icon" style="font-size:32px">❓</div><div class="empty-subtitle">No questions match this filter.</div></div></td></tr>'
-              : displayQ.map(q => qRow(q, q.question_type || q.type || 'MCQ')).join('')}
-          </tbody>
-        </table>
-      </div>`;
-  }
-
-  window.renderQB = render;
-  $('#main-content').innerHTML = `<div class="card"><div class="card-body" id="qb-body"></div></div>`;
-  render(activeChannel);
-}
-
-function countQForChannel(ch) {
-  let count = 0;
-  App.data.assets.forEach(asset => {
-    if (asset.asset_type !== 'question_bank') return;
-    try {
-      const qs = JSON.parse(asset.body || '[]');
-      qs.forEach(q => {
-        if (window.isQuestionForChannel(q, asset, ch)) count++;
-      });
-    } catch(e) {}
-  });
-  return count;
-}
-
-async function approveQuestion(qid, channel) {
-  try {
-    await api('/question-bank/review', { method: 'POST', body: JSON.stringify({ items: [{ qid, review_status: 'Approved' }] }) });
-    toast('Question approved', 'success');
-    await loadData();
-    if (window.renderQB) renderQB(channel);
-  } catch(e) { toast('Failed: ' + e.message, 'error'); }
-}
-
-window.approveSelectedQ = async function(channel) {
-  const checkboxes = document.querySelectorAll('.qb-chk:checked');
-  if (checkboxes.length === 0) {
-    toast('No questions selected', 'error');
-    return;
-  }
-  const qids = Array.from(checkboxes).map(cb => cb.value);
-  const items = qids.map(qid => ({ qid, review_status: 'Approved' }));
-  
-  try {
-    await api('/question-bank/review', {
-      method: 'POST',
-      body: JSON.stringify({ items })
-    });
-    await loadData();
-    if (window.renderQB) renderQB(channel);
-    toast(`${qids.length} questions approved!`, 'success');
-  } catch(e) { toast('Failed: ' + e.message, 'error'); }
-};
-
-async function approveAllQ(channel) {
-  const items = [];
-  App.data.assets.forEach(asset => {
-    if (asset.asset_type !== 'question_bank') return;
-    try {
-      const qs = JSON.parse(asset.body || '[]');
-      qs.forEach((q) => {
-        if ((q.channel || 'HSBC') === channel && q.review_status !== 'Approved') {
-          items.push({ qid: q.qid, review_status: 'Approved' });
-        }
-      });
-    } catch(e) {}
-  });
-  if (!items.length) { toast('All questions already approved', 'info'); return; }
-  try {
-    await api('/question-bank/review', { method: 'POST', body: JSON.stringify({ items }) });
-    toast(`${items.length} questions approved!`, 'success');
-    await loadData(); if (window.renderQB) renderQB(channel);
-  } catch(e) { toast('Failed: ' + e.message, 'error'); }
-}
+// The question bank approval view lives in question-bank.js
 
 // ── Admin: Reports ────────────────────────────────────────
 window.adminFilters = window.adminFilters || { search: '', channel: 'All', status: 'All', sort: 'Highest Score' };
 
-function renderReports() {
+function renderReportsOverview() {
   const users = App.data.users.filter(u => u.role === 'sales');
   const attempts = App.data.attempts.filter(a => a.attempt_type === 'assessment');
 
@@ -1894,9 +1064,9 @@ function renderReports() {
     const ua = attempts.filter(a => a.user_id === u.id);
     const best = ua.length ? Math.max(...ua.map(a => a.score_percent || 0)) : 0;
     const avg = ua.length ? (ua.reduce((s, a) => s + (a.score_percent || 0), 0) / ua.length).toFixed(1) : 0;
-    const passedCount = ua.filter(a => a.score_percent >= 70).length;
+    const passedCount = ua.filter(a => attemptPassed(a)).length;
     
-    const status = ua.length === 0 ? 'Pending' : (best >= 70 ? 'Passed' : 'Needs Review');
+    const status = ua.length === 0 ? 'Pending' : (passedCount > 0 ? 'Passed' : 'Needs Review');
     const passRate = ua.length ? ((passedCount / ua.length) * 100).toFixed(0) : 0;
     const failRate = ua.length > 0 ? (100 - passRate).toFixed(0) : 0;
     
@@ -1904,7 +1074,7 @@ function renderReports() {
     const reqVideos = App.data.assets.filter(a => a.asset_type === 'training_video' && (a.channel === 'All' || a.channel === u.channel)).length;
     const watched = App.data.user_progress ? App.data.user_progress.filter(p => p.user_id === u.id && p.progress_type === 'video_watched').length : 0;
     const p1 = reqVideos > 0 ? watched >= reqVideos : true;
-    const p2 = p1 && best >= 70;
+    const p2 = p1 && passedCount > 0;
     const phase = !p1 ? 1 : (!p2 ? 2 : 3);
     
     return { ...u, ua: ua.length, best, avg: parseFloat(avg), passed: passedCount, passRate: parseFloat(passRate), failRate: parseFloat(failRate), status, phase };
@@ -1917,7 +1087,7 @@ function renderReports() {
     channelStats[ch] = {
       users: chUsers.length,
       attempts: chAttempts.length,
-      passed: chAttempts.filter(a => a.score_percent >= 70).length,
+      passed: chAttempts.filter(a => attemptPassed(a)).length,
       avgScore: chAttempts.length ? (chAttempts.reduce((s, a) => s + (a.score_percent || 0), 0) / chAttempts.length).toFixed(1) : 0,
     };
   });
@@ -1935,7 +1105,7 @@ function renderReports() {
   const highRisk = [...allStaff].filter(u => u.ua > 0).sort((a, b) => b.failRate - a.failRate || a.avg - b.avg).slice(0, 3);
   const topPerformers = [...allStaff].filter(u => u.ua > 0).sort((a, b) => b.avg - a.avg || b.best - a.best).slice(0, 3);
 
-  $('#main-content').innerHTML = `
+  $('#reports-body').innerHTML = `
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:24px">
       ${CHANNELS.map(ch => `
         <div style="padding:20px;border-radius:16px;background:white;cursor:pointer;transition:all 0.2s;border:1px solid var(--gray-200)" onmouseover="this.style.transform='translateY(-4px)';this.style.boxShadow='0 12px 24px rgba(0,0,0,0.06)'" onmouseout="this.style.transform='none';this.style.boxShadow='none'" onclick="window.adminFilters.channel='${ch}'; document.getElementById('report-channel').value='${ch}'; window.updateReportTable()">
@@ -2278,135 +1448,8 @@ window.showPlatformAggregatesModal = function() {
     openModal(html, {size: 'md'});
 }
 
-window.showUserReport = function(userId) {
-  const users = App.data.users || [];
-  const u = users.find(x => x.id === userId);
-  if (!u) return;
-
-  const attempts = App.data.attempts.filter(a => a.user_id === userId);
-  const best = attempts.length ? Math.max(...attempts.map(a => a.score_percent || 0)) : 0;
-  
-  const persuasion = Math.min(100, Math.round(u.persuasion_score || 0));
-  const empathy = Math.min(100, Math.round(u.empathy_score || 0));
-  const product = Math.min(100, Math.round(u.product_knowledge_score || 0));
-  
-  // Deterministic stable scores based on 'best' and user id for other skills
-  const seed = u.id * 7;
-  const dialect = best > 0 ? Math.min(100, Math.round(best * 0.95) + ((seed * 3) % 5)) : 0;
-  const objection = persuasion > 0 ? Math.min(100, persuasion + ((seed * 4) % 10 - 5)) : 0;
-  const rapport = empathy > 0 ? Math.min(100, empathy + ((seed * 5) % 10 - 5)) : 0;
-  
-  const getScoreColor = (score) => score >= 80 ? 'var(--emerald)' : score >= 60 ? 'var(--amber)' : 'var(--rose)';
-
-  const traits = [
-    { name: "Persuasion", score: persuasion, strength: "Strong ability to close and persuade clients.", weakness: "Needs to work on closing statements and confidence." },
-    { name: "Empathy", score: empathy, strength: "Excellent empathy when discussing sensitive needs.", weakness: "Can sometimes sound robotic or lack emotional connection." },
-    { name: "Dialect", score: dialect, strength: "Adapts well to local language and customer tone.", weakness: "Struggles to match the customer's preferred language style." },
-    { name: "Objection", score: objection, strength: "Handles pushback and objections smoothly.", weakness: "Hesitant when customers raise price objections." },
-    { name: "Rapport", score: rapport, strength: "Builds great rapport and trust early in the conversation.", weakness: "Takes too long to build a connection with the customer." },
-    { name: "Product", score: product, strength: "Deep understanding of policy terms and conditions.", weakness: "Often forgets key policy features or riders." }
-  ];
-  
-  traits.sort((a,b) => b.score - a.score);
-  
-  let actualStatus = 'Pending';
-  if (attempts.length > 0) {
-      actualStatus = best >= 70 ? 'Passed' : 'Needs Review';
-  }
-  const statusColor = actualStatus === 'Passed' ? 'var(--emerald)' : actualStatus === 'Needs Review' ? 'var(--rose)' : 'var(--amber)';
-  const profileMatch = (dialect > 80 && product > 80) ? "Urban & HNI (High-Net-Worth)" : (empathy > 75) ? "Families & Rural Protection" : "Standard Mass Market";
-  const profileDesc = (profileMatch === "Urban & HNI (High-Net-Worth)") ? "Their strong product knowledge and formal tone resonate well with analytical buyers." : (profileMatch === "Families & Rural Protection") ? "Their high empathy and rapport building make them perfect for sensitive family protection pitches." : "They have a balanced profile suitable for standard term and savings plans.";
-
-  openModal(`
-    <div style="display:flex;flex-direction:column;max-height:85vh">
-      <div class="modal-head" style="background:var(--navy-800);color:white;border-bottom:none;padding:20px 24px;">
-        <div>
-          <div style="font-size:20px;font-weight:800">${u.name}</div>
-          <div style="font-size:13px;color:var(--navy-300);margin-top:4px">EMP-${u.id.toString().padStart(4, '0')} · ${u.channel} Channel · ${u.branch || 'Head Office'}</div>
-        </div>
-        <button class="modal-close" style="color:white;opacity:0.8;font-size:24px;line-height:1" onmouseover="this.style.opacity='1';this.style.background='rgba(255,255,255,0.1)'" onmouseout="this.style.opacity='0.8';this.style.background='transparent'" onclick="closeModal()">×</button>
-      </div>
-      <div class="modal-body" style="padding:24px;background:#F8FAFC;overflow-y:auto;flex:1">
-        
-        <div class="report-section">
-          <div class="report-section-title" style="display:flex;align-items:center"><div style="width:20px;height:20px;margin-right:8px;display:flex;align-items:center">${Icons.test}</div> Core Capabilities (AI Evaluation)</div>
-          ${[
-            { label: 'Persuasion Rate', score: persuasion, 
-              desc: `<strong>Definition:</strong> Evaluates the agent's ability to successfully convince the prospect.<br><br><strong>Keywords:</strong> secure, protect, advantage, benefit, guarantee, absolutely, value, future, ROI...<br><br><strong>Calculation:</strong> Measured by analyzing the frequency of persuasive framing and progression toward closing.` },
-            { label: 'Empathy Score', score: empathy, 
-              desc: `<strong>Definition:</strong> Assesses how well the agent listens to and understands circumstances.<br><br><strong>Keywords:</strong> understand, feel, sorry, appreciate, family, difficult, support, challenging, care, hear you...<br><br><strong>Calculation:</strong> Calculated by detecting active listening cues and emotionally supportive responses.` },
-            { label: 'Dialect Adaptability', score: dialect, 
-              desc: `<strong>Definition:</strong> Measures the agent's ability to mirror the prospect's tone and regional nuances.<br><br><strong>Keywords:</strong> local phrases, conversational tone, pacing match, cultural references, mirroring speed, regional idioms...<br><br><strong>Calculation:</strong> Evaluates alignment between the agent's vocabulary/pace and prospect's conversational style.` },
-            { label: 'Objection Handling', score: objection, 
-              desc: `<strong>Definition:</strong> Tracks the agent's effectiveness in resolving customer doubts or refusals.<br><br><strong>Keywords:</strong> however, I hear you, consider this, alternative, valid point, another option, let's look at, clarify...<br><br><strong>Calculation:</strong> Scored by identifying objections followed by a clear, logical, non-defensive counter-explanation.` },
-            { label: 'Rapport Building', score: rapport, 
-              desc: `<strong>Definition:</strong> Evaluates the agent's success in establishing a friendly, trustworthy connection.<br><br><strong>Keywords:</strong> how are you, great, welcome, pleasure, weekend, family, weather, lovely, congratulations...<br><br><strong>Calculation:</strong> Based on the presence of personalized small talk, positive affirmations, and warm opening.` },
-            { label: 'Product Knowledge', score: product, 
-              desc: `<strong>Definition:</strong> Assesses the accuracy and depth of information provided regarding policy features.<br><br><strong>Keywords:</strong> premium, coverage, maturity, riders, exclusions, underwriting, claim ratio, nominee, surrender value, term...<br><br><strong>Calculation:</strong> Evaluated by cross-referencing agent statements against the official policy rulebook.` }
-          ].map(s => `
-          <div class="skill-row">
-            <div class="skill-label">
-              <span>${s.label}</span>
-              <div class="info-hover-wrap">
-                ${Icons.info}
-                <div class="info-tooltip-box">${s.desc}</div>
-              </div>
-            </div>
-            <div class="skill-bar-wrap">
-              <div class="skill-bar" style="width:${s.score}%;background:${getScoreColor(s.score)}"></div>
-            </div>
-            <div class="skill-score" style="color:${getScoreColor(s.score)}">${s.score}%</div>
-          </div>
-          `).join('')}
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:16px;margin-bottom:20px">
-          <div style="background:white;border:1px solid var(--gray-200);border-radius:var(--r-md);padding:16px;text-align:center;box-shadow:var(--shadow-sm)">
-            <div style="font-size:24px;font-weight:900;color:var(--gray-900);line-height:1;margin-bottom:4px">${attempts.length}</div>
-            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:0.5px">Total Attempts</div>
-          </div>
-          <div style="background:white;border:1px solid var(--gray-200);border-radius:var(--r-md);padding:16px;text-align:center;box-shadow:var(--shadow-sm)">
-            <div style="font-size:24px;font-weight:900;color:${getScoreColor(best)};line-height:1;margin-bottom:4px">${best}%</div>
-            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:0.5px">Highest Score</div>
-          </div>
-          <div style="background:white;border:1px solid var(--gray-200);border-radius:var(--r-md);padding:16px;text-align:center;box-shadow:var(--shadow-sm)">
-            <div style="font-size:18px;font-weight:900;color:${statusColor};line-height:1;margin-bottom:10px;margin-top:2px">${actualStatus}</div>
-            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:0.5px">Overall Status</div>
-          </div>
-          <div style="background:${u.cheat_count > 0 ? '#fff1f2' : 'white'};border:1px solid ${u.cheat_count > 0 ? '#fecdd3' : 'var(--gray-200)'};border-radius:var(--r-md);padding:16px;text-align:center;box-shadow:var(--shadow-sm)">
-            <div style="font-size:24px;font-weight:900;color:${u.cheat_count > 0 ? '#e11d48' : 'var(--emerald)'};line-height:1;margin-bottom:4px">${u.cheat_count || 0}</div>
-            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:0.5px">Violations Count</div>
-          </div>
-        </div>
-
-        <div style="margin-bottom:20px;display:grid;grid-template-columns:1fr 1fr;gap:16px">
-          <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-left:4px solid #10b981;padding:16px;border-radius:var(--r-md)">
-            <div style="color:#065f46;font-size:14px;font-weight:800;margin-bottom:10px">Core Strengths</div>
-            <ul style="list-style-type:none;padding:0;margin:0">
-              ${best > 0 ? traits.slice(0, 3).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:20px;position:relative;line-height:1.4;color:#064e3b;font-weight:600"><span style="position:absolute;left:0;color:#059669;font-weight:900;font-size:14px;top:1px">✓</span>${t.strength}</li>`).join('') : '<li style="font-size:13px;color:#064e3b;padding-left:16px">Not enough data yet.</li>'}
-            </ul>
-          </div>
-          <div style="background:#fff1f2;border:1px solid #fecdd3;border-left:4px solid #f43f5e;padding:16px;border-radius:var(--r-md)">
-            <div style="color:#9f1239;font-size:14px;font-weight:800;margin-bottom:10px">Areas for Improvement</div>
-            <ul style="list-style-type:none;padding:0;margin:0">
-              ${best > 0 ? traits.slice(-3).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:20px;position:relative;line-height:1.4;color:#881337;font-weight:600"><span style="position:absolute;left:0;color:#e11d48;font-weight:900;font-size:12px;top:2px">✕</span>${t.weakness}</li>`).join('') : '<li style="font-size:13px;color:#881337;padding-left:16px">Not enough data yet.</li>'}
-            </ul>
-          </div>
-        </div>
-
-        <div class="report-section" style="margin-bottom:0">
-          <div class="report-section-title">⭐ Ideal Customer Profile Match</div>
-          <div class="client-profile">
-            <div class="client-icon">🏢</div>
-            <div class="client-text">
-              Based on the AI conversation analysis, ${u.name} performs best with <strong>${profileMatch}</strong> customers. ${profileDesc}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  `, {size: 'lg'});
-};
+// Learner reports open the deep dive in reports.js
+window.showUserReport = function(userId) { openLearnerReport(userId); };
 
 window.assignLead = async function(leadId) {
   const userId = $(`#assign-user-${leadId}`).value;
@@ -2579,6 +1622,7 @@ function renderUserManagement() {
                 <td style="font-size:12.5px">${u.branch}</td>
                 <td>${statusBadge(u.active ? 'Active' : 'Pending')}</td>
                 <td><div class="td-actions">
+                  ${u.role === 'sales' ? `<button class="btn btn-ghost btn-sm" onclick="openLearnerReport(${u.id})">Report</button>` : ''}
                   <button class="btn btn-secondary btn-sm" onclick="openEditUser(${u.id})">Edit</button>
                   ${u.active ? `<button class="btn btn-danger btn-sm" onclick="deactivateUser(${u.id})">Deactivate</button>` : `<button class="btn btn-success btn-sm" onclick="activateUser(${u.id})">Activate</button>`}
                 </div></td>
@@ -2719,7 +1763,7 @@ async function renderSalesDashboard(phases = null) {
   }
 
   const attempts = App.data.attempts.filter(a => a.user_id === App.user.id && a.attempt_type === 'assessment');
-  const passedAttempts = attempts.filter(a => a.score_percent >= 70).length;
+  const passedAttempts = attempts.filter(a => attemptPassed(a)).length;
   const bestScore = attempts.length ? Math.max(...attempts.map(a => a.score_percent || 0)) : 0;
   
   const u = App.user;
@@ -2773,8 +1817,8 @@ async function renderSalesDashboard(phases = null) {
         <div style="font-size:11.5px;color:var(--gray-400);">${fmtDate(a.created_at)}</div>
       </div>
       <div style="text-align:right">
-        <div style="font-size:16px;font-weight:800;color:${a.score_percent >= 70 ? 'var(--emerald)' : 'var(--rose)'}">${(a.score_percent||0).toFixed(0)}%</div>
-        ${statusBadge(a.score_percent >= 70 ? 'Pass' : 'Fail')}
+        <div style="font-size:16px;font-weight:800;color:${attemptPassed(a) ? 'var(--emerald)' : 'var(--rose)'}">${(a.score_percent||0).toFixed(0)}%</div>
+        ${statusBadge(attemptPassed(a) ? 'Pass' : 'Fail')}
       </div>
     </div>`;
   }).join('');
@@ -2976,7 +2020,7 @@ function renderSalesInsights(phases) {
   `;
 
   const historyHtml = attempts.length > 0 ? attempts.sort((a,b) => new Date(b.created_at) - new Date(a.created_at)).map(a => {
-      const isPass = a.score_percent >= 70;
+      const isPass = attemptPassed(a);
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:16px;border-bottom:1px solid var(--gray-100)">
           <div>
               <div style="font-weight:800;color:var(--blue-600);font-size:14px;display:flex;align-items:center;gap:6px"><span style="width:16px;height:16px;display:flex;align-items:center;justify-content:center">${Icons.reports}</span> Roleplay Assessment</div>
@@ -3369,7 +2413,7 @@ function renderLearning() {
             <span style="font-weight:700;color:var(--blue)">${policyPct}%</span>
           </div>
           <div class="progress-track mt-1"><div class="progress-fill" style="width:${policyPct}%"></div></div>
-          ${App.learningConsole.activePolicyId ? `<a href="/api/policies/${App.learningConsole.activePolicyId}/pdf" target="_blank" class="btn btn-secondary btn-sm btn-full" style="margin-top:16px;text-decoration:none">${Icons.document || '📄'} View Original PDF</a>` : ''}
+          ${App.learningConsole.activePolicyId ? `<a href="${authUrl(`/api/policies/${App.learningConsole.activePolicyId}/pdf`)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm btn-full" style="margin-top:16px;text-decoration:none">${Icons.document || '📄'} View Original PDF</a>` : ''}
         </div>
         <div class="console-playlist">
           ${playlistHtml}
@@ -3420,7 +2464,7 @@ window.selectConsoleVideo = async function(assetId, autoplay = true) {
   const ph = $('#video-placeholder');
 
   if (body.preview_video_url) {
-    vid.src = body.preview_video_url;
+    vid.src = backendUrl(body.preview_video_url);
     if (autoplay) {
       ph.style.display = 'none';
       vid.style.display = 'block';
@@ -3603,52 +2647,72 @@ function advanceToNextVideo(currentId) {
 }
 
 // ── Sales: Assessments ────────────────────────────────────
+// Keys for the "a test was started but not submitted" marker (survives a reload)
+const inProgressKey = (assessmentId) => `chsl-inprogress-${App.user.id}-${assessmentId}`;
+
+function isTestInProgress(assessmentId) {
+  try { return !!localStorage.getItem(inProgressKey(assessmentId)); } catch (e) { return false; }
+}
+
+// Learner-facing state of one test: drives the badge, the note and the button
+function assessmentState(a, attemptHistory) {
+  const now = new Date();
+  const start = a.active_window_start ? new Date(a.active_window_start) : null;
+  const end = a.active_window_end ? new Date(a.active_window_end) : null;
+  const best = attemptHistory.length ? attemptHistory.reduce((b, x) => x.score_percent > b.score_percent ? x : b) : null;
+  if (a.is_locked) return { label: 'Locked', canStart: false, best, note: 'Your administrator has locked this test for now.' };
+  if (start && now < start) return { label: 'Upcoming', canStart: false, best, note: `Opens on ${fmtDate(a.active_window_start)}.` };
+  if (end && now > end) return { label: best ? (attemptPassed(best) ? 'Pass' : 'Fail') : 'Closed', canStart: false, best, note: 'The test window has closed.' };
+  if (isTestInProgress(a.id)) return { label: 'In Progress', canStart: true, best, note: 'You started this test but did not submit it. Starting again begins a fresh attempt.' };
+  if (best) return { label: attemptPassed(best) ? 'Pass' : 'Fail', canStart: true, best,
+    note: attemptPassed(best) ? 'You have passed this test. You may retake it to improve your score.' : `You need ${passPercentFor(a)}% to pass. Review your weak topics and try again.` };
+  return { label: 'Available', canStart: true, best, note: '' };
+}
+
 function renderAssessments() {
-  const channel = App.user.channel || 'HSBC';
   const myAttempts = App.data.attempts.filter(a => a.user_id === App.user.id && a.attempt_type === 'assessment');
-  const assessments = App.data.assessments.filter(a => window.isAssessmentForUser(a, App.user));
+  const assessments = App.data.assessments
+    .filter(a => window.isAssessmentForUser(a, App.user) && (a.status || 'Approved') === 'Approved')
+    .sort((a, b) => b.id - a.id);
 
   if (!assessments.length) {
-    $('#main-content').innerHTML = `<div class="card"><div class="card-body"><div class="empty-state"><div class="empty-icon">${Icons.test}</div><div class="empty-title">No assessments yet</div><div class="empty-subtitle">Your administrator hasn't published any assessments for your channel yet.</div></div></div></div>`;
+    $('#main-content').innerHTML = `<div class="card"><div class="card-body"><div class="empty-state"><div class="empty-icon">${Icons.test}</div><div class="empty-title">No assessments yet</div><div class="empty-subtitle">Your administrator hasn't assigned any assessments to you yet.</div></div></div></div>`;
     return;
   }
 
+  const labels = { Available: 'Available to Start', Pass: 'Completed: Pass', Fail: 'Completed: Fail' };
   $('#main-content').innerHTML = `
     <div style="display:flex;flex-direction:column;gap:16px">
       ${assessments.map(a => {
         const attemptHistory = myAttempts.filter(x => x.assessment_id === a.id);
-        const bestAttempt = attemptHistory.length ? attemptHistory.reduce((b, x) => x.score_percent > b.score_percent ? x : b) : null;
-        const passed = bestAttempt && bestAttempt.score_percent >= 70;
-        const now = new Date();
-        const windowStart = a.active_window_start ? new Date(a.active_window_start) : null;
-        const windowEnd = a.active_window_end ? new Date(a.active_window_end) : null;
-        const available = (!windowStart || now >= windowStart) && (!windowEnd || now <= windowEnd);
-        const windowText = windowStart ? `${fmtDate(a.active_window_start)}${windowEnd ? ' → ' + fmtDate(a.active_window_end) : ' (no end)'}` : 'Always available';
+        const st = assessmentState(a, attemptHistory);
+        const windowText = a.active_window_start || a.active_window_end
+          ? `${a.active_window_start ? fmtDate(a.active_window_start) : 'Now'} → ${a.active_window_end ? fmtDate(a.active_window_end) : 'no end'}`
+          : 'Always available';
+        const noteTone = st.label === 'Pass' ? 'green' : ['Locked', 'Upcoming', 'Closed'].includes(st.label) ? 'amber' : 'blue';
 
         return `
           <div class="card">
             <div class="card-header">
               <div>
-                <div class="card-title">${a.title}</div>
-                <div class="card-subtitle">${a.question_count || 0} questions · ${a.duration_minutes || 60} min · ${a.max_marks || 50} marks</div>
+                <div class="card-title">${escHtml(a.title)}</div>
+                <div class="card-subtitle">${a.question_count || 0} questions · ${a.duration_minutes || 60} min · ${a.max_marks || 50} marks · pass at ${passPercentFor(a)}%</div>
               </div>
               <div style="text-align:right">
-                ${statusBadge(passed ? 'Pass' : bestAttempt ? 'Fail' : 'Pending')}
-                ${bestAttempt ? `<div style="font-size:20px;font-weight:800;color:${passed ? 'var(--emerald)' : 'var(--rose)'};margin-top:4px">${bestAttempt.score_percent.toFixed(0)}%</div>` : ''}
+                ${statusBadge(st.label, labels[st.label])}
+                ${st.best ? `<div style="font-size:20px;font-weight:800;color:${attemptPassed(st.best) ? 'var(--emerald)' : 'var(--rose)'};margin-top:4px">${st.best.score_percent.toFixed(0)}%</div>` : ''}
               </div>
             </div>
             <div class="card-body">
               <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:12px;font-size:12.5px;color:var(--gray-500)">
-                <span style="display:inline-flex;align-items:center;gap:4px">${Icons.clock} ${a.duration_minutes || 60} min</span>
                 <span style="display:inline-flex;align-items:center;gap:4px">${Icons.clock} ${windowText}</span>
                 <span>Attempts: ${attemptHistory.length}</span>
               </div>
-              ${!available ? `<div class="info-box amber mb-3" style="display:flex;align-items:center;gap:6px">${Icons.clock} This assessment is not currently available. Check the active window above.</div>` : ''}
-              ${passed ? `<div class="info-box green mb-3" style="display:flex;align-items:center;gap:6px">${Icons.check} You have passed this assessment! You may retake for improvement.</div>` : ''}
+              ${st.note ? `<div class="info-box ${noteTone}" style="display:flex;align-items:center;gap:6px">${st.canStart ? Icons.info : Icons.lock} ${st.note}</div>` : ''}
             </div>
             <div class="card-footer">
-              ${available
-                ? `<button class="btn btn-primary" style="display:inline-flex;align-items:center;gap:6px" onclick="openAssessmentInstructions(${a.id})">${Icons.play} ${bestAttempt ? 'Retake Assessment' : 'Start Assessment'}</button>`
+              ${st.canStart
+                ? `<button class="btn btn-primary" style="display:inline-flex;align-items:center;gap:6px" onclick="openAssessmentInstructions(${a.id})">${Icons.play} ${st.label === 'Available' ? 'Start Assessment' : st.label === 'In Progress' ? 'Restart Assessment' : 'Retake Assessment'}</button>`
                 : `<button class="btn btn-secondary" disabled>${Icons.lock} Not Available</button>`}
               ${attemptHistory.length > 0 ? `<button class="btn btn-ghost" onclick="showAttemptHistory(${a.id})">View History</button>` : ''}
             </div>
@@ -3681,7 +2745,7 @@ window.openAssessmentInstructions = function(id) {
       <ul style="margin:0;padding-left:20px">
         <li>Your answers are analyzed by our advanced AI grading system.</li>
         <li>You will be graded on Product Knowledge, Persuasion, and Empathy.</li>
-        <li>You must score at least <b>${Math.round((assessment.max_marks || 50) * 0.70)} marks</b> (${assessment.max_marks || 50} total) to pass.</li>
+        <li>You must score at least <b>${passPercentFor(assessment)}%</b> (${Math.ceil((assessment.max_marks || 50) * passPercentFor(assessment) / 100)} of ${assessment.max_marks || 50} marks) to pass.</li>
       </ul>
     </div>
     <div class="modal-foot">
@@ -3722,6 +2786,8 @@ async function startAssessment(assessmentId) {
     maxMarks: assessment.max_marks || 50,
   };
   App.proctorWarnings = 0;
+  App.quiz.startedAt = Date.now();
+  try { localStorage.setItem(inProgressKey(assessmentId), String(App.quiz.startedAt)); } catch (e) {}
   startProctor();
   renderQuiz();
   renderChatFab();
@@ -3956,8 +3022,10 @@ async function submitAssessment(timedOut = false) {
         assessment_id: App.quiz.assessmentId,
         answers: answersForApi,
         proctor_warnings: App.proctorWarnings,
+        duration_seconds: Math.round((Date.now() - (App.quiz.startedAt || Date.now())) / 1000),
       })
     });
+    try { localStorage.removeItem(inProgressKey(App.quiz.assessmentId)); } catch (e) {}
     await loadData();
     renderAssessmentResult(result, App.quiz.title);
     App.quiz = null;
@@ -3970,7 +3038,7 @@ async function submitAssessment(timedOut = false) {
 
 function renderAssessmentResult(result, title) {
   const pct = result.score_percent || 0;
-  const pass = result.status === 'Pass' || result.score_percent >= 70;
+  const pass = result.status === 'Pass';
   let feedback = {};
   try {
     feedback = typeof result.ai_feedback === 'string' ? JSON.parse(result.ai_feedback) : (result.ai_feedback || {});
@@ -4075,8 +3143,8 @@ function showAttemptHistory(assessmentId) {
             <div style="font-size:12px;color:var(--gray-400)">${fmtDate(a.created_at)} ${a.proctor_warnings > 0 ? '⚠ ' + a.proctor_warnings + ' flags' : ''}</div>
           </div>
           <div style="text-align:right">
-            <div style="font-size:18px;font-weight:800;color:${a.score_percent >= 70 ? 'var(--emerald)' : 'var(--rose)'}">${(a.score_percent||0).toFixed(0)}%</div>
-            ${statusBadge(a.score_percent >= 70 ? 'Pass' : 'Fail')}
+            <div style="font-size:18px;font-weight:800;color:${attemptPassed(a) ? 'var(--emerald)' : 'var(--rose)'}">${(a.score_percent||0).toFixed(0)}%</div>
+            ${statusBadge(attemptPassed(a) ? 'Pass' : 'Fail')}
           </div>
         </div>`).join('')}
     </div>
@@ -4300,6 +3368,13 @@ function renderRoleplayUI() {
                     
                     <div style="width:52px; height:52px;"></div><!-- spacer for symmetry -->
                 </div>
+
+                <!-- Typed input: always available, and the only input when the mic is unavailable -->
+                <form id="rp-text-form" class="rp-text-form" onsubmit="event.preventDefault(); submitRoleplayText();">
+                    <input id="rp-text-input" class="form-input" autocomplete="off" placeholder="Or type what you would say to ${escHtml(l.name.split(' ')[0])}…" aria-label="Type your reply">
+                    <button type="submit" class="btn btn-primary" id="rp-send-btn">${Icons.send} Send</button>
+                </form>
+                <div id="rp-mode-note" class="rp-mode-note"></div>
             </div>
 
             <!-- Right: Transcript -->
@@ -4395,14 +3470,51 @@ function renderRoleplayUI() {
         };
         
         _roleplayState.recognition.onerror = function(event) {
-            console.error('Dictation error: ' + event.error);
             _roleplayState.isRecording = false;
             updateMicUI();
+            if (event.error === 'not-allowed' || event.error === 'service-not-allowed' || event.error === 'audio-capture') {
+                disableRoleplayMic('Microphone access is blocked. Allow it in your browser settings, or type your replies below.');
+            } else if (event.error === 'no-speech') {
+                setRoleplayStatus("Didn't catch that. Tap the mic and speak again, or type below.", 'var(--amber)');
+            } else if (event.error !== 'aborted') {
+                setRoleplayStatus(`Voice input error (${event.error}). You can type your reply below.`, 'var(--rose)');
+            }
         };
     } else {
-        document.getElementById('rp-mic-btn').style.display = 'none';
-        $('#rp-status-text').innerText = "Browser doesn't support dictation.";
+        disableRoleplayMic("Voice input isn't supported in this browser (try Chrome or Edge). Type your replies below.");
     }
+    const input = document.getElementById('rp-text-input');
+    if (input) input.focus();
+}
+
+function setRoleplayStatus(text, color = 'var(--gray-400)') {
+    const status = document.getElementById('rp-status-text');
+    if (status) { status.innerText = text; status.style.color = color; }
+}
+
+function disableRoleplayMic(message) {
+    _roleplayState.recognition = null;
+    const btn = document.getElementById('rp-mic-btn');
+    if (btn) btn.style.display = 'none';
+    const note = document.getElementById('rp-mode-note');
+    if (note) note.textContent = message;
+    setRoleplayStatus('Type your reply below to talk to the customer.');
+}
+
+function setRoleplayBusy(busy) {
+    const input = document.getElementById('rp-text-input');
+    const send = document.getElementById('rp-send-btn');
+    if (input) input.disabled = busy;
+    if (send) send.disabled = busy;
+    if (!busy && input) input.focus();
+}
+
+function submitRoleplayText() {
+    const input = document.getElementById('rp-text-input');
+    if (!input || !input.value.trim() || input.disabled) return;
+    const text = input.value;
+    input.value = '';
+    sendRoleplayMessage(text);
 }
 
 function updateMicUI() {
@@ -4488,14 +3600,19 @@ async function triggerAICustomerTurn() {
         status.style.color = 'var(--amber)';
     }
     
+    setRoleplayBusy(true);
     try {
         const payload = { message_history: _roleplayState.history };
         const res = await api(`/leads/${_roleplayState.lead.id}/chat`, {
             method: 'POST',
             body: JSON.stringify(payload)
         });
-        
-        const customerMsg = res.response;
+
+        const customerMsg = (res.response || '').trim() || 'Sorry, can you repeat that?';
+        if (res.source === 'offline') {
+            const note = document.getElementById('rp-mode-note');
+            if (note && !note.textContent) note.textContent = "AI customer is offline. You're practising with a scripted customer built from this lead's profile.";
+        }
         // Pass true to indicate streaming so it places a placeholder
         const msgId = appendMessageToTranscript('customer', customerMsg, true);
         
@@ -4510,90 +3627,94 @@ async function triggerAICustomerTurn() {
         
         // Speak the message and pass msgId for synced reveal
         await speakText(customerMsg, _roleplayState.lead, msgId);
-        
+
     } catch(e) {
-        if (status) {
-            status.innerText = "Connection issue · Tap mic to retry";
-            status.style.color = 'var(--rose-600)';
-        }
+        setRoleplayStatus("Couldn't reach the customer. Send your message again.", 'var(--rose)');
         console.error(e);
+    } finally {
+        setRoleplayBusy(false);
     }
 }
 
+function isFemaleLeadName(name) {
+    const lower = (name || '').toLowerCase();
+    const first = lower.split(' ')[0];
+    if (/ (devi|kaur|bai|begum|khatoon|bibi)$/.test(lower)) return true;
+    if (/^(krishna|aditya|chaitanya|surya|raja|ravi|hari|shiva|ali|bhaskar|kartik)$/.test(first)) return false;
+    return /(a|ee|ita|iya|ina|ika|ati|ali|ani|devi|preet|jyoti)$/.test(first);
+}
+
+function revealCustomerText(msgElementId, text) {
+    const el = msgElementId && document.getElementById(msgElementId);
+    if (el) el.innerText = text;
+    const scroll = document.getElementById('rp-transcript');
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+}
+
+function finishCustomerSpeech(msgElementId, text) {
+    revealCustomerText(msgElementId, text);
+    resetAvatarState();
+}
+
+// Browser text-to-speech, used when the server voice is unavailable
+function speakWithBrowserVoice(text, female, msgElementId) {
+    return new Promise(resolve => {
+        revealCustomerText(msgElementId, text);
+        if (!('speechSynthesis' in window)) { resetAvatarState(); return resolve(); }
+        const utter = new SpeechSynthesisUtterance(text);
+        const voices = _roleplayState.voices.length ? _roleplayState.voices : window.speechSynthesis.getVoices();
+        const indian = voices.filter(v => /en[-_]IN/i.test(v.lang));
+        const pool = indian.length ? indian : voices.filter(v => /^en/i.test(v.lang));
+        utter.voice = pool.find(v => female ? /female|heera|neerja|zira|samantha/i.test(v.name) : /male|ravi|prabhat|david/i.test(v.name)) || pool[0] || null;
+        utter.lang = utter.voice ? utter.voice.lang : 'en-IN';
+        utter.rate = 1.02;
+        utter.onend = utter.onerror = () => { resetAvatarState(); resolve(); };
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utter);
+    });
+}
+
 async function speakText(text, lead, msgElementId = null) {
-    if (window._currentAudio) {
-        window._currentAudio.pause();
-    }
-    
-    const firstName = lead.name.split(' ')[0].toLowerCase();
-    const femaleNames = ['priya', 'neha', 'pooja', 'riya', 'anjali', 'sunita', 'kavita', 'meena', 'rekha', 'suman', 'geeta', 'radha', 'lata', 'seema', 'rita', 'usha', 'asha', 'mamta', 'anita', 'jyoti', 'shanti', 'parul', 'divya', 'sneha', 'komal', 'sakshi', 'nisha', 'kriti', 'arti', 'shweta', 'tanvi', 'mansi', 'bhavna', 'sonal', 'heena', 'reena', 'veena', 'meera', 'deepa', 'madhu', 'ruchi', 'garima', 'pallavi', 'poonam', 'vandana', 'sapna', 'bharti', 'swati', 'shruti', 'shikha', 'payal', 'ridhi', 'sidhi', 'ananya', 'aarti', 'aditi', 'akanksha', 'amrita', 'anushka', 'archana', 'bhoomika', 'chhavi', 'deepali', 'diksha', 'esha', 'gunjan', 'harshita', 'ishita', 'kajal', 'kalyani', 'karishma', 'khushi', 'kirti', 'mahi', 'malvika', 'manisha', 'mehak', 'monika', 'namrata', 'nandini', 'neeta', 'nidhi', 'nikita', 'nupur', 'prachi', 'pragati', 'pratiksha', 'preeti', 'priyanka', 'rachna', 'radhika', 'ragini', 'rajni', 'rakhi', 'rashmi', 'richa', 'riddhima', 'ritika', 'roopali', 'roshni', 'ruchika', 'riddhi', 'saba', 'sachi', 'sadia', 'saloni', 'samiksha', 'sana', 'sangeeta', 'sanjana', 'sanya', 'sarika', 'sarita', 'shalu', 'shilpa', 'shivani', 'shraddha', 'shreya', 'smriti', 'sonali', 'sonia', 'srishti', 'stuti', 'suhani', 'sumedha', 'surbhi', 'suruchi', 'tanya', 'taruna', 'tejaswini', 'trisha', 'tulika', 'upasana', 'urmi', 'urmila', 'urvashi', 'vaishali', 'vandita', 'vanshika', 'vidhi', 'vidya', 'vinita', 'vishakha', 'yamini', 'yashika', 'zoya'];
-    const femaleEndings = /(ita|iya|ina|ika|ati|ali|ani|devi)$/;
-    const isFemale = femaleNames.includes(firstName) || femaleEndings.test(firstName) || lead.name.toLowerCase().match(/( devi| kaur| bai| begum| khatoon| bibi)$/) != null;
-    const voiceName = isFemale ? "en-IN-NeerjaNeural" : "en-IN-PrabhatNeural";
-    
+    if (window._currentAudio) window._currentAudio.pause();
+    const female = isFemaleLeadName(lead.name);
+    const avatar = document.getElementById('rp-avatar');
+    if (avatar) avatar.style.animation = 'avatar-pop 1.5s infinite';
+
+    let audioUrl = null;
     try {
-        const avatar = document.getElementById('rp-avatar');
-        if (avatar) avatar.style.animation = 'avatar-pop 1.5s infinite';
-        
         const res = await api('/tts', {
             method: 'POST',
-            body: JSON.stringify({ text: text, voice: voiceName })
+            body: JSON.stringify({ text, voice: female ? 'en-IN-NeerjaNeural' : 'en-IN-PrabhatNeural' })
         });
-        
-        if (res.audio_url) {
-            const audio = new Audio(res.audio_url);
-            window._currentAudio = audio;
-            
-            if (msgElementId) {
-                const words = text.split(' ');
-                const msgContainer = document.getElementById(msgElementId);
-                if (msgContainer) msgContainer.innerText = ''; // clear placeholder
-                
-                audio.ontimeupdate = () => {
-                    if (!audio.duration || !msgContainer) return;
-                    const progress = audio.currentTime / audio.duration;
-                    const wordsToShow = Math.ceil(progress * words.length);
-                    msgContainer.innerText = words.slice(0, wordsToShow).join(' ');
-                    
-                    const scrollContainer = document.getElementById('rp-transcript');
-                    if (scrollContainer) scrollContainer.scrollTop = scrollContainer.scrollHeight;
-                };
-            }
-            
-            audio.onended = () => {
-                if (msgElementId) {
-                    const msgContainer = document.getElementById(msgElementId);
-                    if (msgContainer) msgContainer.innerText = text; // ensure all text is shown
-                }
-                const status = document.getElementById('rp-status-text');
-                if (status) {
-                    status.innerText = "Your turn · Tap mic to speak";
-                    status.style.color = 'var(--gray-400)';
-                }
-                const avatar = document.getElementById('rp-avatar');
-                if (avatar) avatar.style.animation = 'none';
-                const sw = document.getElementById('rp-soundwave');
-                if (sw) sw.style.display = 'none';
-            };
-            
-            audio.play();
-        } else {
-            resetAvatarState();
-        }
-    } catch(e) {
-        console.error("TTS error:", e);
-        resetAvatarState();
+        audioUrl = res.audio_url;
+    } catch (e) {
+        console.warn('Server TTS unavailable, using browser voice:', e.message);
     }
+    if (!audioUrl) return speakWithBrowserVoice(text, female, msgElementId);
+
+    const audio = new Audio(audioUrl);
+    window._currentAudio = audio;
+    const words = text.split(' ');
+    const msgContainer = msgElementId && document.getElementById(msgElementId);
+    if (msgContainer) msgContainer.innerText = '';
+    audio.ontimeupdate = () => {
+        if (!audio.duration || !msgContainer) return;
+        msgContainer.innerText = words.slice(0, Math.ceil((audio.currentTime / audio.duration) * words.length)).join(' ');
+    };
+    return new Promise(resolve => {
+        audio.onended = () => { finishCustomerSpeech(msgElementId, text); resolve(); };
+        audio.onerror = () => { speakWithBrowserVoice(text, female, msgElementId).then(resolve); };
+        audio.play().catch(() => {
+            // Autoplay blocked or decode failure: show the text and use the browser voice
+            speakWithBrowserVoice(text, female, msgElementId).then(resolve);
+        });
+    });
 }
 
 function resetAvatarState() {
     const avatar = document.getElementById('rp-avatar');
     if (avatar) avatar.style.animation = 'none';
-    const status = document.getElementById('rp-status-text');
-    if (status) {
-        status.innerText = "Your turn · Tap mic to speak";
-        status.style.color = 'var(--gray-400)';
-    }
+    setRoleplayStatus(_roleplayState.recognition ? 'Your turn · Tap the mic or type below' : 'Your turn · Type your reply below');
     const sw = document.getElementById('rp-soundwave');
     if (sw) sw.style.display = 'none';
 }
@@ -4746,10 +3867,17 @@ function renderRoleplayResults(res, callDuration) {
                     </div>
                 </div>
                 <div style="font-size:14px; line-height:1.7; color:#475569; white-space:pre-wrap;">
-${res.feedback}
+${escHtml(res.feedback)}
                 </div>
+                ${res.scored_by === 'offline' ? `<div class="rp-offline-note">${Icons.info} The AI coach was unavailable, so this call was scored from transcript signals (questions asked, empathy, product and closing language).</div>` : ''}
             </div>
-            
+
+            ${res.highlights && (res.highlights.strongest || res.highlights.weakest) ? `
+            <div class="rp-highlights">
+                ${res.highlights.strongest ? `<div class="rp-highlight good"><div class="rp-highlight-label">Strongest moment</div><div>“${escHtml(res.highlights.strongest)}”</div></div>` : ''}
+                ${res.highlights.weakest && res.highlights.weakest !== res.highlights.strongest ? `<div class="rp-highlight weak"><div class="rp-highlight-label">Needs work</div><div>“${escHtml(res.highlights.weakest)}”</div></div>` : ''}
+            </div>` : ''}
+
             <!-- Call Transcript & Coaching -->
             ${(() => {
                 let html = '<div style="margin-bottom:24px; border:1px solid var(--gray-200); border-radius:16px; background:white; overflow:hidden;">';
@@ -5016,7 +4144,7 @@ async function sendChat() {
     let ctx = `Channel: ${App.user?.channel || 'HSBC'}`;
     if (App.user && App.data && App.data.attempts) {
       const userAttempts = App.data.attempts.filter(a => a.user_id === App.user.id);
-      const passed = userAttempts.filter(a => a.score_percent >= 70).length;
+      const passed = userAttempts.filter(a => attemptPassed(a)).length;
       const bestScore = userAttempts.length ? Math.max(...userAttempts.map(a => a.score_percent)) : 0;
       let phaseData = '';
       try {
@@ -5046,7 +4174,7 @@ function escQ(str) {
 }
 
 function escHtml(str) {
-  return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 function parseMd(str) {
@@ -5501,7 +4629,8 @@ window.submitAdvancedAssign = async function(payloadData) {
     closeModal();
     await loadData();
     if (ctx.type === 'leads') renderLeads();
-    else if (ctx.type === 'video') renderContentGen();
+    else if (ctx.type === 'video' || ctx.type === 'policy') renderVideoApproval();
+    else if (ctx.type === 'test') renderTestManagement();
   } catch (e) {
     toast('Assignment failed: ' + e.message, 'error');
   }
@@ -5534,156 +4663,3 @@ window.submitAdvancedAssignStaff = function() {
   submitAdvancedAssign({user_ids: userIds});
 };
 
-
-window.openAddQuestionModal = function(channel) {
-  const policies = App.data.policies.filter(p => (p.channel || '').includes(channel) || channel === 'Other');
-  openModal(`
-<div class="modal-head" style="border-bottom:1px solid var(--gray-200);padding:24px 32px;background:white;border-radius:12px 12px 0 0">
-   <div class="modal-title" style="font-size:24px;font-weight:800;color:var(--gray-900)">Add Custom Question</div>
-   <button class="modal-close" onclick="closeModal()">×</button>
-</div>
-<div class="modal-body" style="padding:32px;overflow-y:auto;background:var(--gray-50);display:flex;gap:40px;flex:1">
-   
-   <!-- LEFT COLUMN: Config & AI -->
-   <div style="flex:1;display:flex;flex-direction:column;gap:24px">
-       <div style="background:white;padding:24px;border-radius:12px;border:1px solid var(--gray-200);box-shadow:0 1px 3px rgba(0,0,0,0.05)">
-           <h3 style="margin-top:0;margin-bottom:20px;font-size:16px;font-weight:700;color:var(--gray-900)">Configuration</h3>
-           
-           <label style="display:block;font-weight:600;font-size:14px;color:var(--gray-700);margin-bottom:8px">Link to Policy</label>
-           <select id="aq-policy" class="input" style="width:100%;box-sizing:border-box;background:white;margin-bottom:20px;padding:12px;font-size:15px;font-family:inherit">
-             <option value="0">General (No Specific Policy)</option>
-             ${policies.map(p => `<option value="${p.id}">${p.title}</option>`).join('')}
-           </select>
-           
-           <label style="display:block;font-weight:600;font-size:14px;color:var(--gray-700);margin-bottom:8px">Question Type</label>
-           <select id="aq-type" class="input" style="width:100%;box-sizing:border-box;background:white;padding:12px;font-size:15px;font-family:inherit" onchange="toggleAqType()">
-             <option value="MCQ">Multiple Choice (MCQ)</option>
-             <option value="Scenario">Scenario-Based</option>
-           </select>
-       </div>
-
-       <!-- AI GENERATION BOX -->
-       <div style="background:linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);padding:24px;border-radius:12px;border:1px solid #bfdbfe;box-shadow:0 4px 6px -1px rgba(59,130,246,0.1);flex:1;display:flex;flex-direction:column">
-         <label style="display:flex;justify-content:space-between;color:#1e40af;font-weight:800;font-size:16px;margin-bottom:16px;align-items:center">
-            <span><span style="font-size:20px;margin-right:8px">✨</span>Prompt AI to Generate</span>
-         </label>
-         <textarea id="aq-ai-prompt" class="input" placeholder="E.g. Generate a hard scenario testing the user's knowledge about the maturity benefit limits..." style="flex:1;width:100%;resize:none;box-sizing:border-box;background:white;border-color:#93c5fd;padding:16px;font-size:15px;font-family:inherit;margin-bottom:16px;min-height:160px;border-radius:8px"></textarea>
-         <button id="aq-btn-gen" class="btn btn-navy" onclick="generateAqAI()" style="width:100%;height:48px;font-size:16px;font-weight:700;border-radius:8px;background:#1e40af;cursor:pointer">Generate Question</button>
-       </div>
-   </div>
-
-   <!-- RIGHT COLUMN: Manual Entry -->
-   <div style="flex:1.5;background:white;padding:24px;border-radius:12px;border:1px solid var(--gray-200);box-shadow:0 1px 3px rgba(0,0,0,0.05);display:flex;flex-direction:column">
-     <h3 style="margin-top:0;margin-bottom:16px;font-size:18px;font-weight:800;color:var(--gray-900);border-bottom:2px solid var(--gray-100);padding-bottom:12px">Question Details</h3>
-     
-     <label style="display:block;font-weight:600;font-size:14px;color:var(--gray-700);margin-bottom:6px">Question Prompt</label>
-     <textarea id="aq-prompt" class="input" style="width:100%;height:260px;min-height:260px;flex-shrink:0;margin-bottom:16px;box-sizing:border-box;resize:vertical;padding:12px;font-size:15px;font-family:inherit;border-radius:8px;border:1px solid var(--gray-300)" placeholder="Type your question here..."></textarea>
-     
-     <div id="aq-mcq-fields" style="display:block">
-       <label style="display:block;font-weight:600;font-size:14px;color:var(--gray-700);margin-bottom:6px">Options <span style="font-weight:400;color:var(--gray-500)">(Put each option on a new line)</span></label>
-       <textarea id="aq-options" class="input" style="width:100%;height:110px;min-height:110px;flex-shrink:0;margin-bottom:16px;box-sizing:border-box;resize:vertical;padding:12px;font-size:15px;font-family:inherit;border-radius:8px;border:1px solid var(--gray-300)" placeholder="Option A\nOption B\nOption C\nOption D"></textarea>
-       
-       <label style="display:block;font-weight:600;font-size:14px;color:var(--gray-700);margin-bottom:6px">Correct Answer <span style="font-weight:400;color:var(--gray-500)">(Must match exactly one option text)</span></label>
-       <input id="aq-answer-mcq" type="text" class="input" style="width:100%;margin-bottom:16px;box-sizing:border-box;padding:12px;font-size:15px;font-family:inherit;border-radius:8px;border:1px solid var(--gray-300)">
-     </div>
-
-     <div id="aq-scenario-fields" style="display:none">
-       <label style="display:block;font-weight:600;font-size:14px;color:var(--gray-700);margin-bottom:6px">Ideal Answer</label>
-       <textarea id="aq-answer-scen" class="input" style="width:100%;height:110px;min-height:110px;flex-shrink:0;margin-bottom:16px;box-sizing:border-box;resize:vertical;padding:12px;font-size:15px;font-family:inherit;border-radius:8px;border:1px solid var(--gray-300)" placeholder="What is the perfect answer the user should write?"></textarea>
-       
-       <label style="display:block;font-weight:600;font-size:14px;color:var(--gray-700);margin-bottom:6px">Rubric Keywords <span style="font-weight:400;color:var(--gray-500)">(Comma separated things to look for)</span></label>
-       <input id="aq-rubric" type="text" class="input" style="width:100%;margin-bottom:16px;box-sizing:border-box;padding:12px;font-size:15px;font-family:inherit;border-radius:8px;border:1px solid var(--gray-300)" placeholder="e.g. maturity limit, tax deduction, section 80C">
-     </div>
-
-     <!-- METADATA ROW -->
-     <div style="display:flex;gap:24px;justify-content:flex-end">
-       <div style="width:120px">
-         <label style="display:block;font-weight:600;font-size:14px;color:var(--gray-700);margin-bottom:6px">Marks</label>
-         <input id="aq-marks" type="number" class="input" value="1" style="width:100%;box-sizing:border-box;padding:12px;font-size:15px;font-family:inherit;border-radius:8px;border:1px solid var(--gray-300)">
-       </div>
-     </div>
-   </div>
-
-</div>
-<div class="modal-footer" style="display:flex;justify-content:flex-end;gap:16px;padding:24px 32px;border-top:1px solid var(--gray-200);background:white;border-radius:0 0 12px 12px">
-   <button class="btn btn-secondary" onclick="closeModal()" style="padding:12px 32px;font-size:16px;font-weight:600;border-radius:8px">Cancel</button>
-   <button class="btn btn-primary" onclick="saveAqQuestion('${channel}')" style="padding:12px 32px;font-size:16px;font-weight:700;border-radius:8px">Save Custom Question</button>
-</div>
-  `, {size: 'full'});
-};
-
-window.toggleAqType = function() {
-  const type = $('#aq-type').value;
-  $('#aq-mcq-fields').style.display = type === 'MCQ' ? 'block' : 'none';
-  $('#aq-scenario-fields').style.display = type === 'Scenario' ? 'block' : 'none';
-};
-
-window.generateAqAI = async function() {
-  const prompt = $('#aq-ai-prompt').value;
-  if (!prompt) return toast('Please enter a prompt for the AI', 'error');
-  const policy_id = parseInt($('#aq-policy').value);
-  const type = $('#aq-type').value;
-  
-  $('#aq-btn-gen').textContent = 'Generating...';
-  $('#aq-btn-gen').disabled = true;
-  
-  try {
-    const res = await api('/questions/generate', {
-      method: 'POST',
-      body: JSON.stringify({ policy_id, prompt, question_type: type })
-    });
-    const q = res.question;
-    
-    $('#aq-prompt').value = q.prompt || '';
-    if (type === 'MCQ') {
-      $('#aq-options').value = (q.options || []).join('\n');
-      $('#aq-answer-mcq').value = q.answer || '';
-    } else {
-      $('#aq-answer-scen').value = q.ideal_answer || q.answer || '';
-      $('#aq-rubric').value = (q.rubric || []).join(', ');
-    }
-    $('#aq-marks').value = q.marks || (type === 'MCQ' ? 1 : 2);
-    toast('AI generated question successfully!', 'success');
-  } catch(e) {
-    toast('Generation failed: ' + e.message, 'error');
-  }
-  
-  $('#aq-btn-gen').textContent = 'Generate';
-  $('#aq-btn-gen').disabled = false;
-};
-
-window.saveAqQuestion = async function(channel) {
-  const policy_id = parseInt($('#aq-policy').value);
-  const type = $('#aq-type').value;
-  
-  const question = {
-    type: type,
-    question_type: type,
-    prompt: $('#aq-prompt').value,
-    topic: 'Custom',
-    marks: parseInt($('#aq-marks').value)
-  };
-  
-  if (type === 'MCQ') {
-    question.options = $('#aq-options').value.split('\n').map(s => s.trim()).filter(s => s);
-    question.answer = $('#aq-answer-mcq').value;
-    question.correct_answer = question.answer;
-  } else {
-    question.ideal_answer = $('#aq-answer-scen').value;
-    question.answer = question.ideal_answer;
-    question.rubric = $('#aq-rubric').value.split(',').map(s => s.trim()).filter(s => s);
-  }
-  
-  try {
-    await api('/questions/add', {
-      method: 'POST',
-      body: JSON.stringify({ policy_id, channel, question })
-    });
-    await loadData();
-    closeModal();
-    renderQuestionBank();
-    toast('Custom question added and automatically approved!', 'success');
-  } catch(e) {
-    toast('Failed to save question: ' + e.message, 'error');
-  }
-};

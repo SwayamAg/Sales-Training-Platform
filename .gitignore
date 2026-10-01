@@ -82,3 +82,5 @@ training.db
 
 # Uploads
 uploads/
+# Local auth signing key
+.auth_secret

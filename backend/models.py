@@ -109,6 +109,7 @@ class Assessment(Base):
     phase: Mapped[int] = mapped_column(Integer, default=2)
     channel: Mapped[str] = mapped_column(String(80), default="HSBC")  # HSBC, Canara, Direct Distribution, Agency
     max_marks: Mapped[int] = mapped_column(Integer, default=50)
+    pass_percent: Mapped[float] = mapped_column(Float, default=70.0)
     duration_minutes: Mapped[int] = mapped_column(Integer, default=60)
     questions_json: Mapped[str] = mapped_column(Text)
     order: Mapped[int] = mapped_column(Integer, default=1)
@@ -136,6 +137,7 @@ class Attempt(Base):
     answers_json: Mapped[str] = mapped_column(Text, default="{}")
     ai_feedback: Mapped[str] = mapped_column(Text, default="")
     proctor_warnings: Mapped[int] = mapped_column(Integer, default=0)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 

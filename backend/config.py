@@ -21,7 +21,10 @@ class Settings(BaseSettings):
     ollama_api_key: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_API_KEY", ""))
     ollama_endpoint: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_ENDPOINT", "https://api.ollama.com/v1/chat/completions"))
     allow_ai_fallback: bool = True
-    elevenlabs_api_key: str = Field(default_factory=lambda: os.getenv("TRAINING_ELEVENLABS_API_KEY", "sk_4644588f13be1d0cbf718022c7d5c1500d0f674b6d71e200"))
+    elevenlabs_api_key: str = Field(default_factory=lambda: os.getenv("TRAINING_ELEVENLABS_API_KEY", ""))
+    # Signing key for login tokens. When unset, a random key is generated once
+    # and kept in .auth_secret at the project root (see backend/auth.py).
+    auth_secret: str = Field(default_factory=lambda: os.getenv("TRAINING_AUTH_SECRET", ""))
 
 
 @lru_cache

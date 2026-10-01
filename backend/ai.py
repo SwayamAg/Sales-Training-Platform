@@ -10,17 +10,26 @@ class AIService:
 
     async def complete_json(self, system: str, prompt: str, fallback: dict[str, Any]) -> dict[str, Any]:
         text = await self.complete(system, f"{prompt}\n\nReturn valid JSON only.")
+        parsed = _parse_json(text)
+        return fallback if parsed is None else parsed
+
+    async def try_complete(self, system: str, prompt: str) -> str | None:
+        """Model output, or None when the model is unreachable or answers empty.
+
+        Unlike complete(), this never substitutes canned text, so callers can
+        apply a fallback that fits their own context."""
         try:
-            import re
-            match = re.search(r"(\{.*\}|\[.*\])", text, re.DOTALL)
-            if match:
-                json_str = match.group(1)
-                json_str = re.sub(r',\s*([\]}])', r'\1', json_str) # Fix trailing commas
-                return json.loads(json_str, strict=False)
-        except Exception as e:
-            print(f"JSON Parsing Error: {e}")
-            print(f"Raw AI Output: {text}")
-        return fallback
+            if self.settings.ollama_mode == "cloud":
+                text = await self._cloud_chat(system, prompt)
+            else:
+                text = await self._local_chat(system, prompt)
+        except Exception:
+            return None
+        return text.strip() or None
+
+    async def try_complete_json(self, system: str, prompt: str) -> Any | None:
+        text = await self.try_complete(system, f"{prompt}\n\nReturn valid JSON only.")
+        return _parse_json(text) if text else None
 
     async def complete(self, system: str, prompt: str) -> str:
         try:
@@ -110,6 +119,18 @@ class AIService:
             + "Use a compliant needs-analysis flow: understand life stage, income, dependents, goals, affordability, "
             "risk appetite, and only then recommend term, savings, or ULIP based on suitability."
         )
+
+
+def _parse_json(text: str) -> Any | None:
+    import re
+    match = re.search(r"(\{.*\}|\[.*\])", text or "", re.DOTALL)
+    if not match:
+        return None
+    try:
+        json_str = re.sub(r',\s*([\]}])', r'\1', match.group(1))  # tolerate trailing commas
+        return json.loads(json_str, strict=False)
+    except Exception:
+        return None
 
 
 ai_service = AIService()

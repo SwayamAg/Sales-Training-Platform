@@ -58,21 +58,34 @@ The app is organized around a SQLite-backed backend and a static HTML/CSS/JS fro
 
 ```text
 .
-├── app.js                  # frontend application logic
-├── index.html              # main page shell
-├── styles.css              # frontend styling
-├── requirements.txt        # Python dependencies
-├── run.bat                 # Windows startup command
-├── dev.bat                 # dev startup shortcut
-├── test_roleplay.py        # smoke test for roleplay AI flow
-├── backend/
+├── frontend/               # static single-page app (HTML/CSS/vanilla JS)
+│   ├── index.html          # main page shell
+│   ├── app.js              # core app: auth, layout, learner journey, live call, leads
+│   ├── admin-content.js    # Create Content hub (upload, AI module, questions, test entry)
+│   ├── question-bank.js    # question review: inline/bulk approve, reject, edit, filters
+│   ├── test-composer.js    # Test Management + 4-step test composer and assignment
+│   ├── reports.js          # Overview, Executive AI report, Learner deep dive
+│   ├── styles.css          # base styling and design tokens
+│   ├── admin.css           # styling for the admin modules above
+│   ├── insights_data.js    # static insights dataset
+│   ├── config.js           # runtime config (BACKEND_URL)
+│   ├── logo.png
+│   └── serve.bat           # serve the frontend standalone on :5500
+├── backend/                # FastAPI API (Python package `backend`)
+│   ├── requirements.txt    # Python dependencies
+│   ├── tests/
+│   │   └── test_roleplay.py  # smoke test for roleplay AI flow
 │   ├── __init__.py
 │   ├── ai.py               # AI service abstraction and Ollama integration
+│   ├── auth.py             # login tokens and per-route access control
 │   ├── config.py           # app settings and environment config
+│   ├── content_routes.py   # AI modules, question generation and editing
 │   ├── database.py         # DB engine/session setup
-│   ├── ext_routes.py       # extra routes
+│   ├── ext_routes.py       # teams, lead upload/assignment, asset/policy assignment
 │   ├── fix.py              # helper/fix utilities
 │   ├── main.py             # FastAPI application entry point
+│   ├── report_routes.py    # executive and learner reports
+│   ├── roleplay.py         # offline customer persona and call scoring
 │   ├── models.py           # SQLAlchemy ORM models
 │   ├── schemas.py          # request/response schemas
 │   ├── services.py         # business logic, seeding, lead generation, policy ingestion
@@ -91,10 +104,10 @@ The app is organized around a SQLite-backed backend and a static HTML/CSS/JS fro
 3. Install dependencies:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r backend/requirements.txt
 ```
 
-4. Start the backend:
+4. Start the backend (from the project root):
 
 ```bash
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
@@ -105,6 +118,18 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```text
 http://127.0.0.1:8000
 ```
+
+The backend serves the `frontend/` folder at `/`, so one server is enough. All API routes live under `/api`.
+
+### Running frontend and backend separately
+
+To serve the frontend from its own server, leave the backend running on port 8000 and start:
+
+```batch
+frontend\serve.bat
+```
+
+Then open `http://127.0.0.1:5500`. The frontend finds the API through `BACKEND_URL` in [frontend/config.js](frontend/config.js). Change that value if the backend runs on a different host or port.
 
 ### Windows shortcut
 
@@ -144,8 +169,20 @@ The app reads settings from environment variables prefixed with `TRAINING_` and 
 - `TRAINING_OLLAMA_API_KEY`
 - `TRAINING_OLLAMA_ENDPOINT`
 - `TRAINING_ELEVENLABS_API_KEY`
+- `TRAINING_AUTH_SECRET` — key that signs login tokens. If unset, a random key is generated on first start and kept in `.auth_secret` at the project root (git-ignored). Changing it signs everyone out.
 
 The default database is a SQLite file created at the project root as `training.db`.
+
+## Access control
+
+Every `/api` route except login and health needs the token returned by `/api/auth/login` (`Authorization: Bearer <token>`). Admins can call everything. Sales users can call only the learner routes (their own progress and phases, tests, lead practice, the live call, study notes and chat). Everything else returns `403`. The rules are in `backend/auth.py`.
+
+## When the AI service is offline
+
+- **Live call:** the customer still answers in character, using the lead's profile, and the call is scored from the transcript (questions asked, plus empathy, product and closing language). The scorecard says when it was scored this way.
+- **Reports:** the executive summary and the learner coaching are assembled directly from the report figures.
+- **Content generation** (modules and questions): returns a clear "AI unavailable" message rather than placeholder content. You can still write questions by hand.
+- **Narration:** if `edge-tts` is not installed, the live call uses the browser's own voice.
 
 ## Database and Data Model
 

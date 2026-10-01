@@ -1,6 +1,7 @@
 import json
 import random
 import re
+from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from pypdf import PdfReader
@@ -375,7 +376,7 @@ async def generate_assets_for_policy(
                     "policy_id": policy.id,
                     "policy_title": policy.title,
                     "review_status": "Needs Review",
-                    "id": f"q_{bank_asset_id}_{idx}"
+                    "qid": f"{bank_asset_id}_{idx}",
                 })
 
             # Re-fetch the asset to update it (since we committed earlier)
@@ -681,6 +682,144 @@ def score_answers(questions: list[dict], answers: dict[str, str]) -> tuple[float
             
     percent = round((total / max(1, len(questions))) * 100, 2)
     return percent, weak_topics
+
+
+# ── Timestamps ────────────────────────────────────────────────────────────────
+# The database stores naive UTC datetimes (datetime.utcnow); the API marks them
+# with "Z" so browsers convert them to local time correctly.
+def to_utc_naive(value: datetime | None) -> datetime | None:
+    if value is None or value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def utc_iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat().replace("+00:00", "Z")
+
+
+# ── Assessment questions & grading ───────────────────────────────────────────
+def is_mcq(question: dict) -> bool:
+    return question.get("question_type") == "MCQ" or question.get("type") == "MCQ"
+
+
+def assessment_questions_for_user(assessment: Assessment, user_id: int) -> list[dict]:
+    """The exact question list a learner sees. Dynamic tests draw a per-learner
+    subset from the pool with a seeded RNG, so it can be rebuilt for reports."""
+    try:
+        data = json.loads(assessment.questions_json or "[]")
+    except Exception:
+        return []
+    if not (isinstance(data, dict) and data.get("is_dynamic")):
+        return data if isinstance(data, list) else []
+    pool = data.get("pool", [])
+    mcqs = [q for q in pool if is_mcq(q)]
+    scenarios = [q for q in pool if not is_mcq(q)]
+    rng = random.Random(f"{assessment.id}_{user_id}")
+    rng.shuffle(mcqs)
+    rng.shuffle(scenarios)
+    subset = mcqs[:data.get("mcq_count", 10)] + scenarios[:data.get("scenario_count", 4)]
+    rng.shuffle(subset)
+    return subset
+
+
+def is_answer_wrong(question: dict, answer: str) -> bool:
+    answer = str(answer or "").strip()
+    if is_mcq(question):
+        return answer.lower() != str(question.get("answer", "")).strip().lower()
+    rubric = [str(item).lower() for item in question.get("rubric", []) if item]
+    if not rubric:
+        return False
+    matched = sum(1 for token in rubric if token in answer.lower())
+    return (matched / max(3, len(rubric))) < 0.6
+
+
+# ── Question bank IDs ─────────────────────────────────────────────────────────
+# Every question in a question_bank asset carries a stable "qid" of the form
+# "<asset_id>_<n>". It is never derived from list position, so deleting a
+# question does not change the ids of the ones after it.
+def load_question_bank(asset: LearningAsset) -> tuple[list[dict], bool]:
+    """Return the asset's questions with qids filled in, and whether any were added."""
+    try:
+        questions = json.loads(asset.body or "[]")
+    except Exception:
+        questions = []
+    if not isinstance(questions, list):
+        questions = []
+    prefix = f"{asset.id}_"
+    seen: set[str] = set()
+    highest = -1
+    for q in questions:
+        qid = str(q.get("qid") or "")
+        if qid.startswith(prefix) and qid[len(prefix):].isdigit():
+            highest = max(highest, int(qid[len(prefix):]))
+    changed = False
+    for q in questions:
+        qid = q.get("qid")
+        if not qid or qid in seen or not str(qid).startswith(prefix):
+            highest += 1
+            q["qid"] = f"{prefix}{highest}"
+            changed = True
+        seen.add(q["qid"])
+    return questions, changed
+
+
+def next_question_id(asset: LearningAsset, questions: list[dict]) -> str:
+    prefix = f"{asset.id}_"
+    numbers = [int(str(q["qid"])[len(prefix):]) for q in questions
+               if str(q.get("qid", "")).startswith(prefix) and str(q["qid"])[len(prefix):].isdigit()]
+    return f"{prefix}{max(numbers, default=-1) + 1}"
+
+
+def backfill_question_ids(db: Session) -> None:
+    for asset in db.query(LearningAsset).filter(LearningAsset.asset_type == "question_bank").all():
+        questions, changed = load_question_bank(asset)
+        if changed:
+            asset.body = json.dumps(questions, indent=2)
+    db.commit()
+
+
+def questions_by_qid(db: Session, qids: list[str]) -> dict[str, tuple[LearningAsset, list[dict], dict]]:
+    """Map each requested qid to (asset, that asset's question list, question)."""
+    asset_ids = set()
+    for qid in qids:
+        head = str(qid).split("_")[0]
+        if head.isdigit():
+            asset_ids.add(int(head))
+    found: dict[str, tuple[LearningAsset, list[dict], dict]] = {}
+    for asset in db.query(LearningAsset).filter(LearningAsset.id.in_(asset_ids),
+                                                LearningAsset.asset_type == "question_bank").all():
+        questions, _ = load_question_bank(asset)
+        for q in questions:
+            if q["qid"] in qids:
+                found[q["qid"]] = (asset, questions, q)
+    return found
+
+
+def resolve_target_user_ids(db: Session, channel: str | None = None, team_id: int | None = None,
+                            user_id: int | None = None, user_ids: list[int] | None = None) -> list[int]:
+    """Active sales users addressed by any mix of channel, team and explicit ids."""
+    from .models import Team
+    ids: list[int] = list(user_ids or [])
+    if user_id:
+        ids.append(user_id)
+    if team_id:
+        team = db.get(Team, team_id)
+        if team:
+            ids.extend(u.id for u in team.members)
+    if channel:
+        ids.extend(u.id for u in db.query(User).filter(User.channel == channel, User.role == "sales").all())
+    active = {u.id for u in db.query(User).filter(User.id.in_(ids), User.active == 1).all()} if ids else set()
+    return [uid for uid in dict.fromkeys(ids) if uid in active]
+
+
+def json_id_list(raw: str | None) -> list[int]:
+    try:
+        value = json.loads(raw or "[]")
+        return [int(v) for v in value] if isinstance(value, list) else []
+    except Exception:
+        return []
 
 
 # ── Seed Database (clean, minimal) ───────────────────────────────────────────

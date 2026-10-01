@@ -186,7 +186,7 @@ def build_video_package(policy_title: str, summary: str, target_customer: str, s
     }
 
 
-def render_preview_video(asset_id: int, package: dict) -> tuple[str, bool]:
+def render_preview_video(asset_id: int, package: dict) -> tuple[str, bool, float]:
     settings = get_settings()
     frame_dir = settings.generated_dir / f"asset-{asset_id}-frames"
     frame_dir.mkdir(parents=True, exist_ok=True)

@@ -1,19 +1,20 @@
 import json
 import base64
-import hmac
+import re
 import subprocess
 import tempfile
 import logging
 from typing import Optional
-from hashlib import sha256
 from pathlib import Path
 from datetime import datetime
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from .ai import ai_service
+from .auth import auth_middleware, create_token
+from .roleplay import fallback_customer_reply, heuristic_call_scores
 from .config import get_settings
 from .database import Base, engine, get_db, SessionLocal
 from .models import Assessment, Attempt, Document, Lead, LearningAsset, Policy, User, UserProgress, SalesChannel, Team
@@ -22,23 +23,34 @@ from .schemas import (
     GenerateRequest, LeadPracticeSubmit, ProductCreate, QuestionReviewItem,
     QuestionReviewRequest, UserCreate, UserOut, LoginRequest, StudyNotesRequest, ProgressUpdate,
     TestComposeRequest, QuestionBankReviewRequest, QuestionBankReviewItem, QuestionGenerateRequest, QuestionAddRequest, LeadAssignRequest,
-    RoleplayChatRequest, RoleplayEvaluateRequest, TTSRequest
+    RoleplayChatRequest, RoleplayEvaluateRequest, TTSRequest, AssessmentAssignRequest
 )
-from .services import generate_assets_for_policy, hash_password, ingest_policy_pdf, random_leads, score_answers, seed_database
+from .services import (
+    assessment_questions_for_user, backfill_question_ids, generate_assets_for_policy, is_answer_wrong, hash_password, ingest_policy_pdf, json_id_list,
+    load_question_bank, next_question_id, questions_by_qid, random_leads, resolve_target_user_ids,
+    score_answers, seed_database, to_utc_naive, utc_iso,
+)
 from .video import package_from_body, render_preview_video
 from .ext_routes import router as ext_router
+from .content_routes import router as content_router
+from .report_routes import router as report_router
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name)
 app.include_router(ext_router)
+app.include_router(content_router)
+app.include_router(report_router)
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+FRONTEND_DIR = ROOT_DIR / "frontend"
 
+# Auth runs inside CORS so that 401/403 responses still carry CORS headers
+app.middleware("http")(auth_middleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,  # auth uses a Bearer header, not cookies
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -46,14 +58,15 @@ app.add_middleware(
 # Mount generated media directory
 app.mount("/generated", StaticFiles(directory=str(settings.generated_dir)), name="generated")
 
-AUTH_SECRET = "canara-hsbc-training-local-secret"
-
 ALL_CHANNELS = ["HSBC", "Canara", "Direct Distribution", "Agency"]
 
 
 def row_dict(row) -> dict:
     data = {column.name: getattr(row, column.name) for column in row.__table__.columns}
     data.pop("password_hash", None)
+    for key, value in data.items():
+        if isinstance(value, datetime):
+            data[key] = utc_iso(value)
     if row.__class__.__name__ == "User":
         data["team_ids"] = [t.id for t in getattr(row, "teams", [])]
     return data
@@ -66,14 +79,9 @@ def ensure_database() -> None:
     try:
         seed_database(db)
         clear_demo_content_if_needed(db)
+        backfill_question_ids(db)
     finally:
         db.close()
-
-
-def create_token(user: User) -> str:
-    payload = f"{user.id}:{user.role}"
-    signature = hmac.new(AUTH_SECRET.encode(), payload.encode(), sha256).hexdigest()
-    return base64.urlsafe_b64encode(f"{payload}:{signature}".encode()).decode()
 
 
 @app.on_event("startup")
@@ -90,37 +98,6 @@ def health() -> dict:
 async def ai_status() -> dict:
     return await ai_service.status()
 
-
-# ─── Static file serving ──────────────────────────────────────────────────────
-@app.get("/")
-def serve_index():
-    index = ROOT_DIR / "index.html"
-    if index.exists():
-        return FileResponse(str(index))
-    return {"message": "Canara HSBC Life Sales Training API", "docs": "/docs"}
-
-
-@app.get("/styles.css")
-def serve_styles():
-    f = ROOT_DIR / "styles.css"
-    return FileResponse(str(f)) if f.exists() else {"error": "Not found"}
-
-
-@app.get("/app.js")
-def serve_app_js():
-    f = ROOT_DIR / "app.js"
-    return FileResponse(str(f)) if f.exists() else {"error": "Not found"}
-
-@app.get("/insights_data.js")
-def serve_insights_data_js():
-    f = ROOT_DIR / "insights_data.js"
-    return FileResponse(str(f)) if f.exists() else {"error": "Not found"}
-
-
-@app.get("/logo.png")
-def serve_logo():
-    f = ROOT_DIR / "logo.png"
-    return FileResponse(str(f)) if f.exists() else {"error": "Not found"}
 
 
 # ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -390,8 +367,9 @@ def render_video(asset_id: int, db: Session = Depends(get_db)) -> dict:
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
     package = package_from_body(asset.body)
-    output, has_audio = render_preview_video(asset.id, package)
+    output, has_audio, total_duration = render_preview_video(asset.id, package)
     package["preview_video_url"] = f"/generated/{Path(output).name}"
+    package["duration_seconds"] = total_duration
     package["render_status"] = "Preview Ready"
     package["audio_status"] = "Narration Ready" if has_audio else "No TTS voice available"
     asset.body = json.dumps(package, indent=2)
@@ -437,42 +415,35 @@ def update_assessment_window(assessment_id: int, payload: AssessmentWindowUpdate
     assessment = db.get(Assessment, assessment_id)
     if not assessment:
         raise HTTPException(status_code=404, detail="Assessment not found")
-    if payload.active_window_start is not None:
-        assessment.active_window_start = payload.active_window_start
-    if payload.active_window_end is not None:
-        assessment.active_window_end = payload.active_window_end
+    # Explicit nulls clear the window; omitted fields leave it unchanged
+    if "active_window_start" in payload.model_fields_set:
+        assessment.active_window_start = to_utc_naive(payload.active_window_start)
+    if "active_window_end" in payload.model_fields_set:
+        assessment.active_window_end = to_utc_naive(payload.active_window_end)
     if payload.duration_minutes is not None:
         assessment.duration_minutes = payload.duration_minutes
     if payload.channel is not None:
         assessment.channel = payload.channel
     if payload.status is not None:
         assessment.status = payload.status
+    if payload.title:
+        assessment.title = payload.title
+    if payload.pass_percent is not None:
+        assessment.pass_percent = max(1.0, min(100.0, payload.pass_percent))
+    if payload.is_locked is not None:
+        assessment.is_locked = 1 if payload.is_locked else 0
     db.commit()
     return row_dict(assessment)
 
 
 @app.get("/api/assessments/{assessment_id}/questions")
-def get_assessment_questions(assessment_id: int, user_id: int = 0, db: Session = Depends(get_db)) -> dict:
+def get_assessment_questions(assessment_id: int, request: Request, user_id: int = 0, db: Session = Depends(get_db)) -> dict:
     assessment = db.get(Assessment, assessment_id)
     if not assessment:
         raise HTTPException(status_code=404, detail="Assessment not found")
-    data = json.loads(assessment.questions_json)
-    
-    if isinstance(data, dict) and data.get("is_dynamic"):
-        import random
-        pool = data["pool"]
-        mcqs = [q for q in pool if q.get("question_type") == "MCQ" or q.get("type") == "MCQ"]
-        scenarios = [q for q in pool if q.get("question_type") != "MCQ" and q.get("type") != "MCQ"]
-        
-        rng = random.Random(f"{assessment_id}_{user_id}")
-        rng.shuffle(mcqs)
-        rng.shuffle(scenarios)
-        
-        subset = mcqs[:data.get("mcq_count", 10)] + scenarios[:data.get("scenario_count", 4)]
-        rng.shuffle(subset)
-        questions = subset
-    else:
-        questions = data
+    if assessment.is_locked and getattr(request.state, "role", "admin") != "admin":
+        raise HTTPException(status_code=403, detail="This assessment is locked by your administrator")
+    questions = assessment_questions_for_user(assessment, user_id)
 
     questions = [normalize_question(q, idx, assessment) for idx, q in enumerate(questions)]
     return {"assessment_id": assessment_id, "title": assessment.title, "question_count": len(questions), "questions": questions}
@@ -556,62 +527,45 @@ def get_question_bank(policy_id: Optional[int] = None, channel: Optional[str] = 
 
 @app.post("/api/question-bank/review")
 def review_question_bank(payload: QuestionBankReviewRequest, db: Session = Depends(get_db)) -> dict:
-    grouped: dict[int, list[QuestionBankReviewItem]] = {}
-    for item in payload.items:
-        try:
-            asset_id = int(item.qid.split("_")[0])
-            grouped.setdefault(asset_id, []).append(item)
-        except Exception:
-            continue
-            
-    updated = 0
-    for asset_id, items in grouped.items():
-        asset = db.get(LearningAsset, asset_id)
-        if not asset or asset.asset_type != "question_bank":
-            continue
-        try:
-            questions = json.loads(asset.body)
-        except Exception:
-            continue
-        
-        for item in items:
-            try:
-                idx = int(item.qid.split("_")[1])
-                if 0 <= idx < len(questions):
-                    questions[idx]["review_status"] = item.review_status
-                    updated += 1
-            except Exception:
-                continue
+    status_by_qid = {item.qid: item.review_status for item in payload.items}
+    found = questions_by_qid(db, list(status_by_qid))
+    touched = {}
+    for qid, (asset, questions, question) in found.items():
+        question["review_status"] = status_by_qid[qid]
+        touched[asset.id] = (asset, questions)
+    for asset, questions in touched.values():
         asset.body = json.dumps(questions, indent=2)
-        db.add(asset)
     db.commit()
-    return {"ok": True, "updated": updated}
+    return {"ok": True, "updated": len(found)}
+
+
+def _assign_assessment(db: Session, assessment: Assessment, channel: str | None, team_id: int | None,
+                       user_ids: list[int], replace: bool = True) -> None:
+    """Point a test at a whole channel, or at specific learners (channel 'Global')."""
+    targeted = team_id or user_ids
+    if channel and not targeted:
+        assessment.channel = channel
+        assessment.assigned_to_users = None
+        return
+    ids = resolve_target_user_ids(db, team_id=team_id, user_ids=user_ids)
+    if not ids:
+        raise HTTPException(status_code=400, detail="No active learners match this assignment")
+    if not replace:
+        ids = list(dict.fromkeys(json_id_list(assessment.assigned_to_users) + ids))
+    assessment.channel = "Global"
+    assessment.assigned_to_users = json.dumps(ids)
 
 
 @app.post("/api/tests/compose")
 def compose_test(payload: TestComposeRequest, db: Session = Depends(get_db)) -> dict:
-    grouped_ids: dict[int, list[int]] = {}
-    for qid in payload.qids:
-        try:
-            asset_id, idx = map(int, qid.split("_"))
-            grouped_ids.setdefault(asset_id, []).append(idx)
-        except Exception:
-            raise HTTPException(status_code=400, detail=f"Invalid qid format: {qid}")
-            
-    selected_questions = []
-    for asset_id, indices in grouped_ids.items():
-        asset = db.get(LearningAsset, asset_id)
-        if not asset or asset.asset_type != "question_bank":
-            raise HTTPException(status_code=404, detail=f"Question bank asset not found: {asset_id}")
-        try:
-            questions = json.loads(asset.body)
-        except Exception:
-            raise HTTPException(status_code=500, detail=f"Malformed question bank asset body: {asset_id}")
-        for idx in indices:
-            if idx < 0 or idx >= len(questions):
-                raise HTTPException(status_code=400, detail=f"Question index {idx} out of range for asset {asset_id}")
-            selected_questions.append(questions[idx])
-            
+    if not payload.qids:
+        raise HTTPException(status_code=400, detail="Select at least one question")
+    found = questions_by_qid(db, payload.qids)
+    missing = [qid for qid in payload.qids if qid not in found]
+    if missing:
+        raise HTTPException(status_code=404, detail=f"Questions not found: {', '.join(missing[:5])}")
+    selected_questions = [dict(found[qid][2]) for qid in payload.qids]
+
     if payload.is_dynamic:
         total_marks = (payload.mcq_count * 1) + (payload.scenario_count * 2)
         q_json = json.dumps({
@@ -623,39 +577,49 @@ def compose_test(payload: TestComposeRequest, db: Session = Depends(get_db)) -> 
     else:
         total_marks = sum(q.get("marks", 1) for q in selected_questions)
         q_json = json.dumps(selected_questions, indent=2)
-    
-    assigned_users = payload.assigned_users or []
-    if payload.team_id:
-        from .models import Team
-        team = db.get(Team, payload.team_id)
-        if team:
-            assigned_users.extend([u.id for u in team.members])
-    if not payload.team_id and payload.channel and not payload.assigned_users:
-        from .models import User
-        users = db.query(User).filter(User.channel == payload.channel).all()
-        assigned_users.extend([u.id for u in users])
-    assigned_users = list(set(assigned_users))
 
+    policy_id = payload.policy_id or found[payload.qids[0]][0].policy_id
     assessment = Assessment(
-        policy_id=payload.policy_id,
+        policy_id=policy_id,
         title=payload.title,
         test_type="test",
         test_number=1,
         phase=2,
         channel=payload.channel or "HSBC",
-        max_marks=total_marks,
+        max_marks=payload.max_marks or total_marks,
+        pass_percent=payload.pass_percent,
         duration_minutes=payload.duration_minutes,
         questions_json=q_json,
         order=1,
-        is_locked=0,
-        active_window_start=payload.active_window_start,
-        active_window_end=payload.active_window_end,
-        assigned_to_users=json.dumps(assigned_users) if assigned_users else None,
+        is_locked=payload.is_locked,
+        active_window_start=to_utc_naive(payload.active_window_start),
+        active_window_end=to_utc_naive(payload.active_window_end),
         status="Approved"
     )
+
+    explicit_users = list(payload.assigned_users or []) + list(payload.target_users or [])
+    if payload.team_id or explicit_users:
+        _assign_assessment(db, assessment, None, payload.team_id, explicit_users)
+    elif payload.channel and payload.channel not in ("Global", "All"):
+        _assign_assessment(db, assessment, payload.channel, None, [])
+    else:
+        assessment.channel = "All"
+
     db.add(assessment)
     db.commit()
     db.refresh(assessment)
+    return row_dict(assessment)
+
+
+@app.put("/api/assessments/{assessment_id}/assign")
+def assign_assessment(assessment_id: int, payload: AssessmentAssignRequest, db: Session = Depends(get_db)) -> dict:
+    assessment = db.get(Assessment, assessment_id)
+    if not assessment:
+        raise HTTPException(status_code=404, detail="Assessment not found")
+    if not (payload.channel or payload.team_id or payload.user_ids):
+        raise HTTPException(status_code=400, detail="Choose a channel, team or learners")
+    _assign_assessment(db, assessment, payload.channel, payload.team_id, payload.user_ids, payload.replace)
+    db.commit()
     return row_dict(assessment)
 
 
@@ -667,6 +631,10 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
     if not assessment:
         raise HTTPException(status_code=404, detail="Assessment not found")
 
+    if assessment.is_locked:
+        raise HTTPException(status_code=403, detail="This assessment is locked by your administrator")
+    pass_mark = assessment.pass_percent or 70
+
     # Check active window
     now = datetime.utcnow()
     if assessment.active_window_start and now < assessment.active_window_start:
@@ -674,22 +642,7 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
     if assessment.active_window_end and now > assessment.active_window_end:
         raise HTTPException(status_code=403, detail="Assessment window has closed")
 
-    data = json.loads(assessment.questions_json)
-    if isinstance(data, dict) and data.get("is_dynamic"):
-        import random
-        pool = data["pool"]
-        mcqs = [q for q in pool if q.get("question_type") == "MCQ" or q.get("type") == "MCQ"]
-        scenarios = [q for q in pool if q.get("question_type") != "MCQ" and q.get("type") != "MCQ"]
-        
-        rng = random.Random(f"{payload.assessment_id}_{payload.user_id}")
-        rng.shuffle(mcqs)
-        rng.shuffle(scenarios)
-        
-        subset = mcqs[:data.get("mcq_count", 10)] + scenarios[:data.get("scenario_count", 4)]
-        rng.shuffle(subset)
-        questions = subset
-    else:
-        questions = data
+    questions = assessment_questions_for_user(assessment, payload.user_id)
     percent, weak_topics_all = score_answers(questions, payload.answers)
     earned = round((percent / 100) * assessment.max_marks, 2)
     strong_topics_all = [q.get("topic") for q in questions if q.get("topic") and q.get("topic") not in weak_topics_all]
@@ -701,7 +654,7 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
     summary_data = {
         "score_percent": percent,
         "earned_marks": earned,
-        "status": "Pass" if percent >= 70 else "Fail",
+        "status": "Pass" if percent >= pass_mark else "Fail",
         "weak_topics": weak_topics,
         "strong_topics": strong_topics,
         "recommendations": [],
@@ -719,6 +672,7 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
             text_answers.append(f"Q: {q.get('prompt', 'Question')}\nA: {ans}")
     text_answers_str = "\n\n".join(text_answers) if text_answers else ""
 
+    feedback_json: dict = {}
     if len(text_answers_str.strip()) > 15:
         feedback_json = await ai_service.complete_json(
             "You are an empathetic, practical sales assessment coach for Indian life insurance training.",
@@ -772,6 +726,7 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
         answers_json=json.dumps(payload.answers),
         ai_feedback=attempt_feedback,
         proctor_warnings=payload.proctor_warnings,
+        duration_seconds=payload.duration_seconds,
     )
     db.add(attempt)
     db.flush()
@@ -795,7 +750,7 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
             user.persuasion_score = sum(pers_scores) / max(1, len(pers_scores))
 
     # Unlock next assessment on pass
-    if percent >= 70:
+    if percent >= pass_mark:
         next_assessment = db.query(Assessment).filter(
             Assessment.policy_id == assessment.policy_id,
             Assessment.order == (assessment.order or 0) + 1
@@ -815,14 +770,15 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
             "type": q.get("question_type") or q.get("type") or "Text",
         }
         for idx, q in enumerate(questions)
-        if _is_wrong(q, payload.answers.get(str(idx), ""))
+        if is_answer_wrong(q, payload.answers.get(str(idx), ""))
     ]
 
     return {
         "score_percent": percent,
         "earned_marks": earned,
         "max_marks": assessment.max_marks,
-        "status": "Pass" if percent >= 70 else "Fail",
+        "pass_percent": pass_mark,
+        "status": "Pass" if percent >= pass_mark else "Fail",
         "questions_attempted": len([a for a in payload.answers.values() if a]),
         "questions_correct": len(questions) - len(wrong_questions),
         "wrong_questions": wrong_questions,
@@ -831,17 +787,6 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
         "video_recommendations": recommend_videos_for_topics(assessment.policy_id, weak_topics, db),
         "ai_feedback": feedback_json if isinstance(feedback_json, dict) else {},
     }
-
-
-def _is_wrong(q: dict, answer: str) -> bool:
-    answer = str(answer or "").strip()
-    if q.get("question_type") == "MCQ" or q.get("type") == "MCQ":
-        return answer.lower() != str(q.get("answer", "")).strip().lower()
-    rubric = [str(item).lower() for item in q.get("rubric", []) if item]
-    if not rubric:
-        return False
-    matched = sum(1 for token in rubric if token in answer.lower())
-    return (matched / max(3, len(rubric))) < 0.6
 
 
 def normalize_question(question: dict, index: int, assessment: Assessment) -> dict:
@@ -932,12 +877,20 @@ def get_practice_leads(count: int = 5, user_id: Optional[int] = None, db: Sessio
 
 @app.post("/api/leads/assign")
 def assign_lead(payload: LeadAssignRequest, db: Session = Depends(get_db)) -> dict:
-    lead = db.get(Lead, payload.lead_id)
-    if not lead:
+    """Hand specific leads to one learner (moves the lead into their practice queue)."""
+    lead_ids = payload.lead_ids or ([payload.lead_id] if payload.lead_id else [])
+    user_ids = resolve_target_user_ids(db, user_id=payload.user_id, user_ids=payload.user_ids)
+    if not lead_ids:
+        raise HTTPException(status_code=400, detail="No lead selected")
+    if len(user_ids) != 1:
+        raise HTTPException(status_code=400, detail="Choose exactly one active learner")
+    leads = db.query(Lead).filter(Lead.id.in_(lead_ids)).all()
+    if not leads:
         raise HTTPException(status_code=404, detail="Lead not found")
-    lead.assigned_to_id = payload.user_id
+    for lead in leads:
+        lead.assigned_to_id = user_ids[0]
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "assigned": len(leads)}
 
 
 @app.post("/api/leads/practice/submit")
@@ -1182,9 +1135,14 @@ async def roleplay_chat(lead_id: int, payload: RoleplayChatRequest, db: Session 
     formatted_history = "\n".join([f"{'Agent' if msg.role == 'agent' else lead.name}: {msg.content}" for msg in payload.message_history])
     
     prompt = f"Conversation so far:\n{formatted_history}\n\n{lead.name}:"
-    
-    response_text = await ai_service.complete(system_prompt, prompt)
-    return {"response": response_text.strip()}
+
+    history = [{"role": m.role, "content": m.content} for m in payload.message_history]
+    response_text = await ai_service.try_complete(system_prompt, prompt)
+    if not response_text:
+        return {"response": fallback_customer_reply(lead, history), "source": "offline"}
+    # Models sometimes prefix the speaker name; strip it so TTS reads only the line
+    response_text = re.sub(rf"^\s*{re.escape(lead.name)}\s*:\s*", "", response_text).strip().strip('"')
+    return {"response": response_text, "source": "ai"}
 
 
 @app.post("/api/leads/{lead_id}/evaluate")
@@ -1245,12 +1203,18 @@ async def roleplay_evaluate(lead_id: int, payload: RoleplayEvaluateRequest, db: 
         "suggested_responses": []
     }
     
-    eval_data = await ai_service.complete_json(system_prompt, prompt, fallback_data)
-    
-    # Apply length penalty if AI didn't catch it
-    emp = max(0, eval_data.get("empathy_score", fallback_data["empathy_score"]) - length_penalty)
-    pers = max(0, eval_data.get("persuasion_score", fallback_data["persuasion_score"]) - length_penalty)
-    pk = max(0, eval_data.get("product_knowledge_score", fallback_data["product_knowledge_score"]) - length_penalty)
+    history = [{"role": m.role, "content": m.content} for m in payload.message_history]
+    eval_data = await ai_service.try_complete_json(system_prompt, prompt)
+    if isinstance(eval_data, dict) and "empathy_score" in eval_data:
+        eval_data["scored_by"] = "ai"
+        # Apply length penalty if AI didn't catch it
+        emp = max(0, _as_score(eval_data.get("empathy_score"), fallback_data["empathy_score"]) - length_penalty)
+        pers = max(0, _as_score(eval_data.get("persuasion_score"), fallback_data["persuasion_score"]) - length_penalty)
+        pk = max(0, _as_score(eval_data.get("product_knowledge_score"), fallback_data["product_knowledge_score"]) - length_penalty)
+    else:
+        # heuristic_call_scores already applies the length penalty
+        eval_data = heuristic_call_scores(history, length_penalty)
+        emp, pers, pk = eval_data["empathy_score"], eval_data["persuasion_score"], eval_data["product_knowledge_score"]
     overall = round((emp + pers + pk) / 3, 2)
     
     eval_data["empathy_score"] = emp
@@ -1294,8 +1258,17 @@ async def roleplay_evaluate(lead_id: int, payload: RoleplayEvaluateRequest, db: 
         "feedback": eval_data.get("feedback", fallback_data["feedback"]),
         "customer_verdict": eval_data.get("customer_verdict", "Will Not Buy"),
         "likelihood_percentage": eval_data.get("likelihood_percentage", 0),
-        "suggested_responses": eval_data.get("suggested_responses", [])
+        "suggested_responses": eval_data.get("suggested_responses", []),
+        "highlights": eval_data.get("highlights", {}),
+        "scored_by": eval_data.get("scored_by", "ai"),
     }
+
+
+def _as_score(value, default: float) -> float:
+    try:
+        return max(0.0, min(100.0, float(value)))
+    except (TypeError, ValueError):
+        return default
 
 # ─── Progress ─────────────────────────────────────────────────────────────────
 @app.get("/api/users/{user_id}/progress")
@@ -1378,8 +1351,9 @@ def get_phase_status(user_id: int, channel: str = "HSBC", db: Session = Depends(
     phase1_complete = total_videos == 0 or watched_count >= total_videos
     best_score = 0.0
     passed = False
+    pass_marks = {a.id: (a.pass_percent or 70) for a in db.query(Assessment).all()}
     for attempt in db.query(Attempt).filter(Attempt.user_id == user_id, Attempt.attempt_type == "assessment").all():
-        if attempt.score_percent >= 70:
+        if attempt.score_percent >= pass_marks.get(attempt.assessment_id, 70):
             passed = True
         best_score = max(best_score, attempt.score_percent or 0)
     progress_pct = round((watched_count / max(1, total_videos)) * 70 + (30 if passed else min(30, best_score * 0.3)), 1)
@@ -1597,10 +1571,16 @@ def migrate_sqlite() -> None:
                 "active_window_start": "DATETIME",
                 "active_window_end": "DATETIME",
                 "assigned_to_users": "TEXT",
+                "pass_percent": "FLOAT DEFAULT 70",
             }
             for name, definition in assessment_additions.items():
                 if name not in cols:
                     conn.exec_driver_sql(f"ALTER TABLE assessments ADD COLUMN {name} {definition}")
+
+            # attempts
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(attempts)").fetchall()}
+            if "duration_seconds" not in cols:
+                conn.exec_driver_sql("ALTER TABLE attempts ADD COLUMN duration_seconds INTEGER")
 
             # policies
             cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(policies)").fetchall()}
@@ -1660,17 +1640,10 @@ async def generate_question(payload: QuestionGenerateRequest, db: Session = Depe
     else:
         ai_prompt += "Keys: type ('Scenario'), prompt (string), ideal_answer (string), rubric (list of 3-5 keywords/phrases), topic (string), marks (int, default 2)."
         
-    try:
-        from .services import ai_service
-        context = {"summary": policy.summary} if policy else {"summary": "General Sales and Protection concepts"}
-        q_data = await ai_service.complete_json(
-            "You are an expert instructional designer.",
-            ai_prompt,
-            context
-        )
-        return {"ok": True, "question": q_data}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    q_data = await ai_service.try_complete_json("You are an expert instructional designer.", ai_prompt)
+    if not isinstance(q_data, dict) or not q_data.get("prompt"):
+        raise HTTPException(status_code=503, detail="The AI service is unavailable right now. You can still type the question manually.")
+    return {"ok": True, "question": q_data}
 
 @app.post("/api/questions/add")
 def add_question(payload: QuestionAddRequest, db: Session = Depends(get_db)) -> dict:
@@ -1694,11 +1667,7 @@ def add_question(payload: QuestionAddRequest, db: Session = Depends(get_db)) -> 
         db.commit()
         db.refresh(asset)
         
-    try:
-        questions = json.loads(asset.body or "[]")
-    except Exception:
-        questions = []
-        
+    questions, _ = load_question_bank(asset)
     new_q = payload.question
     new_q["channel"] = payload.channel
     new_q["policy_id"] = pid
@@ -1706,11 +1675,17 @@ def add_question(payload: QuestionAddRequest, db: Session = Depends(get_db)) -> 
     policy = db.get(Policy, pid) if pid else None
     new_q["policy_title"] = policy.title if policy else "General"
     
-    new_q["review_status"] = "Approved"
-    new_q["qid"] = f"{asset.id}_{len(questions)}"
+    new_q["review_status"] = new_q.get("review_status") or "Approved"
+    new_q["qid"] = next_question_id(asset, questions)
     
     questions.append(new_q)
     asset.body = json.dumps(questions, indent=2)
     db.commit()
     
     return {"ok": True, "qid": new_q["qid"]}
+
+
+# ─── Frontend (static SPA) ────────────────────────────────────────────────────
+# Mounted last so every /api route above takes precedence.
+if FRONTEND_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
