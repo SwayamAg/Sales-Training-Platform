@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic
+pydantic-settings
+python-multipart
+pypdf
+httpx
+email-validator
+pillow
+moviepy
+pdf2image
+pytesseract

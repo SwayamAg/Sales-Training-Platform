@@ -1,0 +1,3 @@
+@echo off
+echo Starting Canara HSBC Sales Training Backend...
+uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000

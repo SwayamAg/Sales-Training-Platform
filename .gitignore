@@ -1,0 +1,84 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+venv/
+env/
+.venv/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Node / Frontend
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+dist/
+.next/
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ML Model files (large files)
+*.safetensors
+*.bin
+*.pt
+*.pth
+model.safetensors
+model.safetensors.index.json
+added_tokens.json
+tokenizer.json
+special_tokens_map.json
+chat_template.jinja
+
+# Cache & data files
+*.cache
+.bash_history
+firstrun.data
+analytics.settings
+3bac65d18c99463302d12*.json
+
+# Logs
+*.log
+logs/
+
+# Database
+*.db
+*.sqlite3
+
+# Uploads / generated content
+uploads/
+generated/
+temp/
+
+
+# Generated videos and audio
+generated/
+*.mp4
+*.mp3
+*.wav
+
+# Databases
+*.db
+*.db-shm
+*.db-wal
+sqlite.db
+training.db
+
+# Uploads
+uploads/
