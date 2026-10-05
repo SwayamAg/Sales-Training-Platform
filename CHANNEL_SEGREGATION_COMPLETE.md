@@ -1,3 +1,5 @@
+> **Historical record (May 2026).** This log describes an earlier version of the platform and is kept for reference only. Parts of it no longer apply. For example, uploads no longer create assessments automatically; tests are built in the Test Composer and assigned to a channel, team or learners. See [README.md](README.md) for the current design, [Navigate.md](Navigate.md) for how to use it, and [TODO.md](TODO.md) for open work.
+
 # Channel Segregation Implementation - COMPLETE ✅
 
 ## Summary

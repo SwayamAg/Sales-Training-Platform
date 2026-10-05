@@ -1,248 +1,142 @@
-# Navigation Guide for Users
+# Navigation Guide
 
-This guide explains how to use the Canara HSBC Life Sales Training Platform, who can do what, and what each role must complete to stay compliant and effective in the training flow.
+How to use the Canara HSBC Life Sales Training Platform as an **admin** or a **sales learner**: where each feature lives and what to do, step by step.
 
----
-
-## 1. Platform Purpose
-
-The platform is built to support sales training, product learning, assessments, compliance readiness, and lead practice. It helps:
-
-- administrators manage content and learning flow
-- sales users complete required training modules
-- managers/teams track learning progress and readiness
-- training teams monitor channel-specific performance
+Sign-in details for the demo accounts are in `pass.txt` (kept private, not in git). Open the app at http://127.0.0.1:8000 and sign in with email and password.
 
 ---
 
-## 2. Roles in the System
+## 1. Roles at a glance
 
-### A. Admin
-**Main powers:**
-- login as administrator
-- upload and review policy PDFs
-- create learning content and training assets
-- approve or reject generated videos and question banks
-- create and manage assessments and test windows
-- assign users to teams and channels
-- manage sales staff accounts
-- view reports and learner analytics
-- monitor leads and channel performance
+| | Admin | Sales learner |
+|---|---|---|
+| Upload documents, create content | ✓ | — |
+| Review and approve videos and questions | ✓ | — |
+| Create, assign and lock tests | ✓ | — |
+| Assign practice leads | ✓ | — |
+| Manage users, teams and channels | ✓ | — |
+| Reports for everyone | ✓ | — |
+| Watch videos, take tests, practise calls | — | ✓ |
+| See own progress and insights | — | ✓ |
 
-**What an admin is responsible for:**
-- maintaining content quality
-- ensuring product knowledge is up to date
-- reviewing before content is released to sales users
-- approving tests and training modules
-- managing user onboarding and access
-- tracking progress by team and channel
-
-**Typical admin workflow:**
-1. Upload a policy or product PDF.
-2. Review extracted product details and AI-generated content.
-3. Approve videos, scripts, and question banks.
-4. Create assessments for relevant channel(s).
-5. Assign training content to teams or learners.
-6. Monitor reports, attempts, and completion status.
+The system enforces this: learners cannot open admin pages or admin data.
 
 ---
 
-### B. Sales Person / Sales Learner
-**Main powers:**
-- login to the training portal
-- access product learning modules
-- watch training videos
-- study question banks and product notes
-- attempt assessments and tests
-- practice lead conversations and sales handling
-- track progress and completion state
+## 2. Admin guide
 
-**What a sales person must do:**
-- complete required training videos
-- review material for their assigned channel or product
-- pass knowledge checks and assessments
-- improve weak areas based on feedback
-- practice lead qualification and objection handling
-- keep learning progress updated
+### Typical flow
+1. **Create Content → Upload Document**: upload the product PDF and choose its channel(s).
+2. **Training Videos**: review the generated modules and approve them.
+3. **Question Bank**: approve the questions you want to use.
+4. **Test Management → + Create Test**: compose a test and assign it.
+5. **Leads**: assign practice leads to learners.
+6. **Reports**: track results and coach weak learners.
 
-**Typical sales workflow:**
-1. Log in with assigned credentials.
-2. Open the learning dashboard.
-3. Complete mandatory learning modules and videos.
-4. Review related questions and content explanations.
-5. Attempt stage-wise assessments.
-6. Practice with leads and roleplay scenarios.
-7. Improve weak topics and reattempt assessments if needed.
+### Create Content
+The page has four options at the top:
 
-**Important:** Sales users usually do not have authority to upload policies, approve videos, or edit course settings. Their role is to learn, practice, and complete training successfully.
+| Option | What it does |
+|---|---|
+| 📄 Upload Document | Upload a PDF/DOCX/TXT. "Upload & Generate Now" also drafts modules and a question bank. |
+| 📹 Video / Script Module | Pick a product and a topic; the AI writes the narration script, talking points, key takeaways and summary notes, and renders a preview video. It is saved as *Needs Review* under Training Videos. |
+| ❓ Create Questions | **Generate with AI**: choose product, channel, how many (1–30), types (MCQ, True/False, Scenario) and difficulty; the results land in the Question Bank as *Pending Review*. **Write your own**: type the question, options (click the circle for the correct one) and an explanation; it is approved straight away. |
+| 📝 Create Assessment | Opens the test composer, either from the question bank or with freshly generated questions. |
 
----
+> AI options need the AI service to be running. If it is down you get a clear "AI unavailable" message, and you can still write questions by hand.
 
-### C. Team Manager / RM / Reviewer (if assigned in the system)
-**Main powers:**
-- view user performance and team learning status
-- monitor assessments and progress
-- review assigned learners
-- help move sales users toward completion
+### Question Bank (review and approval)
+- Tabs at the top: **Pending Review**, **Approved**, **Rejected**, **All**, each with a count.
+- Filter by channel, product and type, or search the question text.
+- On each question: **✓** approve, **✕** reject, **✏️** quick edit (edit, then *Save* or *Save & Approve*).
+- Bulk: tick questions (or *Select all shown*), then **Approve (N)**, **Reject (N)**, **Delete (N)** or **Change channel…**.
+- Only **approved** questions can be used in tests.
 
-**What they are responsible for:**
-- checking if team members are completing required learning
-- identifying slow or weak learners
-- supporting training follow-ups and coaching
+### Test Management and the composer
+Click **+ Create Test** and follow the four steps:
+1. **Details**: title, product, channel, time limit, pass mark (%), max marks (blank = sum of question marks).
+2. **Questions**: tick approved questions, or use **Auto-select 10 / 20**. **Generate fresh** writes new questions and adds them to this test.
+3. **Audience & window**: whole channel, a team, specific learners, or everyone; optional start/end dates; optionally publish **locked**.
+4. **Review & publish**: check the summary, then **🚀 Publish Assessment**.
 
----
+Each test in the list has:
+- **Assign**: change who can see it. The table shows how many learners currently can.
+- **Settings**: title, time limit, pass mark, window, lock/unlock.
+- **🗑**: delete the test.
 
-## 3. What Admin Can Do for Sales Users
+A test shows as *Live*, *Locked*, *Upcoming* or *Closed*.
 
-Admin actions directly support sales people:
+### Training Videos
+- Approve or delete each generated module per product.
+- **Archive** hides a product from learners; **Unarchive** brings it back.
+- A video marked **"Video file missing"** or **"Preview render failed"** cannot be watched. Click **Re-render** to rebuild it. Until then it does not count towards learners' progress.
 
-- create learning content for relevant products
-- assign policy modules to the correct channel
-- approve videos and assessment content
-- add user accounts and teams
-- assign tests by channel or by user group
-- monitor learner performance and risk areas
-- provide training access and unlock learning phases
-- review progress for product knowledge, persuasion, and empathy metrics
+### Leads
+- Tick leads, then **Assign Selected** and choose a channel, a team or individual staff. Each learner gets their own copy of the lead with its full profile.
+- **Bulk Upload CSV** adds leads; they are categorised automatically (Ultra HNI, Affluent, Mass Market…).
 
-In short, the admin builds the learning environment and controls content quality, while sales users consume and complete the training.
+### Users, teams and channels
+- **User Management**: add, edit (including a new password), deactivate or reactivate users. **Report** opens that learner's deep dive.
+- **Teams Management**: create teams and add members; teams can be targeted when assigning tests and leads.
 
----
-
-## 4. What Sales Users Must Do to Complete Training
-
-A sales employee should complete the following in order:
-
-### Step 1: Login and access assigned training
-- confirm the correct channel and product access
-- use the correct assigned credentials
-
-### Step 2: Study product learning materials
-- open learning modules
-- watch product videos
-- read summaries and notes
-- understand benefits, exclusions, and customer suitability
-
-### Step 3: Practice knowledge
-- complete question-bank learning
-- review correct and incorrect answers
-- strengthen weak areas
-
-### Step 4: Attempt assessments
-- complete test windows provided by admin
-- ensure marks and score percentages are tracked
-- review feedback for improvement
-
-### Step 5: Roleplay and lead practice
-- practice objection handling
-- try guided sales conversations
-- improve communication, empathy, and persuasion
-
-### Step 6: Finish required milestones
-- pass assessments as set by the organization
-- complete all required modules and phases
-- stay aligned with assigned channel requirements
+### Reports
+| Tab | Shows |
+|---|---|
+| Overview | Channel cards, learner table, phase of each learner |
+| Executive AI Report | Pass rate, channel comparison, team skill averages, most-missed topics, top failed questions, tests by pass rate, and an AI summary (**Generate summary**) |
+| Learner Deep Dive | Pick a learner: product knowledge, persuasion and empathy scores, progress, proctoring audit (violations, warnings, time taken), accuracy by topic, attempt history with a question-by-question breakdown, practice calls, and **Generate coaching** |
 
 ---
 
-## 5. Recommended Workflow by Role
+## 3. Sales learner guide
 
-### For Admin
-- upload product content
-- review and approve generated materials
-- assign content to channel/team
-- manage learners and teams
-- monitor performance reports
-- approve or unlock training phases
+### Your journey
+| Phase | Where | Done when |
+|---|---|---|
+| 1. Watch videos | Training Videos | Every available video for your channel is watched to the end |
+| 2. Assessments | Assessments | You pass at least one test |
+| 3. Lead practice | Lead Practice / Roleplay | Ongoing practice |
 
-### For Sales Person
-- log in
-- complete training modules
-- watch assigned videos
-- attempt tests
-- improve weak areas
-- practice lead handling
-- complete final readiness goals
+**My Dashboard** shows your phase, progress, **My Tests** (assigned tests with their status), recent results, your skills and a calendar of test deadlines.
 
----
+### Assessments
+Each test shows a status:
+- **Available to Start**: you can begin.
+- **In Progress**: you started but did not submit; starting again begins a fresh attempt.
+- **Completed: Pass / Fail**: your best result. You can retake to improve.
+- **Locked / Upcoming / Closed**: not available right now (locked by your trainer, not open yet, or the window has ended).
 
-## 6. Typical Training Lifecycle
+**Rules during a test**
+- The test opens in fullscreen. Right-click and copy are disabled.
+- Leaving the test (switching tab, leaving fullscreen, clicking outside the window) gives you **one warning**. A second time submits the test automatically.
+- Scenario answers are marked on the key points they mention, so write full answers.
 
-```text
-Admin uploads product document
-        |
-        v
-Admin reviews AI-generated summaries, questions, and videos
-        |
-        v
-Admin approves or rejects content
-        |
-        v
-Sales users access learning modules
-        |
-        v
-Sales users watch videos and study material
-        |
-        v
-Sales users attempt knowledge tests
-        |
-        v
-Sales users practice objection handling and leads
-        |
-        v
-Admin tracks performance and readiness
-```
+After submitting you see your score, the pass mark, which answers were wrong, and suggested videos. **View History** reopens any past attempt.
+
+### Lead Practice and the live call
+1. Read your assigned leads and their **AI Strategy**, then click **📞 Practice Call**.
+2. Talk to the customer by tapping the **mic**, or **type** your reply in the box and press **Send**.
+3. The customer replies in character, using the lead's profile (income, family, credit score, vehicle).
+4. Click the red **End Call** button to get your **scorecard**: product knowledge, persuasion, empathy, the customer's verdict, your strongest and weakest moments, and better ways to phrase what you said.
+
+> If the mic is blocked or your browser does not support voice input, just type. If the AI customer is offline, you practise with a scripted customer built from the same profile, and the screen tells you so.
+
+### My Insights
+Your three skill scores, test history with scores, and your progress over time.
 
 ---
 
-## 7. Access and Permission Summary
+## 4. Best practices
 
-| Role | Can upload documents | Can approve videos | Can create tests | Can manage users | Can view reports | Can complete training |
-|------|----------------------|-------------------|------------------|------------------|------------------|----------------------|
-| Admin | Yes | Yes | Yes | Yes | Yes | No (admin side only) |
-| Sales Person | No | No | No | No | Limited / assigned view | Yes |
-| Team Manager / Reviewer | Usually limited | Usually no | Usually no | Usually no | Yes | No |
+**Admins**
+- Approve questions before composing tests; reject weak AI questions rather than leaving them pending.
+- Check the **Assign** column so every test reaches someone.
+- Re-render videos flagged as missing so learners can finish Phase 1.
+- Use the Learner Deep Dive before one-to-one coaching.
 
----
+**Learners**
+- Finish the videos before attempting tests.
+- Read the explanations for wrong answers after every attempt.
+- Practise several calls; ask about family and goals before pitching.
 
-## 8. Best Practices
-
-### For Admin
-- keep product documents current
-- review AI-generated output before approval
-- ensure channel mapping is correct
-- assign the right content for each learner group
-- monitor pass/fail trends and weak topics
-
-### For Sales User
-- finish all assigned learning before attempting tests
-- pay attention to product suitability and objection handling
-- treat practice scores as a growth opportunity
-- review feedback after every assessment
-- complete roleplay activities seriously for real sales readiness
-
----
-
-## 9. Quick Start
-
-### If you are an admin
-- login using your admin account
-- upload policy documents
-- review and approve generated training assets
-- create and assign tests
-- monitor learner progress
-
-### If you are a sales user
-- login with your provided account
-- open the learning dashboard
-- complete product learning and videos
-- practice questions and tests
-- improve weak sections and continue training
-
----
-
-## 10. Final Note
-
-This platform is designed to keep training structured, measurable, and role-specific. Admins build and govern the learning environment, while sales users are expected to complete the designed journey and build product knowledge, confidence, and sales readiness.
-
-If you are unsure which part of the platform to use, check your role first and follow the assigned path for that role.
+For known issues and planned work, see [TODO.md](TODO.md).

@@ -28,7 +28,7 @@ from .schemas import (
 from .services import (
     assessment_questions_for_user, backfill_question_ids, generate_assets_for_policy, is_answer_wrong, hash_password, ingest_policy_pdf, json_id_list,
     load_question_bank, next_question_id, questions_by_qid, random_leads, resolve_target_user_ids,
-    score_answers, seed_database, to_utc_naive, utc_iso,
+    score_answers, seed_database, to_utc_naive, utc_iso, video_file_missing,
 )
 from .video import package_from_body, render_preview_video
 from .ext_routes import router as ext_router
@@ -69,6 +69,13 @@ def row_dict(row) -> dict:
             data[key] = utc_iso(value)
     if row.__class__.__name__ == "User":
         data["team_ids"] = [t.id for t in getattr(row, "teams", [])]
+    return data
+
+
+def asset_dict(asset: LearningAsset) -> dict:
+    data = row_dict(asset)
+    if asset.asset_type == "video_package":
+        data["video_missing"] = video_file_missing(asset)
     return data
 
 
@@ -131,7 +138,7 @@ def bootstrap(db: Session = Depends(get_db)) -> dict:
         # Determine mixed policies
         policy_ids = set()
         for q in questions:
-            if "policy_id" in q:
+            if q.get("policy_id"):
                 policy_ids.add(q["policy_id"])
         
         if len(policy_ids) > 1:
@@ -160,7 +167,7 @@ def bootstrap(db: Session = Depends(get_db)) -> dict:
         "users": [row_dict(item) for item in db.query(User).all()],
         "documents": [row_dict(item) for item in db.query(Document).order_by(Document.id.desc()).all()],
         "policies": [row_dict(item) for item in db.query(Policy).all()],
-        "assets": [row_dict(item) for item in db.query(LearningAsset).order_by(LearningAsset.id.desc()).all()],
+        "assets": [asset_dict(item) for item in db.query(LearningAsset).order_by(LearningAsset.id.desc()).all()],
         "assessments": assessments,
         "attempts": [row_dict(item) for item in db.query(Attempt).order_by(Attempt.id.desc()).all()],
         "leads": [row_dict(item) for item in db.query(Lead).order_by(Lead.id.desc()).limit(5000).all()],
@@ -1346,6 +1353,8 @@ def get_phase_status(user_id: int, channel: str = "HSBC", db: Session = Depends(
             UserProgress.progress_type == "video_watched",
         ).all()
     }
+    # Videos without a playable file cannot be watched, so they do not count
+    approved_assets = [a for a in approved_assets if not video_file_missing(a)]
     total_videos = len(approved_assets)
     watched_count = len([a for a in approved_assets if a.id in watched_ids])
     phase1_complete = total_videos == 0 or watched_count >= total_videos

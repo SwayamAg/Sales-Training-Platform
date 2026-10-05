@@ -84,3 +84,9 @@ training.db
 uploads/
 # Local auth signing key
 .auth_secret
+
+# Local credentials (see pass.txt)
+pass.txt
+
+# Local writing guide (not part of the project)
+README_Skill.md

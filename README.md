@@ -1,250 +1,192 @@
-# Canara HSBC Life Sales Training Platform
+# Canara HSBC Life — Sales Training Platform
 
-A full-stack sales training application for insurance product onboarding, policy learning, AI-generated assessments, and lead practice. The project combines a FastAPI backend with a browser-based frontend to deliver an admin portal and a sales learner experience for Canara HSBC Life training workflows.
+AI-assisted training portal that turns insurance policy documents into training modules, tests and live-call practice for bancassurance sales teams.
 
-## Overview
+![Learner dashboard](docs/screenshots/learner-dashboard.png)
 
-This application is designed to help training teams:
+| Admin: question review | Learner: live-call practice |
+|---|---|
+| ![Question bank](docs/screenshots/admin-question-bank.png) | ![Live call](docs/screenshots/learner-live-call.png) |
 
-- upload and process insurance policy PDFs
-- generate training modules and question banks from policy documents
-- review and approve AI-generated content
-- create assessments and test windows by channel
-- track learner progress and score attempts
-- manage leads and lead-practice scenarios
-- provide roleplay-based AI coaching for sales conversations
+## Problem Statement
 
-The app is organized around a SQLite-backed backend and a static HTML/CSS/JS frontend served from the project root.
+Insurance sales staff across several distribution channels (HSBC, Canara Bank, Direct, Agency) must learn each product before selling it. Building training content by hand from long policy brochures is slow, tests are hard to target at the right people, and there is little safe space to rehearse real customer conversations.
+
+## Solution Overview
+
+Trainers upload a policy brochure. The platform extracts the product details and uses an LLM to draft video scripts, study notes and question banks. Trainers review and approve that content, compose tests, and assign them to a channel, a team or individual learners. Learners watch the videos, take proctored tests, and practise sales calls with an AI customer built from real lead profiles. Every test and call feeds back into executive and per-learner reports.
+
+## Business Impact
+
+- Cuts the time to turn a new product brochure into ready-to-use training content
+- Puts tests and practice leads in front of exactly the learners who need them
+- Gives learners a safe place to rehearse objection handling before real calls
+- Shows managers where each channel and each learner is weak, down to individual questions
 
 ## Key Features
 
-### Admin portal
-- upload policy documents
-- review extracted policy metadata
-- approve or manage generated content
-- create training videos and scripts
-- approve question banks and assessments
-- manage users, teams, and channels
-- view reports and learner analytics
+**Admin portal**
+- **Create Content:** upload a PDF, generate a video/script module for a topic, or create questions (AI-generated or written by hand: MCQ, True/False, scenario)
+- **Question review:** one-click approve / reject / quick edit, bulk actions and filters by status, channel and product
+- **Test composer:** 4 steps (details → questions → audience and window → publish), with Auto-select 10/20 and per-test pass marks
+- **Assignment:** send tests, videos, policies and practice leads to a channel, a team or specific learners
+- **Reports:** executive AI summary (pass rates, channel comparison, most-failed questions) and a per-learner deep dive with proctoring audit and coaching
 
-### Sales training experience
-- product and policy learning modules
-- question-bank-based learning
-- assessments and test attempts
-- video-based training assets
-- lead practice and sales coaching workflow
-- AI-assisted conversational roleplay support
+**Learner portal**
+- Phased journey: videos → assessments → lead practice, with progress tracking
+- Proctored tests (fullscreen, one warning, then auto-submit) with instant feedback
+- Live-call roleplay by voice or typing, ending with a scorecard for product knowledge, persuasion and empathy
 
-### AI and content generation
-- PDF ingestion with OCR fallback via `pdf2image` and `pytesseract`
-- AI-powered extraction and fallback product summaries
-- question generation and assessment composition
-- roleplay chat response generation through the backend AI service
+## System Architecture
+
+```mermaid
+flowchart LR
+    A[Admin browser] --> F[Static SPA<br/>frontend/]
+    L[Learner browser] --> F
+    F -->|Bearer token| API[FastAPI<br/>backend/]
+    API --> AUTH[Auth & role checks]
+    API --> DB[(SQLite<br/>training.db)]
+    API --> LLM[Ollama LLM<br/>local or cloud]
+    API --> PDF[PDF + OCR<br/>ingestion]
+    API --> VID[MoviePy + TTS<br/>video previews]
+    VID --> GEN[/generated/ media/]
+```
+
+The backend also serves the frontend, so a single server is enough. When the LLM is unreachable, the live call, reports and coaching switch to built-in fallbacks instead of failing.
 
 ## Tech Stack
 
-- Python 3.11+
-- FastAPI
-- SQLAlchemy
-- SQLite (default database)
-- Pydantic / Pydantic Settings
-- Uvicorn
-- HTML + CSS + vanilla JavaScript frontend
-- PDF processing: `pypdf`, `pdf2image`, `pytesseract`
-- Media generation: `moviepy`, `Pillow`
-- HTTP client: `httpx`
+| Layer | Technology |
+|---|---|
+| Frontend | HTML, CSS, vanilla JavaScript (single-page app) |
+| Backend | Python, FastAPI, Uvicorn, Pydantic |
+| Database | SQLite via SQLAlchemy |
+| AI | Ollama (local or cloud endpoint) |
+| Documents | pypdf, pdf2image + pytesseract (OCR fallback) |
+| Media | MoviePy, Pillow, edge-tts / ElevenLabs, browser speech APIs |
+
+## Workflow
+
+1. Admin uploads a policy PDF; the backend extracts its text and product details.
+2. AI drafts training modules (script, talking points, notes) and a question bank.
+3. Admin reviews and approves videos and questions.
+4. Admin composes a test and assigns it to a channel, team or learners.
+5. Learners watch the videos, then take the proctored test.
+6. Learners practise calls with AI customers built from assigned leads.
+7. Scores roll up into the executive and learner reports.
 
 ## Project Structure
 
 ```text
 .
-├── frontend/               # static single-page app (HTML/CSS/vanilla JS)
-│   ├── index.html          # main page shell
-│   ├── app.js              # core app: auth, layout, learner journey, live call, leads
-│   ├── admin-content.js    # Create Content hub (upload, AI module, questions, test entry)
-│   ├── question-bank.js    # question review: inline/bulk approve, reject, edit, filters
-│   ├── test-composer.js    # Test Management + 4-step test composer and assignment
-│   ├── reports.js          # Overview, Executive AI report, Learner deep dive
-│   ├── styles.css          # base styling and design tokens
-│   ├── admin.css           # styling for the admin modules above
-│   ├── insights_data.js    # static insights dataset
-│   ├── config.js           # runtime config (BACKEND_URL)
-│   ├── logo.png
-│   └── serve.bat           # serve the frontend standalone on :5500
-├── backend/                # FastAPI API (Python package `backend`)
-│   ├── requirements.txt    # Python dependencies
-│   ├── tests/
-│   │   └── test_roleplay.py  # smoke test for roleplay AI flow
-│   ├── __init__.py
-│   ├── ai.py               # AI service abstraction and Ollama integration
-│   ├── auth.py             # login tokens and per-route access control
-│   ├── config.py           # app settings and environment config
-│   ├── content_routes.py   # AI modules, question generation and editing
-│   ├── database.py         # DB engine/session setup
-│   ├── ext_routes.py       # teams, lead upload/assignment, asset/policy assignment
-│   ├── fix.py              # helper/fix utilities
-│   ├── main.py             # FastAPI application entry point
-│   ├── report_routes.py    # executive and learner reports
-│   ├── roleplay.py         # offline customer persona and call scoring
-│   ├── models.py           # SQLAlchemy ORM models
-│   ├── schemas.py          # request/response schemas
-│   ├── services.py         # business logic, seeding, lead generation, policy ingestion
-│   ├── video.py            # video/package preview code
-│   └── ...
-├── uploads/                # uploaded policy documents
-├── generated/              # generated media and preview outputs
-├── training.db             # SQLite database created at runtime
-└── README.md
+├── frontend/              # single-page app, served by the backend at /
+│   ├── app.js             # core: auth, layout, learner journey, live call, leads
+│   ├── admin-content.js   # Create Content hub
+│   ├── question-bank.js   # question review and approval
+│   ├── test-composer.js   # test management, composer, assignment
+│   ├── reports.js         # overview, executive report, learner deep dive
+│   ├── config.js          # BACKEND_URL when the frontend is hosted separately
+│   └── serve.bat          # serve the frontend alone on :5500
+├── backend/               # FastAPI package
+│   ├── main.py            # app entry point and core routes
+│   ├── auth.py            # tokens and role-based access
+│   ├── content_routes.py  # AI modules, question generation and editing
+│   ├── report_routes.py   # executive and learner reports
+│   ├── roleplay.py        # offline customer persona and call scoring
+│   ├── ext_routes.py      # teams, lead upload, assignment
+│   ├── services.py        # ingestion, grading, seeding, shared helpers
+│   ├── video.py           # video package and preview rendering
+│   └── requirements.txt
+├── docs/screenshots/      # images used in this README
+├── Navigate.md            # user guide for admins and learners
+├── TODO.md                # what is done, known bugs, next steps
+├── pass.txt               # login credentials (local only, git-ignored)
+├── uploads/  generated/   # uploaded PDFs and rendered media (git-ignored)
+└── training.db            # SQLite database (git-ignored)
 ```
 
-## Local Setup
-
-1. Open a terminal in the project folder.
-2. Create and activate a virtual environment if desired.
-3. Install dependencies:
+## Quick Start
 
 ```bash
 python -m pip install -r backend/requirements.txt
-```
-
-4. Start the backend (from the project root):
-
-```bash
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-5. Open the app in a browser:
+Open http://127.0.0.1:8000 and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). On Windows you can also run `run.bat`.
 
-```text
-http://127.0.0.1:8000
+Optional settings go in a `.env` file at the project root, using the `TRAINING_` prefix:
+
+| Variable | Purpose |
+|---|---|
+| `TRAINING_OLLAMA_MODE` | `local` or `cloud` |
+| `TRAINING_OLLAMA_MODEL` | model name, e.g. `llama3.2` |
+| `TRAINING_LOCAL_OLLAMA_ENDPOINT` / `TRAINING_OLLAMA_ENDPOINT` | LLM endpoints |
+| `TRAINING_OLLAMA_API_KEY` | key for the cloud endpoint |
+| `TRAINING_ELEVENLABS_API_KEY` | optional narration voice |
+| `TRAINING_AUTH_SECRET` | token signing key (auto-generated into `.auth_secret` if unset) |
+
+To host the frontend separately, run `frontend\serve.bat` and open http://127.0.0.1:5500. It calls the API on port 8000; change `frontend/config.js` if yours differs.
+
+## API Overview
+
+All routes are under `/api`. Interactive docs are at http://127.0.0.1:8000/docs.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/auth/login` | Sign in, returns a bearer token |
+| GET | `/bootstrap` | Everything the UI needs after sign-in |
+| POST | `/documents/upload` | Upload a policy PDF |
+| POST | `/content/module` | AI-generate a training module |
+| POST | `/questions/generate-batch` | AI-generate questions for review |
+| POST | `/question-bank/review` | Approve or reject questions |
+| POST | `/tests/compose` | Publish a test to an audience |
+| PUT | `/assessments/{id}/assign` | Reassign an existing test |
+| POST | `/assessments/submit` | Learner submits a test |
+| POST | `/admin/leads/bulk-assign` | Give practice leads to learners |
+| POST | `/leads/{id}/chat` · `/leads/{id}/evaluate` | Live-call turn and scorecard |
+| GET | `/reports/executive` · `/reports/learner/{id}` | Reports |
+
+## Example
+
+A learner submits a 2-question test with a 50% pass mark:
+
+```http
+POST /api/assessments/submit
+{ "user_id": 6, "assessment_id": 12, "answers": { "0": "18", "1": "False" }, "duration_seconds": 95 }
 ```
 
-The backend serves the `frontend/` folder at `/`, so one server is enough. All API routes live under `/api`.
-
-### Running frontend and backend separately
-
-To serve the frontend from its own server, leave the backend running on port 8000 and start:
-
-```batch
-frontend\serve.bat
+```json
+{ "score_percent": 50.0, "status": "Pass", "pass_percent": 50,
+  "questions_correct": 1,
+  "wrong_questions": [{ "prompt": "The grace period is 30 days.", "expected": "True", "answer": "False" }] }
 ```
 
-Then open `http://127.0.0.1:5500`. The frontend finds the API through `BACKEND_URL` in [frontend/config.js](frontend/config.js). Change that value if the backend runs on a different host or port.
+## Security & Limitations
 
-### Windows shortcut
+**Security**
+- Every API call needs a signed token; learners can reach only learner routes (others return 403).
+- Secrets come from `.env` / `.auth_secret`, both git-ignored. Login credentials live only in `pass.txt`.
+- Uploads are restricted to PDF, DOCX and TXT.
 
-You can also use:
+**Limitations**
+- Tokens never expire, and passwords use unsalted SHA-256. Fine for a local demo, not for production.
+- SQLite and a single process: not built for many concurrent users.
+- AI features need a reachable Ollama endpoint. Without one, content generation is unavailable (the call, reports and coaching use fallbacks).
+- Video rendering runs on the server and is slow for long modules.
+- Known open bugs and data clean-up are tracked in [TODO.md](TODO.md).
 
-```batch
-run.bat
-```
+## Future Improvements
 
-or:
+- Salted password hashing (bcrypt/argon2) and expiring tokens
+- PostgreSQL and background job queue for video rendering
+- Live microphone waveform during calls
+- Automated test suite in the repo (API + browser)
+- Docker image for one-command setup
 
-```batch
-dev.bat
-```
+## Author
 
-## Default Seeded Accounts
-
-The database seeds a few demo users automatically on startup if no users exist.
-
-### Admin
-- Email: `admin@gmail.com`
-- Password: `Hsbc@123`
-
-### Sales users
-- Email: `aarav.sales@example.com`
-- Password: `sales123`
-- Email: `meera.rm@example.com`
-- Password: `sales123`
-
-## Configuration
-
-The app reads settings from environment variables prefixed with `TRAINING_` and supports defaults for:
-
-- `TRAINING_OLLAMA_MODEL`
-- `TRAINING_OLLAMA_MODE`
-- `TRAINING_LOCAL_OLLAMA_ENDPOINT`
-- `TRAINING_OLLAMA_API_KEY`
-- `TRAINING_OLLAMA_ENDPOINT`
-- `TRAINING_ELEVENLABS_API_KEY`
-- `TRAINING_AUTH_SECRET` — key that signs login tokens. If unset, a random key is generated on first start and kept in `.auth_secret` at the project root (git-ignored). Changing it signs everyone out.
-
-The default database is a SQLite file created at the project root as `training.db`.
-
-## Access control
-
-Every `/api` route except login and health needs the token returned by `/api/auth/login` (`Authorization: Bearer <token>`). Admins can call everything. Sales users can call only the learner routes (their own progress and phases, tests, lead practice, the live call, study notes and chat). Everything else returns `403`. The rules are in `backend/auth.py`.
-
-## When the AI service is offline
-
-- **Live call:** the customer still answers in character, using the lead's profile, and the call is scored from the transcript (questions asked, plus empathy, product and closing language). The scorecard says when it was scored this way.
-- **Reports:** the executive summary and the learner coaching are assembled directly from the report figures.
-- **Content generation** (modules and questions): returns a clear "AI unavailable" message rather than placeholder content. You can still write questions by hand.
-- **Narration:** if `edge-tts` is not installed, the live call uses the browser's own voice.
-
-## Database and Data Model
-
-The application stores:
-
-- users and roles
-- teams and channel assignments
-- policy documents and extracted policy metadata
-- learning assets and video packages
-- assessments and attempts
-- leads and user progress
-
-Core ORM entities are defined in `backend/models.py` and include:
-
-- `User`
-- `Team`
-- `SalesChannel`
-- `Policy`
-- `Document`
-- `LearningAsset`
-- `Assessment`
-- `Attempt`
-- `Lead`
-- `UserProgress`
-- `TestProgress`
-
-## AI Behavior
-
-The backend AI service supports:
-
-- local Ollama chat requests
-- cloud/Ollama-compatible API requests when configured
-- fallback responses if AI requests fail
-
-This is used for:
-
-- policy extraction
-- roleplay coaching
-- assessment generation support
-- sales-training conversational prompts
-
-## Validation
-
-The project includes a smoke test to validate the roleplay flow:
-
-```bash
-python -m pytest -q
-```
-
-Current verified status from the project environment:
-
-- test suite passes
-- backend imports successfully
-- app serves successfully at `http://127.0.0.1:8000`
-
-## Notes
-
-- This project is a training and learning platform, not a production-grade bank system.
-- It is built for internal sales enablement and product training workflows.
-- The frontend is a single-page browser app using vanilla JavaScript and backend APIs.
+**Swayam Agarwal** — [GitHub @SwayamAg](https://github.com/SwayamAg)
 
 ## License
 
-No explicit license file is included in the repository. Usage should follow the ownership and internal distribution constraints of the organization using this project.
-
+No license file is included. All rights reserved by the project owner; internal use only.

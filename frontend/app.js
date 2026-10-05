@@ -243,6 +243,35 @@ const Icons = {
   mic: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line><line x1="8" y1="22" x2="16" y2="22"></line></svg>`,
 };
 
+// ── Videos ───────────────────────────────────────────────
+// The backend flags approved videos whose preview file is missing (video_missing)
+function videoAvailable(asset) {
+  return !asset.video_missing;
+}
+
+// 'ready' | 'rendering' | 'missing'. A render still "Processing" after 30 minutes has stalled.
+function videoRenderState(asset) {
+  let body = {};
+  try { body = JSON.parse(asset.body || '{}'); } catch (e) {}
+  if (body.preview_video_url && videoAvailable(asset)) return 'ready';
+  const age = Date.now() - new Date(asset.created_at).getTime();
+  if (body.render_status === 'Processing' && age < 30 * 60 * 1000) return 'rendering';
+  return 'missing';
+}
+
+async function rerenderVideo(assetId, btn) {
+  setBusy(btn, true, 'Rendering…');
+  try {
+    await api(`/assets/${assetId}/render-video`, { method: 'POST' });
+    await loadData();
+    toast('Preview video rendered', 'success');
+    renderVideoApproval();
+  } catch (e) {
+    toast('Render failed: ' + e.message, 'error');
+    setBusy(btn, false);
+  }
+}
+
 // ── Pass marks ───────────────────────────────────────────
 function passPercentFor(assessment) {
   return (assessment && assessment.pass_percent) || 70;
@@ -798,11 +827,14 @@ function renderVideoApproval() {
                     ${pVids.map(v => {
                       let body = {};
                       try { body = JSON.parse(v.body || '{}'); } catch(e) {}
-                      const hasVideo = !!body.preview_video_url;
-                      const videoHtml = hasVideo 
+                      const state = videoRenderState(v);
+                      const videoHtml = state === 'ready'
                             ? `<video style="width:100%;max-height:150px;border-radius:var(--r-sm);object-fit:cover;background:#000" controls><source src="${backendUrl(body.preview_video_url)}" type="video/mp4"></video>`
-                            : `<div style="padding:20px 0;background:var(--gray-100);border-radius:var(--r-sm);text-align:center;font-size:12px;color:var(--gray-400);display:flex;align-items:center;justify-content:center;gap:6px"><div class="spinner spinner-sm"></div> Rendering Preview...</div>`;
-                      if (!hasVideo && v.status !== 'Failed') hasPending = true;
+                            : state === 'rendering'
+                            ? `<div style="padding:20px 0;background:var(--gray-100);border-radius:var(--r-sm);text-align:center;font-size:12px;color:var(--gray-400);display:flex;align-items:center;justify-content:center;gap:6px"><div class="spinner spinner-sm"></div> Rendering Preview...</div>`
+                            : `<div class="video-missing">${Icons.alert} ${body.render_status === 'Preview Failed' ? 'Preview render failed' : 'Video file missing'} — learners can't watch this yet.
+                                 <button class="btn btn-secondary btn-sm" onclick="rerenderVideo(${v.id}, this)">Re-render</button></div>`;
+                      if (state === 'rendering') hasPending = true;
                       return `
                         <div style="border:1px solid var(--gray-200);border-radius:var(--r-md);padding:10px;background:var(--gray-50)">
                           <div style="font-weight:600;font-size:13px;color:var(--gray-800);margin-bottom:8px">${v.title}</div>
@@ -868,13 +900,13 @@ function renderVideoApproval() {
     window._pollInterval = setInterval(async () => {
       const p = await api('/bootstrap');
       const vids = p.assets.filter(a => a.asset_type === 'video_package');
-      const stillPending = vids.some(v => v.status !== 'Failed' && (!v.body || !JSON.parse(v.body).preview_video_url));
-      if (!stillPending) {
+      const stillPending = vids.some(v => videoRenderState(v) === 'rendering');
+      if (!stillPending || App.adminSection !== 'videos') {
         clearInterval(window._pollInterval);
         window._pollInterval = null;
       }
       App.data = p;
-      if (App.activeTab === 'videos') renderVideoApproval();
+      if (App.adminSection === 'videos') renderVideoApproval();
     }, 4000);
   } else if (!hasPending && window._pollInterval) {
     clearInterval(window._pollInterval);
@@ -1071,8 +1103,10 @@ function renderReportsOverview() {
     const failRate = ua.length > 0 ? (100 - passRate).toFixed(0) : 0;
     
     // Phase logic
-    const reqVideos = App.data.assets.filter(a => a.asset_type === 'training_video' && (a.channel === 'All' || a.channel === u.channel)).length;
-    const watched = App.data.user_progress ? App.data.user_progress.filter(p => p.user_id === u.id && p.progress_type === 'video_watched').length : 0;
+    const channelPolicyIds = new Set(App.data.policies.filter(p => (p.channel || 'HSBC').split(',').map(c => c.trim()).includes(u.channel)).map(p => p.id));
+    const requiredIds = new Set(App.data.assets.filter(a => a.asset_type === 'video_package' && a.status === 'Approved' && channelPolicyIds.has(a.policy_id) && videoAvailable(a)).map(a => a.id));
+    const reqVideos = requiredIds.size;
+    const watched = (App.data.user_progress || []).filter(p => p.user_id === u.id && p.progress_type === 'video_watched' && requiredIds.has(p.asset_id)).length;
     const p1 = reqVideos > 0 ? watched >= reqVideos : true;
     const p2 = p1 && passedCount > 0;
     const phase = !p1 ? 1 : (!p2 ? 2 : 3);
@@ -1756,6 +1790,67 @@ async function renderSales(section) {
 }
 
 // ── Sales: Dashboard ──────────────────────────────────────
+// ── Learner dashboard: calendar of test deadlines ──────────
+const localDateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function buildTrainingCalendar(offset = window._calendarOffset || 0) {
+  const today = new Date();
+  const month = new Date(today.getFullYear(), today.getMonth() + offset, 1);
+  const myTests = App.data.assessments.filter(a => window.isAssessmentForUser(a, App.user) && a.active_window_end);
+  const byDay = {};
+  myTests.forEach(a => {
+    const key = localDateKey(new Date(a.active_window_end));
+    (byDay[key] = byDay[key] || []).push(a.title);
+  });
+  const cells = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => `<div class="calendar-day-label">${d}</div>`);
+  for (let i = 0; i < month.getDay(); i++) cells.push('<div class="calendar-day empty"></div>');
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  for (let day = 1; day <= days; day++) {
+    const key = localDateKey(new Date(month.getFullYear(), month.getMonth(), day));
+    const due = byDay[key];
+    const classes = ['calendar-day', key === localDateKey(today) ? 'today' : '', due ? 'deadline' : ''].join(' ').trim();
+    cells.push(`<div class="${classes}" ${due ? `title="Closes: ${escHtml(due.join(', '))}"` : ''}>${day}${due ? '<div class="indicator"></div>' : ''}</div>`);
+  }
+  const upcoming = myTests
+    .filter(a => new Date(a.active_window_end) >= today)
+    .sort((a, b) => new Date(a.active_window_end) - new Date(b.active_window_end))
+    .map(a => ({ date: new Date(a.active_window_end).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), title: escHtml(a.title) }));
+  return {
+    title: month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+    gridHtml: cells.join(''),
+    upcoming,
+  };
+}
+
+function shiftCalendar(delta) {
+  window._calendarOffset = (window._calendarOffset || 0) + delta;
+  const cal = buildTrainingCalendar();
+  $('#cal-title').textContent = cal.title;
+  $('#cal-grid').innerHTML = cal.gridHtml;
+}
+
+// Assigned tests with their live status (same rules as the Assessments page)
+function myTestsCardHtml() {
+  const mine = App.data.assessments
+    .filter(a => window.isAssessmentForUser(a, App.user) && (a.status || 'Approved') === 'Approved')
+    .sort((a, b) => b.id - a.id);
+  const attempts = App.data.attempts.filter(x => x.user_id === App.user.id && x.attempt_type === 'assessment');
+  const labels = { Available: 'Available to Start', Pass: 'Completed: Pass', Fail: 'Completed: Fail' };
+  const rows = mine.slice(0, 5).map(a => {
+    const st = assessmentState(a, attempts.filter(x => x.assessment_id === a.id));
+    return `<div class="dash-test" onclick="renderSales('assessments')">
+      <div><div class="dash-test-title">${escHtml(a.title)}</div>
+        <div class="dash-test-sub">${a.question_count || 0} questions · ${a.duration_minutes || 60} min${a.active_window_end ? ` · closes ${fmtDate(a.active_window_end)}` : ''}</div></div>
+      ${statusBadge(st.label, labels[st.label])}
+    </div>`;
+  }).join('');
+  return `<div class="card">
+    <div class="card-header"><div class="card-title">My Tests</div>
+      ${mine.length > 5 ? `<button class="btn btn-ghost btn-sm" onclick="renderSales('assessments')">All ${mine.length} →</button>` : ''}</div>
+    <div class="card-body">${rows || '<div style="text-align:center;padding:20px;color:var(--gray-400)">No tests assigned to you yet.</div>'}</div>
+  </div>`;
+}
+
 async function renderSalesDashboard(phases = null) {
   if (!phases) {
     phases = { phase1: { unlocked: true, complete: false, watched: 0, total: 0 }, phase2: { unlocked: false, complete: false, best_score: 0 }, phase3: { unlocked: false, complete: false }, overall_progress: 0 };
@@ -1829,33 +1924,8 @@ async function renderSalesDashboard(phases = null) {
   if (phases.phase2.complete) { continueSection = 'leads'; continueText = 'Practice Lead Conversations'; continueIcon = Icons.target; }
   else if (phases.phase1.complete) { continueSection = 'assessments'; continueText = 'Take an Assessment'; continueIcon = Icons.test; }
 
-  const todayStr = '2026-06-13'; // Simulated system date
-  const daysInJune = 30;
-  const calendarCells = [];
-  calendarCells.push('<div class="calendar-day empty"></div>');
-  let upcomingDeadlines = [];
-  for (let i = 1; i <= daysInJune; i++) {
-    const dStr = `2026-06-${i.toString().padStart(2, '0')}`;
-    let isToday = (dStr === todayStr);
-    let hasDeadline = false;
-    let deadlineDesc = '';
-
-    App.data.assessments.forEach(a => {
-      if (window.isAssessmentForUser(a, App.user) && a.active_window_end && a.active_window_end.startsWith(dStr)) {
-        hasDeadline = true;
-        deadlineDesc = a.title;
-      }
-    });
-    let classes = 'calendar-day';
-    if (isToday) classes += ' today';
-    if (hasDeadline) classes += ' deadline';
-    let titleAttr = deadlineDesc ? `title="${deadlineDesc}"` : '';
-    calendarCells.push(`<div class="${classes}" ${titleAttr}>${i}${hasDeadline ? '<div class="indicator"></div>' : ''}</div>`);
-    if (hasDeadline && i >= 13) {
-      upcomingDeadlines.push({date: `Jun ${i}`, title: deadlineDesc});
-    }
-  }
-
+  const calendar = buildTrainingCalendar();
+  const upcomingDeadlines = calendar.upcoming;
   const deadlineListHtml = upcomingDeadlines.slice(0, 3).map(d => `
     <div class="deadline-item">
       <div class="deadline-date">${d.date}</div>
@@ -1888,7 +1958,7 @@ async function renderSalesDashboard(phases = null) {
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px;margin-bottom:24px">
       <div class="stat-card" onclick="renderSales('learning')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap blue">${Icons.video}</div><div class="stat-value">${phases.phase1.watched}/${phases.phase1.total}</div><div class="stat-label">Videos Watched</div></div>
-      <div class="stat-card ${bestScore >= 70 ? 'success' : ''}" onclick="renderSales('insights')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap ${bestScore >= 70 ? 'green' : 'amber'}">${Icons.test}</div><div class="stat-value">${bestScore.toFixed(0)}%</div><div class="stat-label">Best Score</div></div>
+      <div class="stat-card ${passedAttempts ? 'success' : ''}" onclick="renderSales('insights')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap ${passedAttempts ? 'green' : 'amber'}">${Icons.test}</div><div class="stat-value">${bestScore.toFixed(0)}%</div><div class="stat-label">Best Score</div></div>
       <div class="stat-card" onclick="renderSales('assessments')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap violet">${Icons.test}</div><div class="stat-value">${attempts.length}</div><div class="stat-label">Attempts</div></div>
       <div class="stat-card success" onclick="renderSales('assessments')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap green">${Icons.check}</div><div class="stat-value">${passedAttempts}</div><div class="stat-label">Tests Passed</div></div>
     </div>
@@ -1900,17 +1970,15 @@ async function renderSalesDashboard(phases = null) {
           ${recentAttemptRows || '<div style="text-align:center;padding:20px;color:var(--gray-400)">No attempts yet — take your first assessment!</div>'}
         </div>
       </div>
+      ${myTestsCardHtml()}
       ${skillsHtml}
       <div class="card">
         <div class="card-header"><div class="card-title">Training Calendar</div></div>
         <div class="card-body calendar-card">
           <div class="calendar-header">
-            <span style="cursor:pointer;color:var(--gray-400)">&lt;</span><span>June 2026</span><span style="cursor:pointer;color:var(--gray-400)">&gt;</span>
+            <button class="cal-nav" onclick="shiftCalendar(-1)" aria-label="Previous month">&lt;</button><span id="cal-title">${calendar.title}</span><button class="cal-nav" onclick="shiftCalendar(1)" aria-label="Next month">&gt;</button>
           </div>
-          <div class="calendar-grid">
-            <div class="calendar-day-label">S</div><div class="calendar-day-label">M</div><div class="calendar-day-label">T</div><div class="calendar-day-label">W</div><div class="calendar-day-label">T</div><div class="calendar-day-label">F</div><div class="calendar-day-label">S</div>
-            ${calendarCells.join('')}
-          </div>
+          <div class="calendar-grid" id="cal-grid">${calendar.gridHtml}</div>
           <div class="calendar-legend">
             <div class="legend-item"><div class="legend-dot today"></div> Today</div>
             <div class="legend-item"><div class="legend-dot deadline"></div> Assessment</div>
@@ -1969,31 +2037,24 @@ function renderSalesInsights(phases) {
   const emp = Math.round(u.empathy_score || 0);
   const pk = Math.round(u.product_knowledge_score || 0);
   
-  const seed = u.id * 7;
-  const dialect = bestScore > 0 ? Math.min(100, Math.round(bestScore * 0.95) + ((seed * 3) % 5)) : 0;
-  const objection = pers > 0 ? Math.min(100, pers + ((seed * 4) % 10 - 5)) : 0;
-  const rapport = emp > 0 ? Math.min(100, emp + ((seed * 5) % 10 - 5)) : 0;
-  
+
   const getScoreColor = (score) => score >= 80 ? 'var(--emerald)' : score >= 60 ? 'var(--amber)' : 'var(--rose)';
   
   let actualStatus = 'Pending';
-  if (attempts.length > 0) actualStatus = bestScore >= 70 ? 'Passed' : 'Needs Review';
+  if (attempts.length > 0) actualStatus = attempts.some(attemptPassed) ? 'Passed' : 'Needs Review';
   const statusColor = actualStatus === 'Passed' ? 'var(--emerald)' : actualStatus === 'Needs Review' ? 'var(--rose)' : 'var(--amber)';
   
   const traits = [
     { name: "Persuasion", score: pers, strength: "Strong ability to close and persuade clients.", weakness: "Needs to work on closing statements and confidence." },
     { name: "Empathy", score: emp, strength: "Excellent empathy when discussing sensitive needs.", weakness: "Can sometimes sound robotic or lack emotional connection." },
-    { name: "Dialect", score: dialect, strength: "Adapts well to local language and customer tone.", weakness: "Struggles to match the customer's preferred language style." },
-    { name: "Objection", score: objection, strength: "Handles pushback and objections smoothly.", weakness: "Hesitant when customers raise price objections." },
-    { name: "Rapport", score: rapport, strength: "Builds great rapport and trust early in the conversation.", weakness: "Takes too long to build a connection with the customer." },
-    { name: "Product", score: pk, strength: "Deep understanding of policy terms and conditions.", weakness: "Often forgets key policy features or riders." }
+{ name: "Product", score: pk, strength: "Deep understanding of policy terms and conditions.", weakness: "Often forgets key policy features or riders." }
   ];
   traits.sort((a,b) => b.score - a.score);
   
-  const topStrengths = bestScore > 0 ? traits.slice(0, 3).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:20px;position:relative;line-height:1.4;color:#064e3b;font-weight:600"><span style="position:absolute;left:0;color:#059669;font-weight:900;font-size:14px;top:1px">✓</span>${t.strength}</li>`).join('') : '<li style="font-size:13px;color:#064e3b;padding-left:16px">Complete assessments to see your strengths.</li>';
-  const bottomWeaknesses = bestScore > 0 ? traits.slice(-3).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:20px;position:relative;line-height:1.4;color:#881337;font-weight:600"><span style="position:absolute;left:0;color:#e11d48;font-weight:900;font-size:12px;top:2px">✕</span>${t.weakness}</li>`).join('') : '<li style="font-size:13px;color:#881337;padding-left:16px">Complete assessments to see areas for improvement.</li>';
+  const topStrengths = bestScore > 0 ? traits.slice(0, 1).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:20px;position:relative;line-height:1.4;color:#064e3b;font-weight:600"><span style="position:absolute;left:0;color:#059669;font-weight:900;font-size:14px;top:1px">✓</span>${t.strength}</li>`).join('') : '<li style="font-size:13px;color:#064e3b;padding-left:16px">Complete assessments to see your strengths.</li>';
+  const bottomWeaknesses = bestScore > 0 ? traits.slice(-1).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:20px;position:relative;line-height:1.4;color:#881337;font-weight:600"><span style="position:absolute;left:0;color:#e11d48;font-weight:900;font-size:12px;top:2px">✕</span>${t.weakness}</li>`).join('') : '<li style="font-size:13px;color:#881337;padding-left:16px">Complete assessments to see areas for improvement.</li>';
 
-  const profileMatch = (dialect > 80 && pk > 80) ? "Urban & HNI (High-Net-Worth)" : (emp > 75) ? "Families & Rural Protection" : "Standard Mass Market";
+  const profileMatch = (pk > 80 && pers > 70) ? "Urban & HNI (High-Net-Worth)" : (emp > 75) ? "Families & Rural Protection" : "Standard Mass Market";
   const profileDesc = (profileMatch === "Urban & HNI (High-Net-Worth)") ? "Your strong product knowledge and formal tone resonate well with analytical buyers." : (profileMatch === "Families & Rural Protection") ? "Your high empathy and rapport building make you perfect for sensitive family protection pitches." : "You have a balanced profile suitable for standard term and savings plans.";
 
   let aiAdvice = "";
@@ -2023,7 +2084,7 @@ function renderSalesInsights(phases) {
       const isPass = attemptPassed(a);
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:16px;border-bottom:1px solid var(--gray-100)">
           <div>
-              <div style="font-weight:800;color:var(--blue-600);font-size:14px;display:flex;align-items:center;gap:6px"><span style="width:16px;height:16px;display:flex;align-items:center;justify-content:center">${Icons.reports}</span> Roleplay Assessment</div>
+              <div style="font-weight:800;color:var(--blue-600);font-size:14px;display:flex;align-items:center;gap:6px"><span style="width:16px;height:16px;display:flex;align-items:center;justify-content:center">${Icons.reports}</span> ${escHtml((App.data.assessments.find(x => x.id === a.assessment_id) || {}).title || 'Assessment')}</div>
               <div style="font-size:12px;color:var(--gray-500);margin-top:4px">${new Date(a.created_at).toLocaleString()}</div>
           </div>
           <div style="display:flex;align-items:center;gap:16px">
@@ -2150,9 +2211,6 @@ function renderSalesInsights(phases) {
                 ${[
                   { label: 'Persuasion Rate', score: pers, desc: `<strong>Definition:</strong> Evaluates the agent's ability to successfully convince the prospect.<br><br><strong>Keywords:</strong> secure, protect, advantage, benefit, guarantee, absolutely, value, future, ROI...<br><br><strong>Calculation:</strong> Measured by analyzing the frequency of persuasive framing and progression toward closing.` },
                   { label: 'Empathy Score', score: emp, desc: `<strong>Definition:</strong> Assesses how well the agent listens to and understands circumstances.<br><br><strong>Keywords:</strong> understand, feel, sorry, appreciate, family, difficult, support, challenging, care, hear you...<br><br><strong>Calculation:</strong> Calculated by detecting active listening cues and emotionally supportive responses.` },
-                  { label: 'Dialect Adaptability', score: dialect, desc: `<strong>Definition:</strong> Measures the agent's ability to mirror the prospect's tone and regional nuances.<br><br><strong>Keywords:</strong> local phrases, conversational tone, pacing match, cultural references, mirroring speed, regional idioms...<br><br><strong>Calculation:</strong> Evaluates alignment between the agent's vocabulary/pace and prospect's conversational style.` },
-                  { label: 'Objection Handling', score: objection, desc: `<strong>Definition:</strong> Tracks the agent's effectiveness in resolving customer doubts or refusals.<br><br><strong>Keywords:</strong> however, I hear you, consider this, alternative, valid point, another option, let's look at, clarify...<br><br><strong>Calculation:</strong> Scored by identifying objections followed by a clear, logical, non-defensive counter-explanation.` },
-                  { label: 'Rapport Building', score: rapport, desc: `<strong>Definition:</strong> Evaluates the agent's success in establishing a friendly, trustworthy connection.<br><br><strong>Keywords:</strong> how are you, great, welcome, pleasure, weekend, family, weather, lovely, congratulations...<br><br><strong>Calculation:</strong> Based on the presence of personalized small talk, positive affirmations, and warm opening.` },
                   { label: 'Product Knowledge', score: pk, desc: `<strong>Definition:</strong> Assesses the accuracy and depth of information provided regarding policy features.<br><br><strong>Keywords:</strong> premium, coverage, maturity, riders, exclusions, underwriting, claim ratio, nominee, surrender value, term...<br><br><strong>Calculation:</strong> Evaluated by cross-referencing agent statements against the official policy rulebook.` }
                 ].map(s => `
                 <div class="skill-row" style="margin-bottom:16px">
@@ -2423,6 +2481,13 @@ function renderLearning() {
 
   const vid = $('#console-video');
   if (vid) {
+    vid.addEventListener('error', () => {
+      const note = document.createElement('div');
+      note.className = 'info-box amber';
+      note.style.marginTop = '12px';
+      note.textContent = "This video isn't available right now, so it won't count against your progress. Please let your trainer know.";
+      if (!vid.parentElement.querySelector('.info-box.amber')) vid.parentElement.appendChild(note);
+    }, true);
     vid.addEventListener('ended', async () => {
       const currentId = App.learningConsole.activeVideoId;
       await markConsoleVideoWatched(currentId);
@@ -2606,7 +2671,7 @@ async function markConsoleVideoWatched(assetId) {
     await api('/progress', { method: 'POST', body: JSON.stringify({ user_id: App.user.id, asset_id: assetId, progress_type: 'video_watched' }) });
     
     // Visually mark as watched in DOM immediately for smooth transition
-    const playlistItem = Array.from($$('.playlist-item')).find(el => el.getAttribute('onclick') && el.getAttribute('onclick').includes(assetId));
+    const playlistItem = Array.from($$('.playlist-item')).find(el => new RegExp(`\\b${assetId}\\b`).test(el.getAttribute('onclick') || ''));
     if (playlistItem) {
       const statusDiv = playlistItem.querySelector('.playlist-item-status');
       if (statusDiv && !statusDiv.classList.contains('watched')) {
@@ -2852,6 +2917,7 @@ function saveAnswer(el) {
 window.resumeProctor = function() {
   const overlay = document.getElementById('proctor-lock');
   if (overlay) overlay.style.display = 'none';
+  App.lastViolationAt = Date.now();  // re-entering fullscreen must not count as a new violation
   if (!document.fullscreenElement) {
     document.documentElement.requestFullscreen().catch(e => {});
   }
@@ -2939,7 +3005,11 @@ function clearProctor() {
 
 function lockAssessment(reason) {
   if (!App.quiz) return;
-  
+  const now = Date.now();
+  const overlayOpen = document.getElementById('proctor-lock')?.style.display === 'flex';
+  if (overlayOpen || now - (App.lastViolationAt || 0) < 2000) return;
+  App.lastViolationAt = now;
+
   if (App.proctorWarnings === 0) {
     App.proctorWarnings++;
     api(`/users/${App.user.id}/violation`, { method: 'POST' }).catch(() => {});
@@ -2956,14 +3026,14 @@ function lockAssessment(reason) {
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
       </div>
       <h2 style="font-size:32px;font-weight:800;margin:0 0 16px 0;letter-spacing:-0.5px">Final Warning!</h2>
-      <p style="font-size:16px;color:var(--gray-300);max-width:500px;line-height:1.6;margin:0 0 32px 0">${reason}<br><br><b style="color:var(--rose-400)">This is your ONE AND ONLY warning. Leaving the environment again will instantly auto-submit your test and grade it as-is.</b></p>
+      <p style="font-size:16px;color:var(--gray-300);max-width:500px;line-height:1.6;margin:0 0 32px 0">${reason}.<br><br><b style="color:var(--rose-400)">This is your ONE AND ONLY warning. Leaving the environment again will instantly auto-submit your test and grade it as-is.</b></p>
       <button class="btn btn-primary" style="padding:14px 28px;font-size:16px;box-shadow:0 10px 25px -5px rgba(37,99,235,0.5)" onclick="resumeProctor()">Return to Assessment</button>
     `;
     overlay.style.display = 'flex';
   } else {
     App.proctorWarnings++;
     api(`/users/${App.user.id}/violation`, { method: 'POST' }).catch(() => {});
-    toast(`Proctoring Violation: ${reason} Test auto-submitted.`, 'error', 6000);
+    toast(`Proctoring violation: ${reason}. Your test was auto-submitted.`, 'error', 6000);
     const ta = $(`#ans-${App.quiz.currentQ}`);
     if (ta) App.quiz.answers[App.quiz.currentQ] = ta.value;
     submitAssessment(false);
@@ -2972,17 +3042,17 @@ function lockAssessment(reason) {
 
 function handleFullscreenChange() {
   if (!App.quiz) return;
-  if (!document.fullscreenElement) lockAssessment("Exited fullscreen mode. Test auto-submitted.");
+  if (!document.fullscreenElement) lockAssessment("You exited fullscreen mode");
 }
 
 function handleVisibilityChange() {
   if (!App.quiz) return;
-  if (document.hidden) lockAssessment("Switched tabs or minimized. Test auto-submitted.");
+  if (document.hidden) lockAssessment("You switched tabs or minimised the window");
 }
 
 function handleWindowBlur() {
   if (!App.quiz) return;
-  lockAssessment("Clicked outside the assessment window. Test auto-submitted.");
+  lockAssessment("You clicked outside the assessment window");
 }
 
 function confirmSubmit() {
@@ -3038,7 +3108,7 @@ async function submitAssessment(timedOut = false) {
 
 function renderAssessmentResult(result, title) {
   const pct = result.score_percent || 0;
-  const pass = result.status === 'Pass';
+  const pass = result.status ? result.status === 'Pass' : attemptPassed(result);
   let feedback = {};
   try {
     feedback = typeof result.ai_feedback === 'string' ? JSON.parse(result.ai_feedback) : (result.ai_feedback || {});
@@ -3072,7 +3142,7 @@ function renderAssessmentResult(result, title) {
             </div>
             <div class="result-badge ${pass ? 'pass' : 'fail'}" style="display:inline-flex;align-items:center;gap:4px">${pass ? Icons.check : Icons.cross} ${pass ? 'Pass' : 'Fail'}</div>
             <div style="font-size:20px;font-weight:700;color:var(--gray-900);margin-bottom:4px">${title}</div>
-            <div style="font-size:14px;color:var(--gray-500);margin-bottom:20px">${result.earned_marks || 0} / ${result.max_marks || 50} marks · ${result.questions_correct || 0}/${(result.questions_correct||0) + (result.wrong_questions||[]).length} correct</div>
+            <div style="font-size:14px;color:var(--gray-500);margin-bottom:20px">${result.earned_marks || 0} / ${result.max_marks || 50} marks${result.questions_correct != null ? ` · ${result.questions_correct}/${result.questions_correct + (result.wrong_questions || []).length} correct` : ''}</div>
 
             ${feedback.summary ? `<div class="info-box blue mb-3" style="text-align:left"><div><div style="font-weight:700;margin-bottom:4px">AI Assessment Summary</div>${feedback.summary}</div></div>` : ''}
 
@@ -3132,7 +3202,7 @@ function renderAssessmentResult(result, title) {
 }
 
 function showAttemptHistory(assessmentId) {
-  const attempts = App.data.attempts.filter(a => a.user_id === App.user.id && a.assessment_id === assessmentId).sort((a, b) => b.id - a.id);
+  const attempts = App.data.attempts.filter(a => a.user_id === App.user.id && a.attempt_type === 'assessment' && a.assessment_id === assessmentId).sort((a, b) => b.id - a.id);
   openModal(`
     <div class="modal-head"><div class="modal-title">Attempt History</div><button class="modal-close" onclick="closeModal()">×</button></div>
     <div class="modal-body">
@@ -3264,7 +3334,7 @@ async function startRandomRoleplay() {
         window._currentAudio.pause();
         window._currentAudio = null;
     }
-    window.speechSynthesis.cancel();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     
     renderRoleplayUI();
 }
@@ -3548,7 +3618,7 @@ function toggleRoleplayMic() {
             window._currentAudio.pause();
             window._currentAudio = null;
         }
-        window.speechSynthesis.cancel();
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         const sw = document.getElementById('rp-soundwave');
         if (sw) sw.style.display = 'none';
         const avatar = document.getElementById('rp-avatar');
@@ -3669,7 +3739,7 @@ function speakWithBrowserVoice(text, female, msgElementId) {
         utter.lang = utter.voice ? utter.voice.lang : 'en-IN';
         utter.rate = 1.02;
         utter.onend = utter.onerror = () => { resetAvatarState(); resolve(); };
-        window.speechSynthesis.cancel();
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utter);
     });
 }
@@ -3730,7 +3800,7 @@ async function sendRoleplayMessage(text) {
         window._currentAudio.pause();
         window._currentAudio = null;
     }
-    window.speechSynthesis.cancel();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     
     appendMessageToTranscript('agent', text);
     
@@ -3743,7 +3813,7 @@ async function endRoleplay() {
         window._currentAudio.pause();
         window._currentAudio = null;
     }
-    window.speechSynthesis.cancel();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (_roleplayState.recognition && _roleplayState.isRecording) {
         _roleplayState.recognition.stop();
     }
@@ -4244,7 +4314,7 @@ window.addChannel = async function() {
     await api('/channels', { method: 'POST', body: JSON.stringify({ name }) });
     await loadData();
     openChannelManager();
-    if (App.activeTab === 'dashboard') renderAdminDashboard();
+    if (App.adminSection === 'dashboard') renderAdminDashboard();
     toast('Channel added', 'success');
   } catch(e) { toast(e.message, 'error'); }
 };
@@ -4255,7 +4325,7 @@ window.deleteChannel = async function(name) {
     await api(`/channels/${encodeURIComponent(name)}`, { method: 'DELETE' });
     await loadData();
     openChannelManager();
-    if (App.activeTab === 'dashboard') renderAdminDashboard();
+    if (App.adminSection === 'dashboard') renderAdminDashboard();
     toast('Channel deleted', 'success');
   } catch(e) { toast(e.message, 'error'); }
 };

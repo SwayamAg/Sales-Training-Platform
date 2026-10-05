@@ -269,6 +269,19 @@
 .rp-highlight.weak { border-left-color: var(--amber); }
 .rp-highlight-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--gray-500); margin-bottom: 6px; }
 
+/* Learner dashboard: calendar navigation and My Tests */
+.cal-nav { border: none; background: none; color: var(--gray-500); font: 700 15px var(--font); cursor: pointer; padding: 2px 8px; border-radius: var(--r-sm); }
+.cal-nav:hover { background: var(--gray-100); color: var(--navy); }
+.dash-test { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--gray-100); cursor: pointer; }
+.dash-test:last-child { border-bottom: none; }
+.dash-test:hover .dash-test-title { color: var(--blue); }
+.dash-test-title { font-size: 13.5px; font-weight: 600; color: var(--gray-900); }
+.dash-test-sub { font-size: 12px; color: var(--gray-500); margin-top: 2px; }
+
+/* Training Videos: preview file missing or render failed */
+.video-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px; border-radius: var(--r-sm); background: var(--amber-light); color: var(--gray-800); font-size: 12px; }
+.video-missing .btn { margin-left: auto; }
+
 @media (max-width: 900px) {
   .cc-grid { grid-template-columns: 1fr; }
   .qb-row { flex-wrap: wrap; }

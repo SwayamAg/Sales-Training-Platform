@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .ai import ai_service
 from .database import get_db
 from .models import Assessment, Attempt, LearningAsset, Policy, User, UserProgress
-from .services import assessment_questions_for_user, is_answer_wrong, is_mcq, utc_iso
+from .services import assessment_questions_for_user, is_answer_wrong, is_mcq, utc_iso, video_file_missing
 
 router = APIRouter()
 
@@ -228,11 +228,12 @@ def learner_report(user_id: int, db: Session = Depends(get_db)) -> dict:
 
     channel_policy_ids = [p.id for p in db.query(Policy).all()
                           if (user.channel or "HSBC") in [c.strip() for c in (p.channel or "HSBC").split(",")]]
-    videos = db.query(LearningAsset).filter(LearningAsset.asset_type == "video_package",
-                                            LearningAsset.status == "Approved",
-                                            LearningAsset.policy_id.in_(channel_policy_ids)).count() if channel_policy_ids else 0
-    watched = db.query(UserProgress).filter(UserProgress.user_id == user_id,
-                                            UserProgress.progress_type == "video_watched").count()
+    playable = [a.id for a in db.query(LearningAsset).filter(
+        LearningAsset.asset_type == "video_package", LearningAsset.status == "Approved",
+        LearningAsset.policy_id.in_(channel_policy_ids)).all() if not video_file_missing(a)] if channel_policy_ids else []
+    videos = len(playable)
+    watched = db.query(UserProgress).filter(UserProgress.user_id == user_id, UserProgress.progress_type == "video_watched",
+                                            UserProgress.asset_id.in_(playable)).count() if playable else 0
     durations = [t["duration_seconds"] for t in tests if t["duration_seconds"]]
     return {
         "user": {"id": user.id, "name": user.name, "email": user.email, "channel": user.channel,

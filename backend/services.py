@@ -699,6 +699,19 @@ def utc_iso(value: datetime | None) -> str | None:
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat().replace("+00:00", "Z")
 
 
+# ── Video availability ───────────────────────────────────────────────────────
+def video_file_missing(asset: LearningAsset) -> bool:
+    """True when a video package has no playable preview file on disk."""
+    if asset.asset_type != "video_package":
+        return False
+    try:
+        url = json.loads(asset.body or "{}").get("preview_video_url") or ""
+    except Exception:
+        url = ""
+    from .config import get_settings
+    return not url or not (get_settings().generated_dir / Path(url).name).exists()
+
+
 # ── Assessment questions & grading ───────────────────────────────────────────
 def is_mcq(question: dict) -> bool:
     return question.get("question_type") == "MCQ" or question.get("type") == "MCQ"
