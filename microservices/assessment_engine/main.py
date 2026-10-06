@@ -3,14 +3,14 @@
 Callers are identified by the gateway's X-User-ID / X-User-Role / X-User-Channel headers;
 the service never takes a learner's identity from a request body."""
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ..common.identity import Caller, admin, caller
 from . import monolith
 from .config import settings
 from .feedback import written_answer_feedback
@@ -31,29 +31,6 @@ app = FastAPI(title="Sales Training Platform - Assessment Engine", version="1.0.
 @app.on_event("startup")
 def startup() -> None:
     init_db()
-
-
-class Caller(BaseModel):
-    id: int
-    role: str
-    channel: Optional[str] = None
-
-    @property
-    def is_admin(self) -> bool:
-        return self.role == "admin"
-
-
-def caller(x_user_id: Optional[str] = Header(None), x_user_role: Optional[str] = Header(None),
-           x_user_channel: Optional[str] = Header(None)) -> Caller:
-    if not x_user_id or not x_user_id.isdigit() or not x_user_role:
-        raise HTTPException(status_code=401, detail="Missing caller identity (requests come through the API gateway)")
-    return Caller(id=int(x_user_id), role=x_user_role, channel=x_user_channel or None)
-
-
-def admin(who: Caller = Depends(caller)) -> Caller:
-    if not who.is_admin:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    return who
 
 
 def _assessment(db: Session, assessment_id: int) -> Assessment:
@@ -197,6 +174,22 @@ def delete(assessment_id: int, who: Caller = Depends(admin), db: Session = Depen
     db.delete(_assessment(db, assessment_id))
     db.commit()
     return {"ok": True}
+
+
+@app.post("/policies/{policy_id}/retire")
+def retire_policy(policy_id: int, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """A policy was deleted: remove its tests and their test attempts.
+
+    Only 'assessment' attempts: roleplay rows keep the lead id in assessment_id, and the
+    monolith's old cascade deleted those too whenever the numbers collided (BUG-24)."""
+    ids = [a.id for a in db.query(Assessment).filter(Assessment.policy_id == policy_id).all()]
+    attempts = 0
+    if ids:
+        attempts = db.query(Attempt).filter(Attempt.assessment_id.in_(ids), Attempt.attempt_type == "assessment") \
+            .delete(synchronize_session=False)
+        db.query(Assessment).filter(Assessment.id.in_(ids)).delete(synchronize_session=False)
+    db.commit()
+    return {"ok": True, "tests_removed": len(ids), "attempts_removed": attempts}
 
 
 @app.get("/questions")

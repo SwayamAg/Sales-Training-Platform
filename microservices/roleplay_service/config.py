@@ -1,0 +1,43 @@
+from pathlib import Path
+from pydantic import AliasChoices, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_prefix="ROLEPLAY_", extra="ignore")
+
+    service_name: str = "roleplay-service"
+    port: int = 8006
+    host: str = "127.0.0.1"
+    project_root: Path = PROJECT_ROOT
+
+    # Transitional, as for assessment-engine: this service is the only writer of leads and
+    # roleplay attempts, which stay in training.db until analytics-service moves.
+    database_url: str = Field(f"sqlite:///{PROJECT_ROOT / 'training.db'}",
+                              validation_alias=AliasChoices("ROLEPLAY_DATABASE_URL", "TRAINING_DATABASE_URL"))
+
+    monolith_url: str = "http://127.0.0.1:8010"
+    monolith_timeout: float = 10.0
+    auth_secret: str = Field("", validation_alias=AliasChoices("ROLEPLAY_AUTH_SECRET", "TRAINING_AUTH_SECRET"))
+
+    # Live-call voice
+    tts_max_chars: int = 600       # one customer line; longer requests are refused
+    tts_timeout: float = 20.0
+    lead_upload_max_rows: int = 5000
+
+    llm_enabled: bool = True
+    llm_timeout: float = 60.0
+    ollama_mode: str = Field("local", validation_alias=AliasChoices("ROLEPLAY_OLLAMA_MODE", "TRAINING_OLLAMA_MODE"))
+    ollama_model: str = Field("llama3.2", validation_alias=AliasChoices("ROLEPLAY_OLLAMA_MODEL", "TRAINING_OLLAMA_MODEL"))
+    local_ollama_endpoint: str = Field(
+        "http://127.0.0.1:11434/api/chat",
+        validation_alias=AliasChoices("ROLEPLAY_LOCAL_OLLAMA_ENDPOINT", "TRAINING_LOCAL_OLLAMA_ENDPOINT"))
+    ollama_endpoint: str = Field(
+        "https://api.ollama.com/v1/chat/completions",
+        validation_alias=AliasChoices("ROLEPLAY_OLLAMA_ENDPOINT", "TRAINING_OLLAMA_ENDPOINT"))
+    ollama_api_key: str = Field("", validation_alias=AliasChoices("ROLEPLAY_OLLAMA_API_KEY", "TRAINING_OLLAMA_API_KEY"))
+
+
+settings = Settings()

@@ -32,7 +32,7 @@ from backend.auth import create_token  # noqa: E402
 from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app  # noqa: E402
-from backend.models import Attempt, Lead, Policy, User  # noqa: E402
+from backend.models import Lead, Policy, User  # noqa: E402
 
 # Settings are cached on first import; if another test module imported the backend
 # first, we would be pointed at the real database. Refuse rather than modify it.
@@ -59,14 +59,6 @@ def ctx():
         finally:
             db.close()
     shutil.rmtree(TMP, ignore_errors=True)
-
-
-def _count_attempts(user_id: int, attempt_type: str) -> int:
-    db = SessionLocal()
-    try:
-        return db.query(Attempt).filter(Attempt.user_id == user_id, Attempt.attempt_type == attempt_type).count()
-    finally:
-        db.close()
 
 
 # ── Auth & access control ────────────────────────────────────────────────────
@@ -212,33 +204,6 @@ def test_progress_and_phases(ctx):
     assert c.get(f"/api/users/{ctx['admin_id']}/progress", headers=h).status_code == 403
 
 
-# ── Lead practice & roleplay ─────────────────────────────────────────────────
-def test_roleplay_call_offline(ctx):
-    c, learner = ctx["client"], ctx["learner"]
-    db = SessionLocal()
-    try:
-        lead_id = db.query(Lead).first().id
-    finally:
-        db.close()
-    assert c.get(f"/api/leads/practice", params={"user_id": ctx["learner_id"]}, headers=learner).status_code == 200
-    history = [{"role": "user", "content": "Hello sir, I am calling from Canara HSBC Life about protecting your family."}]
-    chat = c.post(f"/api/leads/{lead_id}/chat", json={"message_history": history}, headers=learner)
-    assert chat.status_code == 200, chat.text
-    assert chat.json().get("source") == "offline"
-
-    admin_before = _count_attempts(ctx["admin_id"], "lead_roleplay")
-    learner_before = _count_attempts(ctx["learner_id"], "lead_roleplay")
-    history += [{"role": "assistant", "content": "Haan, boliye. I am busy."},
-                {"role": "user", "content": "A term plan gives your family cover if something happens to you. "
-                                            "What are your current liabilities and who depends on your income?"}]
-    evaluation = c.post(f"/api/leads/{lead_id}/evaluate", headers=learner,
-                        json={"user_id": ctx["admin_id"], "message_history": history})
-    assert evaluation.status_code == 200, evaluation.text
-    # BUG-02 regression for roleplay scoring
-    assert _count_attempts(ctx["admin_id"], "lead_roleplay") == admin_before
-    assert _count_attempts(ctx["learner_id"], "lead_roleplay") == learner_before + 1
-
-
 # ── Teams ────────────────────────────────────────────────────────────────────
 def test_team_lifecycle(ctx):
     c, h = ctx["client"], ctx["admin"]
@@ -276,9 +241,30 @@ def test_whoami_and_internal_routes(ctx):
 
 
 
-def test_assessment_write_routes_are_retired(ctx):
-    """Tests, attempts and proctoring now belong to assessment-engine (reached through the gateway)."""
+def test_extracted_routes_are_retired(ctx):
+    """Tests, attempts and proctoring belong to assessment-engine; leads and calls to roleplay-service."""
     c, h = ctx["client"], ctx["admin"]
     for method, path in (("POST", "/api/tests/compose"), ("POST", "/api/assessments/submit"),
-                         ("PUT", "/api/assessments/5/window"), ("POST", f"/api/users/{ctx['learner_id']}/violation")):
+                         ("PUT", "/api/assessments/5/window"), ("POST", f"/api/users/{ctx['learner_id']}/violation"),
+                         # leads, the practice call and its voice belong to roleplay-service
+                         ("GET", "/api/leads/practice"), ("POST", "/api/leads/1/chat"), ("POST", "/api/leads/1/evaluate"),
+                         ("POST", "/api/tts"), ("POST", "/api/admin/leads/bulk-assign"), ("POST", "/api/leads/practice/submit")):
         assert c.request(method, path, headers=h, json={}).status_code in (404, 405), path
+
+
+def test_policy_changes_leave_other_services_data_alone(ctx):
+    """Clearing lead guidance and retiring tests is now the owners' job, triggered by the gateway."""
+    db = SessionLocal()
+    try:
+        lead = db.query(Lead).first()
+        lead.ai_guidance = '{"cached": true}'
+        db.commit()
+        lead_id = lead.id
+    finally:
+        db.close()
+    assert ctx["client"].put("/api/policies/6", headers=ctx["admin"], json={"summary": "Updated"}).status_code == 200
+    db = SessionLocal()
+    try:
+        assert db.get(Lead, lead_id).ai_guidance == '{"cached": true}'
+    finally:
+        db.close()

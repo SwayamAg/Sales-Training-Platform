@@ -1,8 +1,4 @@
 import json
-import base64
-import re
-import subprocess
-import tempfile
 import logging
 from typing import Optional
 from pathlib import Path
@@ -14,20 +10,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from .ai import ai_service
 from .auth import auth_middleware, create_token
-from .roleplay import fallback_customer_reply, heuristic_call_scores
 from .config import ROOT_DIR, get_settings
 from .database import Base, engine, get_db, SessionLocal
 from .models import Assessment, Attempt, Document, Lead, LearningAsset, Policy, User, UserProgress, SalesChannel, Team
 from .schemas import (
     BulkApproveRequest, BulkDeleteQuestionsRequest, ChatRequest,
-    GenerateRequest, LeadPracticeSubmit, ProductCreate,
+    GenerateRequest, ProductCreate,
     UserCreate, UserOut, LoginRequest, StudyNotesRequest, ProgressUpdate,
-    QuestionBankReviewRequest, QuestionBankReviewItem, QuestionGenerateRequest, QuestionAddRequest, LeadAssignRequest,
-    RoleplayChatRequest, RoleplayEvaluateRequest, TTSRequest
+    QuestionBankReviewRequest, QuestionBankReviewItem, QuestionGenerateRequest, QuestionAddRequest,
 )
 from .services import (
     backfill_question_ids, generate_assets_for_policy, hash_password, ingest_policy_pdf,
-    load_question_bank, next_question_id, questions_by_qid, random_leads, resolve_target_user_ids,
+    load_question_bank, next_question_id, questions_by_qid,
     policy_source_file, seed_database, utc_iso, video_file_missing,
 )
 from .video import package_from_body, render_preview_video
@@ -280,9 +274,6 @@ def approve_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(status_code=404, detail="Policy not found")
     policy.approval_status = "Approved"
     
-    # Clear AI guidance for all leads so they get freshly generated with the new policy
-    db.query(Lead).update({Lead.ai_guidance: None})
-    
     db.commit()
     return {"ok": True}
 
@@ -306,10 +297,6 @@ def update_policy(policy_id: int, payload: dict, db: Session = Depends(get_db)) 
         policy.target_customer = payload["target_customer"]
     if "approval_status" in payload:
         policy.approval_status = payload["approval_status"]
-        
-    # Clear AI guidance for all leads so they get freshly generated with the updated policy
-    db.query(Lead).update({Lead.ai_guidance: None})
-    
     db.commit()
     return row_dict(policy)
 
@@ -319,10 +306,8 @@ def delete_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
     policy = db.get(Policy, policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
-    assessment_ids = [a.id for a in db.query(Assessment).filter(Assessment.policy_id == policy.id).all()]
-    if assessment_ids:
-        db.query(Attempt).filter(Attempt.assessment_id.in_(assessment_ids)).delete(synchronize_session=False)
-    db.query(Assessment).filter(Assessment.policy_id == policy.id).delete(synchronize_session=False)
+    # The policy's tests (assessment-engine) and the leads' cached guidance (roleplay-service) are cleaned
+    # up by those services; the API gateway asks them after this succeeds.
     db.query(LearningAsset).filter(LearningAsset.policy_id == policy.id).delete(synchronize_session=False)
     document = db.get(Document, policy.source_document_id) if policy.source_document_id else None
     db.delete(policy)
@@ -480,424 +465,8 @@ async def chat(payload: ChatRequest) -> dict:
     return {"response": answer, "ai_status": await ai_service.status()}
 
 
-# ─── Leads ────────────────────────────────────────────────────────────────────
-@app.get("/api/leads/practice")
-def get_practice_leads(count: int = 5, user_id: Optional[int] = None, db: Session = Depends(get_db)) -> list[dict]:
-    if user_id:
-        leads = db.query(Lead).filter(Lead.assigned_to_id == user_id).all()
-        if not leads:
-            import random
-            unassigned = db.query(Lead).filter(Lead.assigned_to_id == None).all()
-            if unassigned:
-                selected = random.sample(unassigned, min(4, len(unassigned)))
-                for lead in selected:
-                    lead.assigned_to_id = user_id
-                db.commit()
-                leads = selected
-        return [row_dict(item) for item in leads]
-    return [row_dict(item) for item in random_leads(db, count)]
-
-@app.post("/api/leads/assign")
-def assign_lead(payload: LeadAssignRequest, db: Session = Depends(get_db)) -> dict:
-    """Hand specific leads to one learner (moves the lead into their practice queue)."""
-    lead_ids = payload.lead_ids or ([payload.lead_id] if payload.lead_id else [])
-    user_ids = resolve_target_user_ids(db, user_id=payload.user_id, user_ids=payload.user_ids)
-    if not lead_ids:
-        raise HTTPException(status_code=400, detail="No lead selected")
-    if len(user_ids) != 1:
-        raise HTTPException(status_code=400, detail="Choose exactly one active learner")
-    leads = db.query(Lead).filter(Lead.id.in_(lead_ids)).all()
-    if not leads:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    for lead in leads:
-        lead.assigned_to_id = user_ids[0]
-    db.commit()
-    return {"ok": True, "assigned": len(leads)}
-
-
-@app.post("/api/leads/practice/submit")
-async def submit_lead_practice(payload: LeadPracticeSubmit, db: Session = Depends(get_db)) -> dict:
-    keywords = ["vehicle", "asset", "source", "digital", "family", "risk", "goal", "term", "protection", "location", "disclosure", "confidence", "need"]
-    scores = []
-    lead_summaries = []
-    for lead_id, answer in payload.answers.items():
-        lead = db.get(Lead, int(lead_id))
-        score = min(100, 10 + sum(18 for word in keywords if word in answer.lower()))
-        scores.append({"lead_id": lead_id, "segment": lead.segment if lead else "Unknown", "score": score})
-        lead_summaries.append(
-            f"Lead: {lead.name if lead else 'Unknown'}; Segment: {lead.segment if lead else 'Unknown'}; "
-            f"Location: {lead.location if lead else 'Unknown'}; Vehicle: {lead.vehicle_profile if lead else 'Unknown'}; "
-            f"CIBIL: {lead.cibil_score if lead else 'Unknown'}; Answer: {answer}"
-        )
-    percent = round(sum(item["score"] for item in scores) / max(1, len(scores)), 2)
-    
-    system_prompt = "You are an expert sales coach evaluating insurance agents on mock lead practice."
-    prompt = (
-        f"Learner responses for different leads:\n{chr(10).join(lead_summaries)}\n\n"
-        "Evaluate the overall performance and provide a JSON response with exactly:\n"
-        "1. empathy_score (0-100 integer: measures tone, listening, understanding customer needs)\n"
-        "2. persuasion_score (0-100 integer: measures objection handling, value proposition, closure skills)\n"
-        "3. product_knowledge_score (0-100 integer: measures accuracy of product mentions and suitability)\n"
-        "4. feedback (string: detailed overall feedback, strengths, and areas to improve)\n"
-        "5. lead_feedback (list of objects: each must have 'lead_id' (string matching the ID), 'score' (0-100 integer), and 'feedback' (string))"
-    )
-    fallback = {
-        "empathy_score": percent,
-        "persuasion_score": percent,
-        "product_knowledge_score": percent,
-        "feedback": "Good attempt overall. Focus more on listening to customer needs.",
-        "lead_feedback": scores
-    }
-    eval_data = await ai_service.complete_json(system_prompt, prompt, fallback)
-    
-    emp = eval_data.get("empathy_score", percent)
-    pers = eval_data.get("persuasion_score", percent)
-    pk = eval_data.get("product_knowledge_score", percent)
-    overall = round((emp + pers + pk) / 3, 2)
-    
-    attempt = Attempt(
-        user_id=payload.user_id,
-        attempt_type="lead_practice",
-        score_percent=overall,
-        product_knowledge_score=pk,
-        empathy_score=emp,
-        persuasion_score=pers,
-        earned_marks=overall,
-        max_marks=100,
-        answers_json=json.dumps(payload.answers),
-        ai_feedback=json.dumps(eval_data),
-    )
-    db.add(attempt)
-    db.flush()
-    
-    # Update User averages
-    user = db.get(User, payload.user_id)
-    if user:
-        all_pk = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.product_knowledge_score != None).all()
-        user.product_knowledge_score = sum(a.product_knowledge_score for a in all_pk) / max(1, len(all_pk))
-        
-        all_emp = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.empathy_score != None).all()
-        user.empathy_score = sum(a.empathy_score for a in all_emp) / max(1, len(all_emp))
-            
-        all_pers = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.persuasion_score != None).all()
-        user.persuasion_score = sum(a.persuasion_score for a in all_pers) / max(1, len(all_pers))
-        
-    db.commit()
-    return {"score_percent": overall, "lead_scores": eval_data.get("lead_feedback", scores), "feedback": eval_data.get("feedback", "Good job.")}
-
-
-@app.post("/api/leads/practice")
-async def submit_lead_practice_alias(payload: LeadPracticeSubmit, db: Session = Depends(get_db)) -> dict:
-    return await submit_lead_practice(payload, db)
-
-
-@app.get("/api/leads/{lead_id}/guidance")
-async def get_lead_guidance(lead_id: int, db: Session = Depends(get_db)) -> dict:
-    lead = db.get(Lead, lead_id)
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    
-    if lead.ai_guidance:
-        try:
-            return {"lead": row_dict(lead), "guidance": json.loads(lead.ai_guidance)}
-        except Exception:
-            pass
-            
-    # Query database policies
-    policies = db.query(Policy).all()
-    policy_titles = [p.title for p in policies]
-    if not policy_titles:
-        # Fallback to key official live Canara HSBC Life policies from live website
-        policy_titles = [
-            "Canara HSBC Life Insurance iSelect Smart Term Plan",
-            "Canara HSBC Life Insurance Invest 4G Plan",
-            "Canara HSBC Life Insurance Guaranteed Income Plan",
-            "Canara HSBC Life Insurance Secure Shield",
-            "Canara HSBC Life Insurance Smart Lifetime Savings Plan",
-            "Canara HSBC Life Insurance Smart Guaranteed Pension Plan"
-        ]
-
-    profile = (
-        f"Name: {lead.name}, Age: {lead.age}, Location: {lead.location}, CIBIL: {lead.cibil_score}, "
-        f"EPFO: {lead.epfo_status}, GST: {lead.gst_registration}, VAHAN: {lead.vahan_no or lead.vehicle_profile}, "
-        f"Tier: {lead.tier}, Intent: {lead.intent}"
-    )
-
-    fallback = {
-        "lead_analysis": (
-            f"The customer is {lead.name}, a {lead.age}-year-old residing in {lead.location}. "
-            f"Approach them consulting on suitability, focusing on their {lead.intent} goal."
-        ),
-        "how_to_communicate": {
-            "tone": "Consultative, professional, and suitability-first",
-            "opening": f"Start by acknowledging {lead.name}'s profile and ask about protection goals.",
-            "objection_tips": ["Address affordability with need-based framing", "Never link insurance to banking facility"],
-            "conversation_starters": [f"Given your {lead.vehicle_profile or 'profile'}, have you reviewed asset-linked protection?"],
-        },
-        "recommended_policies": [
-            {"product": policy_titles[0], "reason": "Strong fit based on suitability analysis for term protection"},
-        ],
-        "success_milestones": [
-            {"step": "Initial contact", "target": "Establish trust within 24 hours"},
-            {"step": "Discovery", "target": "Capture income, dependents, loans, existing cover"},
-            {"step": "Proposal", "target": "Share suitability-aligned recommendation"},
-            {"step": "Closure", "target": "Complete documentation, set follow-up within 72 hours"},
-        ],
-    }
-
-    policies_context = ", ".join(f"'{title}'" for title in policy_titles)
-    system_prompt = (
-        "You are an expert AI sales coach for Canara HSBC Life Insurance lead practice. "
-        "Provide a detailed, suitability-first sales guidance tailored "
-        "to a lead's profile, including their age, segment, financial data, and intent. "
-        "Crucially, you must recommend policies ONLY from the following list of live policies: "
-        f"[{policies_context}]. "
-        "Do not invent or recommend any other insurance plans."
-    )
-
-    prompt = (
-        f"Lead profile: {profile}\n\n"
-        "Return JSON with exactly four keys:\n"
-        "1. lead_analysis (string: detailed description explaining who the customer is, their age context, and why we should approach them this way based on their data)\n"
-        "2. how_to_communicate (object with tone, opening, objection_tips array, conversation_starters array)\n"
-        "3. recommended_policies (array of product/reason objects. 'product' must be exactly one of the live policy titles listed in system instructions, and 'reason' must explain why it fits their profile)\n"
-        "4. success_milestones (array of step/target objects)"
-    )
-
-    guidance = await ai_service.complete_json(system_prompt, prompt, fallback)
-    lead.ai_guidance = json.dumps(guidance)
-    db.commit()
-    return {"lead": row_dict(lead), "guidance": guidance}
-
-
+# Leads, the practice call, its scorecard and call voice moved to microservices/roleplay_service.
 logger = logging.getLogger(__name__)
-
-@app.post("/api/tts")
-async def generate_tts(payload: TTSRequest) -> dict:
-    voice = payload.voice if payload.voice else "en-IN-NeerjaNeural"
-    clean_text = payload.text.replace('"', '').replace('\n', ' ')
-    
-    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
-        output_path = tmp.name
-        
-    try:
-        # Speed up male voice slightly more as it tends to drag
-        speed = "+15%" if "Prabhat" in voice else "+5%"
-        result = subprocess.run(
-            ["edge-tts", "--voice", voice, "--rate", speed, "--text", clean_text, "--write-media", output_path],
-            capture_output=True, text=True, check=True
-        )
-        with open(output_path, "rb") as f:
-            audio_data = f.read()
-            
-        import os
-        os.remove(output_path)
-        
-        base64_audio = base64.b64encode(audio_data).decode("utf-8")
-        data_uri = f"data:audio/mp3;base64,{base64_audio}"
-        return {"audio_url": data_uri}
-    except Exception as e:
-        logger.error(f"edge-tts error: {e}")
-        return {"audio_url": None}
-
-
-@app.post("/api/leads/{lead_id}/chat")
-async def roleplay_chat(lead_id: int, payload: RoleplayChatRequest, db: Session = Depends(get_db)) -> dict:
-    lead = db.get(Lead, lead_id)
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-        
-    # Determine personality archetype based on lead attributes
-    personality_traits = []
-    if lead.age and lead.age > 50:
-        personality_traits.append("You are experienced, cautious, and don't trust easily. You've seen many sales pitches before.")
-    elif lead.age and lead.age < 30:
-        personality_traits.append("You are tech-savvy, impatient with jargon, and prefer quick, clear answers.")
-    else:
-        personality_traits.append("You are practical, busy, and value your time. You need convincing reasons to buy.")
-    
-    if lead.cibil_score and lead.cibil_score >= 750:
-        personality_traits.append("You are financially aware and will ask pointed questions about returns and charges.")
-    elif lead.cibil_score and lead.cibil_score < 650:
-        personality_traits.append("You are worried about affordability and might bring up EMI or payment concerns.")
-    
-    if lead.annual_income and lead.annual_income > 1500000:
-        personality_traits.append("You already have some investments and need to be convinced why insurance is different or better.")
-    elif lead.annual_income and lead.annual_income < 500000:
-        personality_traits.append("You are price-sensitive and skeptical about spending on insurance when you have other priorities.")
-    
-    personality_str = " ".join(personality_traits)
-    
-    system_prompt = (
-        f"You are {lead.name}, a {lead.age} year old person living in {lead.location}. "
-        f"\n\nPERSONALITY: {personality_str}\n\n"
-        "YOUR LIFE (this is who you are — you know all of this about yourself):\n"
-        f"- You earn approximately ₹{lead.annual_income} per year.\n"
-        f"- Your family: {lead.family_profile or 'You prefer not to discuss'}.\n"
-        f"- Your vehicle: {lead.vehicle_profile or 'No vehicle'}.\n"
-        f"- Your credit score is around {lead.cibil_score}.\n\n"
-        "You have received a phone call from an insurance sales agent. You did NOT initiate this call. "
-        "You do NOT know that the agent has any data about you — as far as you know, this is a cold call.\n\n"
-        "CRITICAL RULES — FOLLOW EXACTLY:\n"
-        "1. REALISM: You are a REAL human on a phone call. You have a unique personality, mood, and speaking style. You are NOT an AI.\n"
-        "2. VARY YOUR RESPONSES: Do not use generic or repetitive phrases. When answering the phone, vary your greeting based on your personality (e.g., sometimes sound busy, sometimes polite, sometimes confused, or just a simple 'Hello?'). Never use a hardcoded script.\n"
-        "3. ORGANIC CONVERSATION: React to the agent exactly as a normal person would. If they are polite and make sense, be cooperative. If they are confusing, ask for clarification. If they sound too 'salesy', be hesitant.\n"
-        "4. INFORMATION SHARING: You know your own details (income, family, vehicle, etc.). If the agent asks a relevant discovery question, answer it naturally. Don't be overly guarded or paranoid unless the agent states your private data without you telling them first.\n"
-        "5. EXPRESS NEEDS NATURALLY: When asked about your requirements or financial goals, share what is actually on your mind based on your life situation. Speak like a normal consumer, not a textbook.\n"
-        "6. DYNAMIC OBJECTIONS: Voice objections that actually fit the flow of the conversation (e.g., 'I don't have time right now', 'I already have a policy', 'Will this be expensive?'). If the agent explains it well, accept the logic and move forward.\n"
-        "7. LENGTH & TONE: Keep responses conversational and brief (1-3 sentences max). Use natural filler words ('umm', 'achha', 'see', 'okay').\n"
-        "8. LANGUAGE: ALWAYS respond in English or Romanized Hindi (Hinglish) using ONLY English/Roman characters. "
-        "NEVER use Devanagari script (like क्यों, हाँ). Write Hindi words in Roman letters "
-        "(e.g., 'kyu', 'haan', 'achha', 'theek hai', 'bhai'). This is mandatory for text-to-speech.\n"
-        "9. NO MONOLOGUES: Never give long speeches. Speak briefly and wait.\n\n"
-        "Output ONLY your next spoken line. No quotes, no narration, no stage directions."
-    )
-    
-    # Format message history
-    formatted_history = "\n".join([f"{'Agent' if msg.role == 'agent' else lead.name}: {msg.content}" for msg in payload.message_history])
-    
-    prompt = f"Conversation so far:\n{formatted_history}\n\n{lead.name}:"
-
-    history = [{"role": m.role, "content": m.content} for m in payload.message_history]
-    response_text = await ai_service.try_complete(system_prompt, prompt)
-    if not response_text:
-        return {"response": fallback_customer_reply(lead, history), "source": "offline"}
-    # Models sometimes prefix the speaker name; strip it so TTS reads only the line
-    response_text = re.sub(rf"^\s*{re.escape(lead.name)}\s*:\s*", "", response_text).strip().strip('"')
-    return {"response": response_text, "source": "ai"}
-
-
-@app.post("/api/leads/{lead_id}/evaluate")
-async def roleplay_evaluate(lead_id: int, payload: RoleplayEvaluateRequest, request: Request, db: Session = Depends(get_db)) -> dict:
-    auth_user_id = getattr(request.state, "user_id", None)
-    auth_role = getattr(request.state, "role", None)
-    effective_user_id = auth_user_id if (auth_role != "admin" or not payload.user_id) else payload.user_id
-    if not effective_user_id:
-        raise HTTPException(status_code=401, detail="User not authenticated")
-    payload.user_id = effective_user_id
-
-    lead = db.get(Lead, lead_id)
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-        
-    formatted_history = "\n".join([f"{msg.role.capitalize()}: {msg.content}" for msg in payload.message_history])
-    
-    # Calculate word count to penalize short conversations
-    agent_words = sum(len(msg.content.split()) for msg in payload.message_history if msg.role == 'agent')
-    length_penalty = 0
-    if agent_words < 20:
-        length_penalty = 30
-    elif agent_words < 50:
-        length_penalty = 15
-        
-    system_prompt = (
-        "You are a senior sales training manager at a top insurance company. "
-        "You are evaluating a recorded phone call between a trainee agent and a simulated customer. "
-        "Be STRICT but fair. Real-world sales requires excellence."
-    )
-    
-    agent_exchange_count = sum(1 for msg in payload.message_history if msg.role == 'agent')
-    
-    prompt = (
-        f"Customer Profile: {lead.name}, Age {lead.age}, {lead.location}, Segment: {lead.segment}\n"
-        f"Agent spoke {agent_words} words across {agent_exchange_count} messages.\n\n"
-        f"Transcript:\n{formatted_history}\n\n"
-        "SCORING CRITERIA:\n"
-        "- empathy_score (0-100): Did the agent listen? Did they acknowledge concerns? Did they build rapport? "
-        "Score 0-20 if agent was rude or dismissive. Score 80+ only if agent showed genuine care.\n"
-        "- persuasion_score (0-100): Did the agent handle objections well? Did they create urgency? "
-        "Did they use storytelling or examples? Score 0-20 if agent gave up easily or was pushy.\n"
-        "- product_knowledge_score (0-100): Did the agent explain products clearly? Did they match products to customer needs? "
-        "Score 0-20 if agent showed no knowledge. Score 80+ only if agent demonstrated deep expertise.\n"
-        "- feedback (string): Write 3-4 sentences of specific, actionable coaching feedback. "
-        "Mention what was done well AND what needs improvement. Be direct.\n"
-        "- customer_verdict (string): Based on the conversation quality, would this customer realistically buy? "
-        "Use ONLY: 'Will Buy', 'Maybe', or 'Will Not Buy'. If conversation was very short or agent was unhelpful, always 'Will Not Buy'.\n"
-        "- likelihood_percentage (0-100): Probability of purchase. Short/bad conversations = under 15%.\n"
-        "- suggested_responses (array of objects): For EACH message the agent sent, provide an object with:\n"
-        "  - 'original_agent_text': The exact text the agent said\n"
-        "  - 'suggested_better_text': A highly persuasive, improved version of what they SHOULD have said\n"
-        "  - 'reason': A brief reason why the suggestion is better\n\n"
-        f"{'IMPORTANT: The agent barely spoke (' + str(agent_words) + ' words). This indicates a very poor call. Score accordingly.' if agent_words < 50 else ''}\n"
-        "Return ONLY valid JSON with keys: empathy_score, persuasion_score, product_knowledge_score, feedback, customer_verdict, likelihood_percentage, suggested_responses"
-    )
-    
-    fallback_data = {
-        "empathy_score": max(0, 50 - length_penalty),
-        "persuasion_score": max(0, 50 - length_penalty),
-        "product_knowledge_score": max(0, 50 - length_penalty),
-        "feedback": "The conversation was too short to properly evaluate your skills. Please engage more deeply with the customer." if agent_words < 50 else "Average performance.",
-        "customer_verdict": "Will Not Buy",
-        "likelihood_percentage": 10,
-        "suggested_responses": []
-    }
-    
-    history = [{"role": m.role, "content": m.content} for m in payload.message_history]
-    eval_data = await ai_service.try_complete_json(system_prompt, prompt)
-    if isinstance(eval_data, dict) and "empathy_score" in eval_data:
-        eval_data["scored_by"] = "ai"
-        # Apply length penalty if AI didn't catch it
-        emp = max(0, _as_score(eval_data.get("empathy_score"), fallback_data["empathy_score"]) - length_penalty)
-        pers = max(0, _as_score(eval_data.get("persuasion_score"), fallback_data["persuasion_score"]) - length_penalty)
-        pk = max(0, _as_score(eval_data.get("product_knowledge_score"), fallback_data["product_knowledge_score"]) - length_penalty)
-    else:
-        # heuristic_call_scores already applies the length penalty
-        eval_data = heuristic_call_scores(history, length_penalty)
-        emp, pers, pk = eval_data["empathy_score"], eval_data["persuasion_score"], eval_data["product_knowledge_score"]
-    overall = round((emp + pers + pk) / 3, 2)
-    
-    eval_data["empathy_score"] = emp
-    eval_data["persuasion_score"] = pers
-    eval_data["product_knowledge_score"] = pk
-    
-    attempt = Attempt(
-        user_id=payload.user_id,
-        assessment_id=lead_id,
-        attempt_type="lead_roleplay",
-        score_percent=overall,
-        product_knowledge_score=pk,
-        empathy_score=emp,
-        persuasion_score=pers,
-        earned_marks=overall,
-        max_marks=100,
-        answers_json=json.dumps([{"role": msg.role, "content": msg.content} for msg in payload.message_history]),
-        ai_feedback=json.dumps(eval_data),
-    )
-    db.add(attempt)
-    db.flush()
-    
-    # Update User averages
-    user = db.get(User, payload.user_id)
-    if user:
-        all_pk = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.product_knowledge_score != None).all()
-        user.product_knowledge_score = sum(a.product_knowledge_score for a in all_pk) / max(1, len(all_pk))
-        
-        all_emp = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.empathy_score != None).all()
-        user.empathy_score = sum(a.empathy_score for a in all_emp) / max(1, len(all_emp))
-            
-        all_pers = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.persuasion_score != None).all()
-        user.persuasion_score = sum(a.persuasion_score for a in all_pers) / max(1, len(all_pers))
-        
-    db.commit()
-    return {
-        "score_percent": overall, 
-        "empathy": emp, 
-        "persuasion": pers, 
-        "product_knowledge": pk, 
-        "feedback": eval_data.get("feedback", fallback_data["feedback"]),
-        "customer_verdict": eval_data.get("customer_verdict", "Will Not Buy"),
-        "likelihood_percentage": eval_data.get("likelihood_percentage", 0),
-        "suggested_responses": eval_data.get("suggested_responses", []),
-        "highlights": eval_data.get("highlights", {}),
-        "scored_by": eval_data.get("scored_by", "ai"),
-    }
-
-
-def _as_score(value, default: float) -> float:
-    try:
-        return max(0.0, min(100.0, float(value)))
-    except (TypeError, ValueError):
-        return default
 
 # ─── Progress ─────────────────────────────────────────────────────────────────
 @app.get("/api/users/{user_id}/progress")

@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import assessments, questions, uploads, videos
+from . import assessments, questions, roleplay, uploads, videos
 from .config import settings
 from .context import ctx
 from .links import Links
@@ -72,18 +72,20 @@ async def health():
             return False
     checks = await asyncio.gather(up(ctx.ups.monolith, "/api/health"), up(ctx.ups.pdf, "/health"),
                                   up(ctx.ups.mcq, "/health"), up(ctx.ups.video, "/health"),
-                                  up(ctx.ups.assessment, "/health"))
-    upstreams = dict(zip(("monolith", "pdf-service", "mcq-gen-service", "video-gen-service", "assessment-engine"), checks))
+                                  up(ctx.ups.assessment, "/health"), up(ctx.ups.roleplay, "/health"))
+    names = ("monolith", "pdf-service", "mcq-gen-service", "video-gen-service", "assessment-engine", "roleplay-service")
+    upstreams = dict(zip(names, checks))
     return {"service": settings.service_name, "status": "healthy" if all(checks) else "degraded", "upstreams": upstreams}
 
 
 app.include_router(questions.router)
 app.include_router(assessments.router)
+app.include_router(roleplay.router)
 app.include_router(videos.router)
 app.include_router(uploads.router)
 
 
-# Everything else (auth, users, leads, reports, progress, the frontend itself) is still the monolith's.
+# Everything else (auth, users, policies, reports, progress, the frontend itself) is still the monolith's.
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"], include_in_schema=False)
 async def to_monolith(path: str, request: Request):
     if path.startswith("api/internal/"):  # service-only routes are never reachable from outside

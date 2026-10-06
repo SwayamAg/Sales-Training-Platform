@@ -42,6 +42,12 @@ def _json(text: Optional[str]) -> Any:
         return text
 
 
+@router.get("/policies")
+def list_policies(db: Session = Depends(get_db)) -> list[dict]:
+    """Live policies; roleplay-service recommends only these to learners."""
+    return [{"id": p.id, "title": p.title, "channel": p.channel} for p in db.query(Policy).all()]
+
+
 @router.get("/policies/{policy_id}")
 def policy_info(policy_id: int, db: Session = Depends(get_db)) -> dict:
     policy = db.get(Policy, policy_id)

@@ -1,0 +1,116 @@
+"""Lead, live-call and call-voice routes, now served by roleplay-service; and the policy
+routes, whose side effects in other services' data the gateway now triggers."""
+import logging
+from typing import Any, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.datastructures import UploadFile
+
+from .context import ctx
+from .identity import identify, require_admin, user_headers
+from .upstreams import detail_of
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+
+
+async def _relay(request: Request, identity: dict, method: str, path: str, **kwargs: Any) -> JSONResponse:
+    try:
+        response = await ctx.ups.roleplay.request(method, path, headers=user_headers(request, identity), **kwargs)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"roleplay-service is unreachable: {exc}")
+    if response.status_code >= 400:
+        return JSONResponse(status_code=response.status_code, content={"detail": detail_of(response)})
+    return JSONResponse(status_code=response.status_code, content=response.json())
+
+
+async def _json(request: Request) -> Any:
+    return await request.json() if await request.body() else {}
+
+
+# ── Admin ────────────────────────────────────────────────────────────────────
+@router.post("/api/leads/assign")
+async def assign(request: Request):
+    return await _relay(request, await require_admin(request), "POST", "/leads/assign", json=await _json(request))
+
+
+@router.post("/api/admin/leads/bulk-assign")
+async def bulk_assign(request: Request):
+    return await _relay(request, await require_admin(request), "POST", "/leads/bulk-assign", json=await _json(request))
+
+
+@router.post("/api/admin/leads/bulk-upload")
+async def bulk_upload(request: Request):
+    identity = await require_admin(request)
+    file = (await request.form()).get("file")
+    if not isinstance(file, UploadFile):
+        raise HTTPException(status_code=400, detail="Attach a CSV file")
+    return await _relay(request, identity, "POST", "/leads/bulk-upload",
+                        files={"file": (file.filename, await file.read(), file.content_type or "text/csv")})
+
+
+# ── Learner ──────────────────────────────────────────────────────────────────
+@router.get("/api/leads/practice")
+async def practice(request: Request, count: int = 5, user_id: Optional[int] = None):
+    params = {"count": count, **({"user_id": user_id} if user_id is not None else {})}
+    return await _relay(request, await identify(request), "GET", "/leads/practice", params=params)
+
+
+@router.get("/api/leads/{lead_id}/guidance")
+async def guidance(lead_id: int, request: Request):
+    return await _relay(request, await identify(request), "GET", f"/leads/{lead_id}/guidance")
+
+
+@router.post("/api/leads/{lead_id}/chat")
+async def chat(lead_id: int, request: Request):
+    return await _relay(request, await identify(request), "POST", f"/leads/{lead_id}/chat", json=await _json(request))
+
+
+@router.post("/api/leads/{lead_id}/evaluate")
+async def evaluate(lead_id: int, request: Request):
+    return await _relay(request, await identify(request), "POST", f"/leads/{lead_id}/evaluate", json=await _json(request))
+
+
+@router.post("/api/tts")
+async def tts(request: Request):
+    return await _relay(request, await identify(request), "POST", "/tts", json=await _json(request))
+
+
+# ── Policy changes: the monolith updates the policy, the owners clean up their own data ──
+async def _policy_change(request: Request, method: str, policy_id: int, suffix: str = "",
+                         retire_tests: bool = False) -> JSONResponse:
+    identity = await require_admin(request)
+    body = await request.body()
+    response = await ctx.ups.monolith.request(method, f"/api/policies/{policy_id}{suffix}", content=body or None,
+                                              headers={"Authorization": request.headers.get("authorization", ""),
+                                                       "Content-Type": request.headers.get("content-type", "application/json")})
+    if response.status_code >= 400:
+        return JSONResponse(status_code=response.status_code, content={"detail": detail_of(response)})
+    # cached lead guidance may recommend a changed or deleted product
+    follow_ups = [(ctx.ups.roleplay, "/guidance/invalidate", {"reason": f"policy {policy_id} changed"})]
+    if retire_tests:
+        follow_ups.append((ctx.ups.assessment, f"/policies/{policy_id}/retire", None))
+    for client, path, payload in follow_ups:
+        try:
+            done = await client.post(path, json=payload, headers=user_headers(request, identity))
+            if done.status_code >= 400:
+                log.warning("Policy %s follow-up %s failed: %s", policy_id, path, detail_of(done))
+        except Exception as exc:  # the policy change itself succeeded; report, don't undo
+            log.warning("Policy %s follow-up %s unreachable: %s", policy_id, path, exc)
+    return JSONResponse(status_code=response.status_code, content=response.json())
+
+
+@router.put("/api/policies/{policy_id}")
+async def update_policy(policy_id: int, request: Request):
+    return await _policy_change(request, "PUT", policy_id)
+
+
+@router.post("/api/policies/{policy_id}/approve")
+async def approve_policy(policy_id: int, request: Request):
+    return await _policy_change(request, "POST", policy_id, "/approve")
+
+
+@router.delete("/api/policies/{policy_id}")
+async def delete_policy(policy_id: int, request: Request):
+    return await _policy_change(request, "DELETE", policy_id, retire_tests=True)

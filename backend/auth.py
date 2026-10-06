@@ -46,15 +46,10 @@ SALES_ROUTES = [
     ("GET", r"/api/policies/\d+/pdf"),
     ("GET", r"/api/ai/status"),
     ("POST", r"/api/ai/chat"),
-    ("POST", r"/api/tts"),
     ("POST", r"/api/learning/study-notes"),
     ("POST", r"/api/progress"),
     ("GET", r"/api/users/{uid}/phases"),
     ("GET", r"/api/users/{uid}/progress"),
-    ("GET", r"/api/leads/practice"),
-    ("POST", r"/api/leads/practice(/submit)?"),
-    ("GET", r"/api/leads/\d+/guidance"),
-    ("POST", r"/api/leads/\d+/(chat|evaluate)"),
     ("GET", r"/api/reports/leaderboard"),
 ]
 
