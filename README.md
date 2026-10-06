@@ -46,6 +46,8 @@ flowchart LR
     GW -->|questions, tests| MCQ[mcq-gen-service :8003]
     GW -->|modules, renders, /generated| VID[video-gen-service :8004]
     GW -->|tests, attempts, proctoring| AE[assessment-engine :8005]
+    GW -->|leads, live call, voice| RP[roleplay-service :8006]
+    RP --> DB
     AE --> DB
     GW -->|everything else, frontend| MONO[Monolith :8010<br/>backend/]
     MCQ --> PDF[pdf-service :8002<br/>chunks]
@@ -57,7 +59,7 @@ flowchart LR
     VID --> GEN[/generated/ MP4s/]
 ```
 
-The platform is moving from one FastAPI app to services (plan and status in [TO-Debug.md](TO-Debug.md)). The browser talks only to the **gateway**, which serves the unchanged frontend: the question bank, video work and tests (papers, grading, proctoring) go to their services; everything else (login, users, leads, reports) still goes to the monolith. Questions and training modules are generated from the uploaded document itself, with page citations; when the LLM is unreachable they are built from the document's own facts instead, and the live call, reports and coaching use built-in fallbacks.
+The platform is moving from one FastAPI app to services (plan and status in [TO-Debug.md](TO-Debug.md)). The browser talks only to the **gateway**, which serves the unchanged frontend: the question bank, video work, tests (papers, grading, proctoring) and lead practice calls go to their services; everything else (login, users, policies, reports) still goes to the monolith. Questions and training modules are generated from the uploaded document itself, with page citations; when the LLM is unreachable they are built from the document's own facts instead, and the live call, reports and coaching use built-in fallbacks.
 
 ## Tech Stack
 
@@ -98,13 +100,14 @@ The platform is moving from one FastAPI app to services (plan and status in [TO-
 │   ├── mcq_gen_service/   # grounded question generation and the question bank (:8003)
 │   ├── video_gen_service/ # module scripts, narration and queued MP4 rendering (:8004)
 │   ├── assessment_engine/ # tests, papers, grading and proctoring (:8005)
+│   ├── roleplay_service/  # leads, live practice call, scorecards, call voice (:8006)
+│   ├── common/            # monolith client and caller identity shared by the services
 │   └── grounding/         # fact extraction, passage ranking, LLM client shared by the services
 ├── backend/               # FastAPI monolith (:8010 behind the gateway)
 │   ├── main.py            # app entry point and core routes
 │   ├── auth.py            # tokens and role-based access
 │   ├── content_routes.py  # AI modules, question generation and editing
 │   ├── report_routes.py   # executive and learner reports
-│   ├── roleplay.py        # offline customer persona and call scoring
 │   ├── ext_routes.py      # teams, lead upload, assignment
 │   ├── services.py        # ingestion, grading, seeding, shared helpers
 │   ├── video.py           # video package and preview rendering
@@ -123,7 +126,7 @@ The platform is moving from one FastAPI app to services (plan and status in [TO-
 python -m pip install -r backend/requirements.txt
 ```
 
-On Windows run **`run.bat`**: it starts the five services in their own windows and the gateway in the current one. Open http://127.0.0.1:8000 and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). `dev.bat` does the same with auto-reload.
+On Windows run **`run.bat`**: it starts the six services in their own windows and the gateway in the current one. Open http://127.0.0.1:8000 and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). `dev.bat` does the same with auto-reload.
 
 To start them by hand, run each in its own terminal:
 
@@ -132,6 +135,7 @@ python -m uvicorn microservices.pdf_service.main:app --port 8002
 python -m uvicorn microservices.mcq_gen_service.main:app --port 8003
 python -m uvicorn microservices.video_gen_service.main:app --port 8004
 python -m uvicorn microservices.assessment_engine.main:app --port 8005
+python -m uvicorn microservices.roleplay_service.main:app --port 8006
 python -m uvicorn backend.main:app --port 8010
 python -m uvicorn microservices.gateway.main:app --port 8000
 ```
@@ -159,6 +163,7 @@ python -m pytest microservices/gateway/test_gateway.py           # whole stack t
 python -m pytest microservices/mcq_gen_service/test_service.py
 python -m pytest microservices/video_gen_service/test_service.py
 python -m pytest microservices/assessment_engine/test_service.py
+python -m pytest microservices/roleplay_service/test_service.py
 ```
 
 All run offline on temporary storage and never modify `training.db`. Run the files one per command: the backend reads its settings once per process.
@@ -214,7 +219,7 @@ POST /api/assessments/submit
 ## Future Improvements
 
 - Salted password hashing (bcrypt/argon2) and expiring tokens
-- Extract the remaining services (roleplay, analytics, auth) behind the gateway
+- Extract the remaining services (analytics, auth) behind the gateway
 - PostgreSQL + pgvector, and Redis for the render queue
 - Live microphone waveform during calls
 - Browser (UI) tests on top of the API suites
