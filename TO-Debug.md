@@ -1,7 +1,7 @@
 # Backend Architecture & Debugging Survey (TO-Debug)
 
 > **Document Purpose**: Complete architectural survey, API audit, bug catalog, and microservices decomposition blueprint for the Canara HSBC Life Sales Training Platform backend.  
-> **Status**: Survey complete. Implementation in progress, see [§7 Roadmap](#7-next-steps--implementation-roadmap): step 1 fixes are in the monolith; `pdf-service`, `mcq-gen-service` and `video-gen-service` are built and tested in `microservices/`; a regression suite guards the monolith (`backend/tests/test_api_regression.py`).
+> **Status**: Survey complete. Implementation in progress, see [§7 Roadmap](#7-next-steps--implementation-roadmap): step 1 fixes are in the monolith; `pdf-service`, `mcq-gen-service` and `video-gen-service` are built and tested in `microservices/`, and the API gateway on :8000 routes the frontend to them; a regression suite guards the monolith (`backend/tests/test_api_regression.py`).
 
 ---
 
@@ -729,7 +729,7 @@ CREATE TABLE analytics_schema.executive_summaries (
 | **BUG-06** | MCQ / Video | **HIGH** | `/api/questions/generate-batch` and `/api/content/module` return 503 when Ollama is offline; there is no offline fallback. | `backend/content_routes.py:202`, `74` |
 | **BUG-07** | MCQ | **MEDIUM** | Questions are stored as one JSON array inside `LearningAsset.body`, with index-based ids (`"52_0"`). | `learning_assets`, `backend/services.py` |
 | **BUG-08** | Auth | **MEDIUM** | Unsalted SHA-256 passwords; tokens never expire. | `backend/auth.py` |
-| **BUG-09** | Auth | **MEDIUM** | `/api/bootstrap` sends all users, leads and attempts to learners (per `TODO.md`; not re-tested). | `backend/main.py:127` |
+| **BUG-09** | Auth | **MEDIUM** | `/api/bootstrap` sends all users, leads and attempts to learners. *Partly fixed 6 Oct:* through the gateway, learners no longer receive the question bank (which held every answer); users, leads and attempts still leak. | `backend/main.py:127` |
 | **BUG-10** | PDF | **LOW** | OCR fallback needs Poppler and Tesseract on PATH; without them it silently returns no text. | `backend/services.py:70` |
 | **BUG-11** | Security | **CRITICAL** | **API Key in Git History**: The ElevenLabs API key was previously hardcoded and committed. Although removed from current code, it remains exposed in git history. Key rotation and git history scrub required. | Git commit history |
 | **BUG-12** | Voice / UX | **LOW** | **Missing Mic Waveform Visualizer**: Live roleplay customer calls lack dynamic audio waveform feedback (mic button pulses but gives no visual volume meter). | `frontend/app.js:2800` |
@@ -867,6 +867,18 @@ Each decoupled service operates in its own container or process space with isola
 
 ### 6.8 Unified API Gateway Specification & Reverse Proxy Routing Table
 
+> **Status (6 Oct 2026): implemented** in `microservices/gateway/` for the services that exist so far. How it differs from the target design below:
+> - **Strangler setup**: the gateway owns `:8000` and proxies every route not yet extracted (auth, users, tests, leads, reports, the frontend itself) to the monolith, now on `:8010`. `run.bat` / `dev.bat` start all five processes.
+> - **Identity**: until `core-auth-service` exists, the gateway checks tokens with the monolith's new `GET /api/auth/me` (cached 30 s) and passes `X-User-ID` / `X-User-Role` / `X-User-Channel` to services. Clients cannot send those headers, or `X-Internal-Token`, through it.
+> - **Monolith internal routes**: `/api/internal/*` (policy info and file, read asset, create module assets, merge render results), accepted only with a service token derived from the auth secret. The gateway never forwards these paths from outside.
+> - **Bootstrap aggregation**: the monolith's response with each `question_bank` asset's body replaced by mcq-gen-service's questions (legacy JSON shape, grouped by policy). Learners get empty banks (BUG-09).
+> - **Question routes** (`/api/questions/add`, `PUT /api/questions/{qid}`, `/api/questions/generate-batch`, `/api/question-bank*`) are translated to mcq-gen-service. Old qids (`"52_0"`) keep working. `generate-batch` uploads the policy's file to pdf-service on first use (content-hash ids make this idempotent) and now needs a policy: no document, no questions.
+> - **`/api/tests/compose`** stays in the monolith; the gateway looks the qids up in mcq-gen-service and passes the questions along (any client-sent `questions` are discarded).
+> - **Video routes**: `/api/content/module` (grounded script, then assets created in the monolith, then render queued), `/api/assets/{id}/render-video` (returns at once), `/generated/*.mp4` from video-gen-service. A background loop copies each finished render's status, duration and URL into the monolith's asset.
+> - **Upload**: the monolith's own auto-generation (hardcoded chapters, §2.2) is switched off. When "generate now" is ticked the gateway makes 10 grounded questions and video modules for the document's 3 richest topics; progress at `GET /api/admin/auto-generation/{policy_id}`.
+> - **Not done**: rate limiting and CORS whitelisting (still `*`, configurable via `GATEWAY_CORS_ORIGINS`), JWTs, and the routes for services that do not exist yet.
+> - **Verified**: `microservices/gateway/test_gateway.py` (10 tests, whole stack in-process). Also the five real processes over HTTP with live edge-tts: frontend served, 328 questions in the bank, grounded questions and a narrated module produced, render result written back.
+
 To guarantee **100% backward compatibility** with the existing Vanilla JavaScript frontend ([`frontend/app.js`](file:///c:/SWAYAMs/PROJ/Sales/frontend/app.js)), the system exposes a **Unified API Gateway** on **Port 8000**.
 
 ```
@@ -943,6 +955,7 @@ The migration runs step by step:
    - `mcq-gen-service` — *done* (§6.1 #3). Covers BUG-06 for questions (offline generation) and BUG-07 (normalized table + legacy import).
    - `video-gen-service` — *done* (§6.1 #4). Covers BUG-03 (legacy re-render), BUG-04, BUG-05 and the module half of BUG-06.
    - `assessment-engine`, `roleplay-service`, `analytics-service`, `core-auth-service` — not started.
-3. **API Gateway** (§6.8): route `/api/questions*` and `/api/question-bank*` to `mcq-gen-service` (using `format=legacy`), `/api/assets/{id}/render-video`, `/api/content/module` and `/generated/*` to `video-gen-service`; then run the legacy question import and the legacy video re-render once against the live data.
+3. **API Gateway** (§6.8) — *done* for the extracted services. Legacy question import runs automatically at gateway start; the legacy video re-render was run on 6 Oct (BUG-03).
+4. **Next**: extract `assessment-engine` (tests, attempts, grading, proctoring) behind the gateway, then `roleplay-service`, `analytics-service` and `core-auth-service` (which replaces the gateway's `/api/auth/me` check).
 
 **Regression safety net**: `python -m pytest backend/tests` runs `test_api_regression.py` (16 tests across the admin and learner journeys: auth and roles, bootstrap, policy PDFs, uploads, question bank, compose → take → grade, BUG-02 spoofing, proctoring, roleplay, teams, reports) against a temporary copy of `training.db`. It refuses to run if it would touch the real database. Run it before and after each extraction step.

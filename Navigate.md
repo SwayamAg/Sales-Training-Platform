@@ -139,4 +139,4 @@ Your three skill scores, test history with scores, and your progress over time.
 - Read the explanations for wrong answers after every attempt.
 - Practise several calls; ask about family and goals before pitching.
 
-For known issues and planned work, see [TODO.md](TODO.md).
+For known issues and planned work, see [TO-Debug.md](TO-Debug.md).

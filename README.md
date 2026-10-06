@@ -41,18 +41,21 @@ Trainers upload a policy brochure. The platform extracts the product details and
 
 ```mermaid
 flowchart LR
-    A[Admin browser] --> F[Static SPA<br/>frontend/]
-    L[Learner browser] --> F
-    F -->|Bearer token| API[FastAPI<br/>backend/]
-    API --> AUTH[Auth & role checks]
-    API --> DB[(SQLite<br/>training.db)]
-    API --> LLM[Ollama LLM<br/>local or cloud]
-    API --> PDF[PDF + OCR<br/>ingestion]
-    API --> VID[MoviePy + TTS<br/>video previews]
-    VID --> GEN[/generated/ media/]
+    A[Admin browser] --> GW[API gateway :8000<br/>microservices/gateway]
+    L[Learner browser] --> GW
+    GW -->|questions, tests| MCQ[mcq-gen-service :8003]
+    GW -->|modules, renders, /generated| VID[video-gen-service :8004]
+    GW -->|everything else, frontend| MONO[Monolith :8010<br/>backend/]
+    MCQ --> PDF[pdf-service :8002<br/>chunks]
+    VID --> PDF
+    GW --> PDF
+    MONO --> DB[(SQLite<br/>training.db)]
+    MCQ --> LLM[Ollama LLM]
+    VID --> LLM
+    VID --> GEN[/generated/ MP4s/]
 ```
 
-The backend also serves the frontend, so a single server is enough. When the LLM is unreachable, the live call, reports and coaching switch to built-in fallbacks instead of failing.
+The platform is moving from one FastAPI app to services (plan and status in [TO-Debug.md](TO-Debug.md)). The browser talks only to the **gateway**, which serves the unchanged frontend: the question bank and video work go to their services, everything else (login, users, tests, leads, reports) still goes to the monolith. Questions and training modules are generated from the uploaded document itself, with page citations; when the LLM is unreachable they are built from the document's own facts instead, and the live call, reports and coaching use built-in fallbacks.
 
 ## Tech Stack
 
@@ -87,7 +90,13 @@ The backend also serves the frontend, so a single server is enough. When the LLM
 │   ├── reports.js         # overview, executive report, learner deep dive
 │   ├── config.js          # BACKEND_URL when the frontend is hosted separately
 │   └── serve.bat          # serve the frontend alone on :5500
-├── backend/               # FastAPI package
+├── microservices/
+│   ├── gateway/           # API gateway on :8000 (routing, legacy JSON shapes, upload auto-generation)
+│   ├── pdf_service/       # document ingestion and chunking (:8002)
+│   ├── mcq_gen_service/   # grounded question generation and the question bank (:8003)
+│   ├── video_gen_service/ # module scripts, narration and queued MP4 rendering (:8004)
+│   └── grounding/         # fact extraction, passage ranking, LLM client shared by the services
+├── backend/               # FastAPI monolith (:8010 behind the gateway)
 │   ├── main.py            # app entry point and core routes
 │   ├── auth.py            # tokens and role-based access
 │   ├── content_routes.py  # AI modules, question generation and editing
@@ -99,7 +108,7 @@ The backend also serves the frontend, so a single server is enough. When the LLM
 │   └── requirements.txt
 ├── docs/screenshots/      # images used in this README
 ├── Navigate.md            # user guide for admins and learners
-├── TODO.md                # what is done, known bugs, next steps
+├── TO-Debug.md            # architecture survey, bug register, migration plan and status
 ├── pass.txt               # login credentials (local only, git-ignored)
 ├── uploads/  generated/   # uploaded PDFs and rendered media (git-ignored)
 └── training.db            # SQLite database (git-ignored)
@@ -109,10 +118,21 @@ The backend also serves the frontend, so a single server is enough. When the LLM
 
 ```bash
 python -m pip install -r backend/requirements.txt
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000 and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). On Windows you can also run `run.bat`.
+On Windows run **`run.bat`**: it starts the four services in their own windows and the gateway in the current one. Open http://127.0.0.1:8000 and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). `dev.bat` does the same with auto-reload.
+
+To start them by hand, run each in its own terminal:
+
+```bash
+python -m uvicorn microservices.pdf_service.main:app --port 8002
+python -m uvicorn microservices.mcq_gen_service.main:app --port 8003
+python -m uvicorn microservices.video_gen_service.main:app --port 8004
+python -m uvicorn backend.main:app --port 8010
+python -m uvicorn microservices.gateway.main:app --port 8000
+```
+
+On first start the gateway copies the old question banks from `training.db` into mcq-gen-service (safe to repeat). Gateway health: http://127.0.0.1:8000/gateway/health.
 
 Optional settings go in a `.env` file at the project root, using the `TRAINING_` prefix:
 
@@ -126,6 +146,17 @@ Optional settings go in a `.env` file at the project root, using the `TRAINING_`
 | `TRAINING_AUTH_SECRET` | token signing key (auto-generated into `.auth_secret` if unset) |
 
 To host the frontend separately, run `frontend\serve.bat` and open http://127.0.0.1:5500. It calls the API on port 8000; change `frontend/config.js` if yours differs.
+
+## Tests
+
+```bash
+python -m pytest backend/tests                                   # monolith regression suite (on a copy of training.db)
+python -m pytest microservices/gateway/test_gateway.py           # whole stack through the gateway, in-process
+python -m pytest microservices/mcq_gen_service/test_service.py
+python -m pytest microservices/video_gen_service/test_service.py
+```
+
+All run offline on temporary storage and never modify `training.db`. Run the files one per command: the backend reads its settings once per process.
 
 ## API Overview
 
@@ -170,17 +201,18 @@ POST /api/assessments/submit
 
 **Limitations**
 - Tokens never expire, and passwords use unsalted SHA-256. Fine for a local demo, not for production.
-- SQLite and a single process: not built for many concurrent users.
-- AI features need a reachable Ollama endpoint. Without one, content generation is unavailable (the call, reports and coaching use fallbacks).
-- Video rendering runs on the server and is slow for long modules.
-- Known open bugs and data clean-up are tracked in [TODO.md](TODO.md).
+- SQLite everywhere (one file per service): not built for many concurrent users.
+- Without a reachable Ollama endpoint, questions and modules are built from the document's facts (no AI wording); a document with no usable facts is refused rather than padded.
+- Video rendering runs in a background worker (about 15-20 s per module); narration needs internet for edge-tts, else Windows voices, else the video is silent and says so.
+- Known open bugs and data clean-up are tracked in [TO-Debug.md](TO-Debug.md).
 
 ## Future Improvements
 
 - Salted password hashing (bcrypt/argon2) and expiring tokens
-- PostgreSQL and background job queue for video rendering
+- Extract the remaining services (auth, assessments, roleplay, analytics) behind the gateway
+- PostgreSQL + pgvector, and Redis for the render queue
 - Live microphone waveform during calls
-- Automated test suite in the repo (API + browser)
+- Browser (UI) tests on top of the API suites
 - Docker image for one-command setup
 
 ## Author
