@@ -22,6 +22,7 @@ class RenderWorker:
         self._stop = asyncio.Event()
         self._task: Optional[asyncio.Task] = None
         self._pool: Optional[ProcessPoolExecutor] = None
+        self._in_flight: Set[asyncio.Future] = set()
 
     @property
     def running(self) -> bool:
@@ -46,13 +47,15 @@ class RenderWorker:
         self._wake.set()
         if self._task:
             await self._task
+        if self._in_flight:  # give renders already under way a moment to finish
+            await asyncio.wait(self._in_flight, timeout=self.settings.shutdown_grace_seconds)
         if self._pool:
             # Renders still in progress stay 'running' and are re-queued on the next start
             self._pool.shutdown(wait=False, cancel_futures=True)
 
     async def _loop(self) -> None:
         loop = asyncio.get_running_loop()
-        in_flight: Set[asyncio.Future] = set()
+        in_flight = self._in_flight
         while not self._stop.is_set():
             if len(in_flight) >= self.settings.workers:
                 stop_waiter = asyncio.ensure_future(self._stop.wait())

@@ -21,6 +21,7 @@ from .schemas import (
     Question,
     QuestionCreate,
     QuestionListResponse,
+    QuestionLookupRequest,
     QuestionUpdate,
     StatusUpdate,
     TopicsResponse,
@@ -148,6 +149,16 @@ async def create_question(payload: QuestionCreate, x_user_id: Optional[str] = He
         raise HTTPException(status_code=400, detail=str(exc))
     q.update(source="manual", created_by=x_user_id)
     return QuestionStorage.insert_many([q])[0]
+
+
+@app.post("/questions/lookup")
+async def lookup_questions(payload: QuestionLookupRequest):
+    """Fetch many questions by id or legacy qid, in the order asked; ids not found are listed in 'missing'."""
+    items = QuestionStorage.get_many(payload.ids)
+    found = {key for q in items for key in (q["id"], q.get("legacy_qid")) if key}
+    if payload.format == "legacy":
+        items = [to_legacy(q) for q in items]
+    return {"items": items, "missing": [i for i in payload.ids if i not in found]}
 
 
 @app.post("/questions/bulk-update")

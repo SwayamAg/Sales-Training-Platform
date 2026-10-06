@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     # Render workers run in separate processes so encoding never blocks the API
     workers: int = 1
+    shutdown_grace_seconds: float = 20.0  # renders under way get this long to finish on shutdown
     fps: int = 2  # slides are still images; 2 fps keeps files small and encoding fast
     # Narration engines, tried in order per scene: edge (Microsoft neural voices, needs
     # internet), sapi (Windows built-in voices), silent (timed silence, always works)

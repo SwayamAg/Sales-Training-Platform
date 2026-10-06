@@ -218,6 +218,14 @@ def test_listing_bulk_actions_and_legacy_format(ctx):
     assert client.post("/questions/delete-bulk", json={"ids": ids}).json()["deleted"] == 3
 
 
+def test_lookup_keeps_order_and_reports_missing(ctx):
+    client = ctx["client"]
+    ids = [q["id"] for q in client.get("/questions", params={"limit": 2}).json()["items"]]
+    res = client.post("/questions/lookup", json={"ids": [ids[1], "nope", ids[0]], "format": "legacy"}).json()
+    assert [q["id"] for q in res["items"]] == [ids[1], ids[0]] and res["missing"] == ["nope"]
+    assert all("review_status" in q for q in res["items"])
+
+
 def _legacy_db(path: Path) -> Path:
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE policies (id INTEGER PRIMARY KEY, title TEXT)")

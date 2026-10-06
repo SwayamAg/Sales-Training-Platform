@@ -96,6 +96,11 @@ class BulkDeleteRequest(BaseModel):
     ids: List[str] = Field(min_length=1)
 
 
+class QuestionLookupRequest(BaseModel):
+    ids: List[str] = Field(min_length=1, max_length=500)
+    format: Literal["native", "legacy"] = "native"
+
+
 class QuestionListResponse(BaseModel):
     total: int
     limit: int
