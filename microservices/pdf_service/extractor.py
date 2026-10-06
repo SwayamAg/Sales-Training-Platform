@@ -10,6 +10,28 @@ def check_ocr_dependencies() -> Tuple[bool, bool]:
     tesseract_ok = shutil.which("tesseract") is not None
     return poppler_ok, tesseract_ok
 
+# Some brochure fonts map the ti/tt/ft ligatures to U+FFFD ("op�on", "a�er").
+# "ti" is by far the most common; these word stems are the known exceptions.
+_FFFD_STEMS = {
+    "a�er": "after", "therea�er": "thereafter", "be�er": "better",
+    "le�er": "letter", "wri�en": "written", "h�ps": "https",
+    "a�ain": "attain", "a�end": "attend", "pa�ern": "pattern",
+    "se�le": "settle", "ma�er": "matter",
+}
+
+
+def repair_replacement_chars(text: str) -> str:
+    """Repair U+FFFD left by broken font encodings so quoted text stays readable."""
+    if "�" not in text:
+        return text
+    for stem, fixed in _FFFD_STEMS.items():
+        text = re.sub(stem, fixed, text, flags=re.IGNORECASE)
+    text = re.sub(r"(?<=[A-Za-z])�(?=s\b)", "'", text)          # company�s -> company's
+    text = re.sub(r"(?<=[a-z])�|�(?=[a-z])", "ti", text)    # op�on -> option
+    text = re.sub(r"^[ \t]*�[ \t]*", "• ", text, flags=re.MULTILINE)  # bullet glyphs
+    return text.replace("�", "-")
+
+
 def clean_extracted_text(text: str) -> str:
     """Normalize whitespace and fix standard PDF ligatures and broken encoding."""
     replacements = {
@@ -19,17 +41,35 @@ def clean_extracted_text(text: str) -> str:
     }
     for src, target in replacements.items():
         text = text.replace(src, target)
+    text = repair_replacement_chars(text)
     # Remove excessive blank lines
     text = re.sub(r"\n{3,}", "\n\n", text)
     # Collapse irregular horizontal spaces
     text = re.sub(r"[ \t]+", " ", text)
     return text.strip()
 
+def extract_docx_text(file_path: Path) -> str:
+    """Paragraph text of a .docx (a zip holding word/document.xml); no python-docx needed."""
+    import zipfile
+    from html import unescape
+    with zipfile.ZipFile(file_path) as archive:
+        xml = archive.read("word/document.xml").decode("utf-8", errors="replace")
+    paragraphs = re.findall(r"<w:p[ >].*?</w:p>", xml, re.DOTALL)
+    lines = ["".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", p)) for p in paragraphs]
+    return unescape("\n".join(line for line in lines if line.strip()))
+
+
 def extract_pdf_by_pages(file_path: Path, max_pages: int = 100) -> List[Dict[str, Any]]:
     """
     Extract text on a per-page basis using pypdf.
     Returns list of dicts: [{"page_number": int, "text": str}]
+    TXT and DOCX files have no fixed pages, so their text comes back as page 1.
     """
+    suffix = file_path.suffix.lower()
+    if suffix in (".txt", ".docx"):
+        raw = (file_path.read_text(encoding="utf-8", errors="replace") if suffix == ".txt"
+               else extract_docx_text(file_path))
+        return [{"page_number": 1, "text": clean_extracted_text(raw)}]
     pages_data = []
     reader = PdfReader(str(file_path))
     total_pages = len(reader.pages)
