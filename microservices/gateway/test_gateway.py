@@ -6,7 +6,6 @@ silent narration) and the gateway in front. No LLM, no network.
 
     python -m pytest microservices/gateway/test_gateway.py
 """
-import asyncio
 import json
 import os
 import shutil
@@ -35,6 +34,9 @@ from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
 from backend.models import LearningAsset, User  # noqa: E402
+from microservices.assessment_engine import monolith as engine_monolith  # noqa: E402
+from microservices.assessment_engine.config import settings as engine_settings  # noqa: E402
+from microservices.assessment_engine.main import app as engine_app  # noqa: E402
 from microservices.gateway import upstreams  # noqa: E402
 from microservices.gateway.config import settings as gateway_settings  # noqa: E402
 from microservices.gateway.main import app as gateway_app  # noqa: E402
@@ -46,27 +48,13 @@ from microservices.pdf_service.config import settings as pdf_settings  # noqa: E
 from microservices.pdf_service.main import app as pdf_app  # noqa: E402
 from microservices.video_gen_service import main as video_main  # noqa: E402
 from microservices.video_gen_service.config import settings as video_settings  # noqa: E402
+from microservices.testkit import ThreadedTransport  # noqa: E402
 
 if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("backend was already imported against the real database", allow_module_level=True)
 
 BROCHURE = ROOT / "uploads" / "promise4future-product-brochure-1.pdf"
 REAL_BROCHURE_POLICY = 6  # policies 4 and 5 point at the platform spec PDF (BUG-17)
-
-
-class ThreadedTransport(httpx.AsyncBaseTransport):
-    """Calls an app running inside a TestClient (so its startup / lifespan has run) from async code."""
-
-    def __init__(self, client: TestClient):
-        self.client = client
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        body = await request.aread()
-        sync_request = httpx.Request(request.method, request.url, headers=request.headers, content=body)
-        response = await asyncio.to_thread(self.client._transport.handle_request, sync_request)
-        content = await asyncio.to_thread(response.read)
-        # an unread stream, as from the network (content= would be pre-read and break streaming proxies)
-        return httpx.Response(response.status_code, headers=response.headers, stream=httpx.ByteStream(content))
 
 
 @pytest.fixture(scope="module")
@@ -88,12 +76,15 @@ def ctx():
     video_settings.llm_enabled = False
     video_main.pdf_transport = httpx.ASGITransport(app=pdf_app)
 
+    engine_settings.llm_enabled = False
     gateway_settings.db_path = TMP / "gateway.db"
     gateway_settings.render_poll_seconds = 0.5
 
-    with TestClient(monolith_app) as monolith, TestClient(video_main.app) as video:
+    with TestClient(monolith_app) as monolith, TestClient(video_main.app) as video, TestClient(engine_app) as engine:
+        engine_monolith.transport = ThreadedTransport(monolith)
         upstreams.TRANSPORTS.update({
             "monolith": ThreadedTransport(monolith), "video": ThreadedTransport(video),
+            "assessment": ThreadedTransport(engine),
             "pdf": httpx.ASGITransport(app=pdf_app), "mcq": httpx.ASGITransport(app=mcq_app)})
         with TestClient(gateway_app) as gateway:
             db = SessionLocal()
@@ -107,6 +98,7 @@ def ctx():
             finally:
                 db.close()
     upstreams.TRANSPORTS.clear()
+    engine_monolith.transport = None
     mcq_retrieval.set_transport(None)
     video_main.pdf_transport = None
     shutil.rmtree(TMP, ignore_errors=True)
@@ -229,6 +221,40 @@ def test_compose_mixes_legacy_and_new_questions_and_grades(ctx):
 
     missing = gw.post("/api/tests/compose", headers=admin, json={**body, "qids": ["nope"]})
     assert missing.status_code == 404
+
+
+def test_learners_get_no_answers_and_only_their_tests(ctx):
+    gw, admin, learner = ctx["gw"], ctx["admin"], ctx["learner"]
+    test = gw.post("/api/tests/compose", headers=admin, json={
+        "title": "Gateway paper", "qids": ["52_0", "52_1"], "assigned_users": [ctx["learner_id"]]}).json()
+    paper = gw.get(f"/api/assessments/{test['id']}/questions", headers=learner).json()["questions"]
+    assert paper and not any(k in q for q in paper for k in ("answer", "correct_answer", "rubric", "ideal_answer"))
+    assert "answer" in gw.get(f"/api/assessments/{test['id']}/questions", headers=admin).json()["questions"][0]
+    # test #5 targets nobody ('Global', no learners): a learner may neither read nor sit it
+    gw.put("/api/assessments/5/window", headers=admin, json={"is_locked": 0})
+    assert gw.get("/api/assessments/5/questions", headers=learner).status_code == 403
+    assert gw.post("/api/assessments/submit", headers=learner, json={"assessment_id": 5, "answers": {}}).status_code == 403
+
+
+def test_violations_are_logged_server_side(ctx):
+    gw, admin, learner = ctx["gw"], ctx["admin"], ctx["learner"]
+    test = gw.post("/api/tests/compose", headers=admin, json={
+        "title": "Proctored", "qids": ["52_0"], "assigned_users": [ctx["learner_id"]]}).json()
+    gw.get(f"/api/assessments/{test['id']}/questions", headers=learner)
+    assert gw.post(f"/api/users/{ctx['learner_id']}/violation", headers=learner).status_code == 200
+    assert gw.post("/api/users/99999/violation", headers=learner).status_code == 403
+    # the browser claims a clean run; the server's own record wins
+    gw.post("/api/assessments/submit", headers=learner, json={"assessment_id": test["id"], "answers": {"0": "x"},
+                                                               "proctor_warnings": 0})
+    log = gw.get("/api/admin/proctor-events", headers=admin, params={"user_id": ctx["learner_id"]}).json()
+    assert [e["event_type"] for e in log][:3] == ["submitted", "violation", "paper_issued"]
+    db = SessionLocal()
+    try:
+        from backend.models import Attempt
+        attempt = db.query(Attempt).filter(Attempt.assessment_id == test["id"]).one()
+    finally:
+        db.close()
+    assert attempt.proctor_warnings == 1
 
 
 # ── Video ────────────────────────────────────────────────────────────────────

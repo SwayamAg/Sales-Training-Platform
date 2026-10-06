@@ -11,12 +11,14 @@ echo  Starting services (each in its own window):
 echo    pdf-service        http://127.0.0.1:8002
 echo    mcq-gen-service    http://127.0.0.1:8003
 echo    video-gen-service  http://127.0.0.1:8004
+echo    assessment-engine  http://127.0.0.1:8005
 echo    monolith backend   http://127.0.0.1:8010
 echo    API gateway        http://127.0.0.1:8000   ^<-- open this one
 echo.
 start "pdf-service :8002" cmd /k python -m uvicorn microservices.pdf_service.main:app --host 127.0.0.1 --port 8002
 start "mcq-gen-service :8003" cmd /k python -m uvicorn microservices.mcq_gen_service.main:app --host 127.0.0.1 --port 8003
 start "video-gen-service :8004" cmd /k python -m uvicorn microservices.video_gen_service.main:app --host 127.0.0.1 --port 8004
+start "assessment-engine :8005" cmd /k python -m uvicorn microservices.assessment_engine.main:app --host 127.0.0.1 --port 8005
 start "monolith :8010" cmd /k python -m uvicorn backend.main:app --host 127.0.0.1 --port 8010
 timeout /t 5 /nobreak >nul
 echo  Open your browser at: http://127.0.0.1:8000

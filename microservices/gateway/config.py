@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     pdf_service_url: str = "http://127.0.0.1:8002"
     mcq_service_url: str = "http://127.0.0.1:8003"
     video_service_url: str = "http://127.0.0.1:8004"
+    assessment_service_url: str = "http://127.0.0.1:8005"
     upstream_timeout: float = 300.0  # AI generation can take minutes
 
     # Same signing secret as the monolith (TRAINING_AUTH_SECRET or .auth_secret); used to

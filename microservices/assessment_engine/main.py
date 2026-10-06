@@ -1,0 +1,347 @@
+"""assessment-engine: test composition, assignment, papers, grading and proctoring.
+
+Callers are identified by the gateway's X-User-ID / X-User-Role / X-User-Channel headers;
+the service never takes a learner's identity from a request body."""
+import json
+from datetime import datetime, timedelta
+from typing import List, Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from . import monolith
+from .config import settings
+from .feedback import written_answer_feedback
+from .grading import (
+    is_answer_wrong, is_for_user, json_id_list, normalize_question, paper_for_user, row_dict, score_answers,
+    to_utc_naive, utc_iso,
+)
+from .models import Assessment, Attempt, ProctorEvent, get_db, init_db
+from .schemas import (
+    AssignRequest, BulkApprove, ComposeRequest, ProctorEventIn, QuestionReview, SubmitRequest, WindowUpdate,
+)
+
+VIOLATIONS = {"violation", "tab_switch", "window_blur", "fullscreen_exit", "paste_attempt", "copy_attempt"}
+
+app = FastAPI(title="Sales Training Platform - Assessment Engine", version="1.0.0")
+
+
+@app.on_event("startup")
+def startup() -> None:
+    init_db()
+
+
+class Caller(BaseModel):
+    id: int
+    role: str
+    channel: Optional[str] = None
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+
+def caller(x_user_id: Optional[str] = Header(None), x_user_role: Optional[str] = Header(None),
+           x_user_channel: Optional[str] = Header(None)) -> Caller:
+    if not x_user_id or not x_user_id.isdigit() or not x_user_role:
+        raise HTTPException(status_code=401, detail="Missing caller identity (requests come through the API gateway)")
+    return Caller(id=int(x_user_id), role=x_user_role, channel=x_user_channel or None)
+
+
+def admin(who: Caller = Depends(caller)) -> Caller:
+    if not who.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return who
+
+
+def _assessment(db: Session, assessment_id: int) -> Assessment:
+    assessment = db.get(Assessment, assessment_id)
+    if not assessment:
+        raise HTTPException(status_code=404, detail="Assessment not found")
+    return assessment
+
+
+def _check_can_sit(assessment: Assessment, who: Caller, user_id: int) -> None:
+    """Lock and window apply to everyone (as before); assignment applies to learners."""
+    if not who.is_admin and not is_for_user(assessment, user_id, who.channel):
+        raise HTTPException(status_code=403, detail="This test is not assigned to you")
+    if assessment.is_locked:
+        raise HTTPException(status_code=403, detail="This assessment is locked by your administrator")
+    now = datetime.utcnow()
+    if assessment.active_window_start and now < assessment.active_window_start:
+        raise HTTPException(status_code=403, detail="Assessment not yet available")
+    if assessment.active_window_end and now > assessment.active_window_end:
+        raise HTTPException(status_code=403, detail="Assessment window has closed")
+
+
+async def _assign(assessment: Assessment, channel: Optional[str], team_id: Optional[int], user_ids: List[int],
+                  replace: bool = True) -> None:
+    """Point a test at a whole channel, or at specific learners (channel 'Global')."""
+    if channel and not (team_id or user_ids):
+        assessment.channel = channel
+        assessment.assigned_to_users = None
+        return
+    ids = await monolith.resolve_learners(team_id=team_id, user_ids=user_ids)
+    if not ids:
+        raise HTTPException(status_code=400, detail="No active learners match this assignment")
+    if not replace:
+        ids = list(dict.fromkeys(json_id_list(assessment.assigned_to_users) + ids))
+    assessment.channel = "Global"
+    assessment.assigned_to_users = json.dumps(ids)
+
+
+def _record(db: Session, user_id: int, assessment_id: Optional[int], event_type: str, details: dict = None) -> None:
+    db.add(ProctorEvent(user_id=user_id, assessment_id=assessment_id, event_type=event_type,
+                        details=json.dumps(details or {})))
+
+
+@app.get("/health")
+def health(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1 FROM assessments LIMIT 1"))
+    return {"service": settings.service_name, "status": "healthy"}
+
+
+# ── Composition & administration ─────────────────────────────────────────────
+@app.post("/tests")
+async def compose(payload: ComposeRequest, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    if not payload.qids:
+        raise HTTPException(status_code=400, detail="Select at least one question")
+    if len(payload.questions) != len(payload.qids):
+        raise HTTPException(status_code=400, detail="Every qid needs its question (the gateway resolves them)")
+    selected = [dict(q) for q in payload.questions]
+    if payload.is_dynamic:
+        total_marks = payload.mcq_count * 1 + payload.scenario_count * 2
+        questions_json = json.dumps({"is_dynamic": True, "mcq_count": payload.mcq_count,
+                                     "scenario_count": payload.scenario_count, "pool": selected}, indent=2)
+    else:
+        total_marks = sum(q.get("marks", 1) for q in selected)
+        questions_json = json.dumps(selected, indent=2)
+
+    assessment = Assessment(
+        # the first question that belongs to a policy (general questions have none), for video recommendations
+        policy_id=payload.policy_id or next((q["policy_id"] for q in selected if q.get("policy_id")), None),
+        title=payload.title, test_type="test",
+        test_number=1, phase=2, channel=payload.channel or "HSBC", max_marks=payload.max_marks or total_marks,
+        pass_percent=payload.pass_percent, duration_minutes=payload.duration_minutes, questions_json=questions_json,
+        order=1, is_locked=payload.is_locked, active_window_start=to_utc_naive(payload.active_window_start),
+        active_window_end=to_utc_naive(payload.active_window_end), status="Approved", created_at=datetime.utcnow())
+    explicit_users = list(payload.assigned_users or []) + list(payload.target_users or [])
+    if payload.team_id or explicit_users:
+        await _assign(assessment, None, payload.team_id, explicit_users)
+    elif payload.channel and payload.channel not in ("Global", "All"):
+        await _assign(assessment, payload.channel, None, [])
+    else:
+        assessment.channel = "All"
+    db.add(assessment)
+    db.commit()
+    return row_dict(assessment)
+
+
+@app.put("/assessments/{assessment_id}/window")
+def update_window(assessment_id: int, payload: WindowUpdate, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    assessment = _assessment(db, assessment_id)
+    if "active_window_start" in payload.model_fields_set:
+        assessment.active_window_start = to_utc_naive(payload.active_window_start)
+    if "active_window_end" in payload.model_fields_set:
+        assessment.active_window_end = to_utc_naive(payload.active_window_end)
+    if payload.duration_minutes is not None:
+        assessment.duration_minutes = payload.duration_minutes
+    if payload.channel is not None:
+        assessment.channel = payload.channel
+    if payload.status is not None:
+        assessment.status = payload.status
+    if payload.title:
+        assessment.title = payload.title
+    if payload.pass_percent is not None:
+        assessment.pass_percent = max(1.0, min(100.0, payload.pass_percent))
+    if payload.is_locked is not None:
+        assessment.is_locked = 1 if payload.is_locked else 0
+    db.commit()
+    return row_dict(assessment)
+
+
+@app.put("/assessments/{assessment_id}/assign")
+async def assign(assessment_id: int, payload: AssignRequest, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    assessment = _assessment(db, assessment_id)
+    if not (payload.channel or payload.team_id or payload.user_ids):
+        raise HTTPException(status_code=400, detail="Choose a channel, team or learners")
+    await _assign(assessment, payload.channel, payload.team_id, payload.user_ids, payload.replace)
+    db.commit()
+    return row_dict(assessment)
+
+
+@app.post("/assessments/approve-bulk")
+def approve_bulk(payload: BulkApprove, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    query = db.query(Assessment)
+    if payload.ids:
+        query = query.filter(Assessment.id.in_(payload.ids))
+    count = 0
+    for assessment in query.all():
+        assessment.status = "Approved"
+        count += 1
+    db.commit()
+    return {"ok": True, "approved": count}
+
+
+@app.post("/assessments/{assessment_id}/approve")
+def approve(assessment_id: int, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    _assessment(db, assessment_id).status = "Approved"
+    db.commit()
+    return {"ok": True}
+
+
+@app.delete("/assessments/{assessment_id}")
+def delete(assessment_id: int, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    db.delete(_assessment(db, assessment_id))
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/questions")
+def all_questions(who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Every question inside every test (admin review of test contents)."""
+    out = []
+    for assessment in db.query(Assessment).all():
+        try:
+            questions = json.loads(assessment.questions_json)
+        except Exception:
+            questions = []
+        if isinstance(questions, dict):  # dynamic test: its pool
+            questions = questions.get("pool", [])
+        out.extend(normalize_question(q, i, assessment, for_learner=False) for i, q in enumerate(questions))
+    return {"total": len(out), "questions": out}
+
+
+@app.post("/questions/review")
+def review_questions(payload: QuestionReview, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    updated = 0
+    for item in payload.items:
+        assessment = db.get(Assessment, item.assessment_id)
+        if not assessment:
+            continue
+        data = json.loads(assessment.questions_json or "[]")
+        questions = data.get("pool", []) if isinstance(data, dict) else data
+        if 0 <= item.question_index < len(questions):
+            questions[item.question_index]["review_status"] = item.review_status
+            updated += 1
+            assessment.questions_json = json.dumps(data, indent=2)
+    db.commit()
+    return {"ok": True, "updated": updated}
+
+
+# ── Sitting a test ───────────────────────────────────────────────────────────
+@app.get("/assessments/{assessment_id}/paper")
+def paper(assessment_id: int, user_id: int = 0, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """The learner's paper, without answers. Admins may preview anyone's paper with answers."""
+    assessment = _assessment(db, assessment_id)
+    target = user_id if who.is_admin else who.id
+    if not who.is_admin:
+        _check_can_sit(assessment, who, target)
+        _record(db, target, assessment_id, "paper_issued")
+        db.commit()
+    questions = paper_for_user(assessment.questions_json, assessment.id, target)
+    return {"assessment_id": assessment_id, "title": assessment.title, "question_count": len(questions),
+            "questions": [normalize_question(q, i, assessment, for_learner=not who.is_admin) for i, q in enumerate(questions)]}
+
+
+def _since_paper(db: Session, user_id: int, assessment: Assessment):
+    """When this learner was last given this paper, and how many violations they had since (server-side record)."""
+    issued = (db.query(ProctorEvent)
+              .filter(ProctorEvent.user_id == user_id, ProctorEvent.assessment_id == assessment.id,
+                      ProctorEvent.event_type == "paper_issued")
+              .order_by(ProctorEvent.occurred_at.desc()).first())
+    if not issued:
+        return None, 0
+    violations = (db.query(ProctorEvent)
+                  .filter(ProctorEvent.user_id == user_id, ProctorEvent.event_type.in_(VIOLATIONS),
+                          ProctorEvent.occurred_at >= issued.occurred_at,
+                          (ProctorEvent.assessment_id == assessment.id) | (ProctorEvent.assessment_id.is_(None)))
+                  .count())
+    return issued.occurred_at, violations
+
+
+@app.post("/attempts")
+async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    user_id = (payload.user_id or who.id) if who.is_admin else who.id
+    assessment = _assessment(db, payload.assessment_id)
+    _check_can_sit(assessment, who, user_id)
+    pass_mark = assessment.pass_percent or 70
+
+    questions = paper_for_user(assessment.questions_json, assessment.id, user_id)
+    percent, weak_all = score_answers(questions, payload.answers)
+    earned = round((percent / 100) * assessment.max_marks, 2)
+    strong_all = [q.get("topic") for q in questions if q.get("topic") and q.get("topic") not in weak_all]
+    weak, strong = list(dict.fromkeys(weak_all))[:5], list(dict.fromkeys(strong_all))[:3]
+    summary = {"score_percent": percent, "earned_marks": earned, "status": "Pass" if percent >= pass_mark else "Fail",
+               "weak_topics": weak, "strong_topics": strong, "recommendations": [], "summary": "",
+               "coaching_points": "", "empathy_score": None, "persuasion_score": None, "language_score": None}
+    feedback, stored_feedback, empathy, persuasion = await written_answer_feedback(
+        percent, assessment.policy_id, weak, strong, questions, payload.answers, summary)
+
+    # Server-side record beats what the browser reports (SEC-07): the client cannot under-report
+    # violations it already sent, and the time taken runs from when the paper was issued.
+    started, server_violations = _since_paper(db, user_id, assessment)
+    duration = int((datetime.utcnow() - started).total_seconds()) if started else payload.duration_seconds
+    db.add(Attempt(user_id=user_id, assessment_id=assessment.id, attempt_type="assessment", score_percent=percent,
+                   product_knowledge_score=percent, empathy_score=empathy, persuasion_score=persuasion,
+                   max_marks=assessment.max_marks, earned_marks=earned, answers_json=json.dumps(payload.answers),
+                   ai_feedback=stored_feedback, proctor_warnings=max(payload.proctor_warnings, server_violations),
+                   duration_seconds=duration, created_at=datetime.utcnow()))
+    if percent >= pass_mark:  # unlock the next test in the sequence
+        following = db.query(Assessment).filter(Assessment.policy_id == assessment.policy_id,
+                                                Assessment.order == (assessment.order or 0) + 1).first()
+        if following and following.is_locked == 1:
+            following.is_locked = 0
+    _record(db, user_id, assessment.id, "submitted", {"score_percent": percent})
+    db.commit()
+    await monolith.recompute_user_scores(user_id)
+
+    wrong = [{"index": i, "prompt": q.get("prompt"), "expected": q.get("answer"),
+              "answer": str(payload.answers.get(str(i), "") or "").strip(),
+              "type": q.get("question_type") or q.get("type") or "Text"}
+             for i, q in enumerate(questions) if is_answer_wrong(q, payload.answers.get(str(i), ""))]
+    return {
+        "score_percent": percent, "earned_marks": earned, "max_marks": assessment.max_marks, "pass_percent": pass_mark,
+        "status": "Pass" if percent >= pass_mark else "Fail",
+        "questions_attempted": len([a for a in payload.answers.values() if a]),
+        "questions_correct": len(questions) - len(wrong), "wrong_questions": wrong,
+        "weak_topics": weak, "strong_topics": strong,
+        "video_recommendations": _recommend(await monolith.videos_for_policy(assessment.policy_id), weak),
+        "ai_feedback": feedback if isinstance(feedback, dict) else {},
+    }
+
+
+def _recommend(videos: List[dict], topics: List[str]) -> List[dict]:
+    picked = []
+    for topic in topics:
+        token = topic.lower()
+        for video in videos:
+            if (token in (video.get("title") or "").lower() or token in (video.get("chapter") or "").lower()) \
+                    and not any(p["id"] == video["id"] for p in picked):
+                picked.append(video)
+    return (picked or videos[:3])[:3]
+
+
+# ── Proctoring ───────────────────────────────────────────────────────────────
+@app.post("/proctor/events")
+async def proctor_event(payload: ProctorEventIn, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    _record(db, who.id, payload.assessment_id, payload.event_type, payload.details)
+    db.commit()
+    cheat_count = await monolith.count_violation(who.id) if payload.event_type in VIOLATIONS else None
+    return {"ok": True, "cheat_count": cheat_count}
+
+
+@app.get("/proctor/events")
+def proctor_log(user_id: Optional[int] = None, assessment_id: Optional[int] = None,
+                limit: int = Query(200, ge=1, le=2000), who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Audit trail for the learner deep dive: papers issued, violations, submissions."""
+    query = db.query(ProctorEvent)
+    if user_id is not None:
+        query = query.filter(ProctorEvent.user_id == user_id)
+    if assessment_id is not None:
+        query = query.filter(ProctorEvent.assessment_id == assessment_id)
+    rows = query.order_by(ProctorEvent.occurred_at.desc(), ProctorEvent.id.desc()).limit(limit).all()
+    return [{"id": e.id, "user_id": e.user_id, "assessment_id": e.assessment_id, "event_type": e.event_type,
+             "details": json.loads(e.details or "{}"), "occurred_at": utc_iso(e.occurred_at)} for e in rows]

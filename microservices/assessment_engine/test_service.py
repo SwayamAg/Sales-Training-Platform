@@ -1,0 +1,211 @@
+"""assessment-engine verification suite.
+
+Runs on a temporary copy of training.db, with the monolith in-process for the routes the
+engine needs from it (users, teams, videos). Callers are identified the way the gateway
+does it: X-User-ID / X-User-Role / X-User-Channel headers.
+
+    python -m pytest microservices/assessment_engine/test_service.py
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+TMP = Path(tempfile.mkdtemp(prefix="assessment_engine_test_"))
+shutil.copy(ROOT / "training.db", TMP / "training.db")
+os.environ["TRAINING_DATABASE_URL"] = f"sqlite:///{(TMP / 'training.db').as_posix()}"
+os.environ["TRAINING_GENERATED_DIR"] = str(TMP / "generated")
+os.environ["TRAINING_UPLOAD_DIR"] = str(TMP / "uploads")
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from backend.config import get_settings  # noqa: E402
+from backend.database import SessionLocal  # noqa: E402
+from backend.main import app as monolith_app  # noqa: E402
+from backend.models import Assessment as MonolithAssessment, Attempt, User  # noqa: E402
+from backend.services import assessment_questions_for_user  # noqa: E402
+from microservices.assessment_engine import monolith  # noqa: E402
+from microservices.assessment_engine.config import settings  # noqa: E402
+from microservices.assessment_engine.main import app  # noqa: E402
+from microservices.testkit import ThreadedTransport  # noqa: E402
+
+if TMP.as_posix() not in get_settings().database_url or TMP.as_posix() not in settings.database_url:
+    pytest.skip("a backend module was already imported against the real database", allow_module_level=True)
+
+Q_MCQ = {"qid": "x1", "type": "MCQ", "question_type": "MCQ", "prompt": "Grace period for monthly mode?",
+         "options": ["15 days", "30 days"], "answer": "15 days", "marks": 1, "topic": "Grace Period", "policy_id": 6}
+Q_SCN = {"qid": "x2", "type": "Scenario", "question_type": "Scenario", "prompt": "Explain the free-look period.",
+         "rubric": ["30 days", "cancel", "refund"], "ideal_answer": "30 days to cancel for a refund", "marks": 2,
+         "topic": "Free-look", "policy_id": 6}
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    settings.llm_enabled = False
+    with TestClient(monolith_app) as mono, TestClient(app) as client:
+        monolith.transport = ThreadedTransport(mono)
+        db = SessionLocal()
+        try:
+            learner = db.query(User).filter(User.role == "sales", User.active == 1).first()
+            other = db.query(User).filter(User.role == "sales", User.active == 1, User.id != learner.id,
+                                          User.channel != learner.channel).first()
+            other = other or User(id=999, channel="Agency")
+            admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
+            as_ = lambda u, role: {"X-User-ID": str(u.id), "X-User-Role": role, "X-User-Channel": u.channel or "HSBC"}
+            yield {"c": client, "mono": mono, "admin": as_(admin, "admin"), "learner": as_(learner, "sales"),
+                   "other": as_(other, "sales"), "learner_id": learner.id, "admin_id": admin.id}
+        finally:
+            db.close()
+    monolith.transport = None
+    shutil.rmtree(TMP, ignore_errors=True)
+
+
+def compose(ctx, **overrides):
+    body = {"title": "Engine test", "qids": ["x1", "x2"], "questions": [Q_MCQ, Q_SCN],
+            "assigned_users": [ctx["learner_id"]], "pass_percent": 50, **overrides}
+    res = ctx["c"].post("/tests", headers=ctx["admin"], json=body)
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def attempts(user_id: int, assessment_id: int) -> list:
+    db = SessionLocal()
+    try:
+        return db.query(Attempt).filter(Attempt.user_id == user_id, Attempt.assessment_id == assessment_id).all()
+    finally:
+        db.close()
+
+
+def test_identity_is_required(ctx):
+    c = ctx["c"]
+    assert c.get("/health").status_code == 200
+    assert c.post("/tests", json={}).status_code == 401
+    assert c.post("/tests", headers=ctx["learner"], json={"title": "x", "qids": []}).status_code == 403
+
+
+def test_compose_and_assign(ctx):
+    test = compose(ctx)
+    assert test["channel"] == "Global" and json.loads(test["assigned_to_users"]) == [ctx["learner_id"]]
+    assert test["max_marks"] == 3 and test["policy_id"] == 6 and test["created_at"].endswith("Z")
+    general_first = compose(ctx, questions=[dict(Q_MCQ, policy_id=None), Q_SCN])
+    assert general_first["policy_id"] == 6, "a general question first must not hide the test's policy"
+    bad = ctx["c"].post("/tests", headers=ctx["admin"], json={"title": "x", "qids": ["a", "b"], "questions": [Q_MCQ]})
+    assert bad.status_code == 400
+    by_channel = ctx["c"].put(f"/assessments/{test['id']}/assign", headers=ctx["admin"], json={"channel": "Canara"}).json()
+    assert by_channel["channel"] == "Canara" and by_channel["assigned_to_users"] is None
+    nobody = ctx["c"].put(f"/assessments/{test['id']}/assign", headers=ctx["admin"], json={"user_ids": [987654]})
+    assert nobody.status_code == 400  # resolved by the monolith: no such active learner
+
+
+def test_learner_paper_has_no_answers_and_is_checked(ctx):
+    c = ctx["c"]
+    test = compose(ctx)
+    paper = c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"]).json()
+    assert paper["question_count"] == 2
+    for q in paper["questions"]:
+        assert not {"answer", "rubric", "ideal_answer", "correct_answer"} & set(q)
+        assert q["prompt"] and q["question_type"]
+    assert "answer" in c.get(f"/assessments/{test['id']}/paper", headers=ctx["admin"]).json()["questions"][0]
+    assert c.get(f"/assessments/{test['id']}/paper", headers=ctx["other"]).status_code == 403  # not assigned
+
+    c.put(f"/assessments/{test['id']}/window", headers=ctx["admin"], json={"is_locked": 1})
+    assert c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"]).status_code == 403
+    past = (datetime.utcnow() - timedelta(days=1)).isoformat() + "Z"
+    c.put(f"/assessments/{test['id']}/window", headers=ctx["admin"], json={"is_locked": 0, "active_window_end": past})
+    closed = c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
+    assert closed.status_code == 403 and "closed" in closed.json()["detail"]
+
+
+def test_submit_grades_binds_identity_and_trusts_server_records(ctx):
+    c = ctx["c"]
+    test = compose(ctx)
+    c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
+    c.post("/proctor/events", headers=ctx["learner"], json={"event_type": "tab_switch"})
+    res = c.post("/attempts", headers=ctx["learner"], json={
+        "user_id": ctx["admin_id"],  # spoof attempt: ignored for learners
+        "assessment_id": test["id"], "answers": {"0": "15 days", "1": "You have 30 days to cancel and get a refund"},
+        "proctor_warnings": 0, "duration_seconds": 99999})
+    assert res.status_code == 200, res.text
+    result = res.json()
+    assert result["score_percent"] == 100.0 and result["status"] == "Pass" and result["wrong_questions"] == []
+    assert result["ai_feedback"]["status"] == "Pass"  # LLM off: the plain summary, as before
+    assert attempts(ctx["admin_id"], test["id"]) == []
+    [attempt] = attempts(ctx["learner_id"], test["id"])
+    assert attempt.proctor_warnings == 1, "the server saw a violation the browser did not report"
+    assert attempt.duration_seconds < 600, "time is measured from when the paper was issued"
+
+    wrong = c.post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"], "answers": {"0": "30 days"}}).json()
+    assert wrong["status"] == "Fail" and [w["index"] for w in wrong["wrong_questions"]] == [0, 1]
+    assert c.post("/attempts", headers=ctx["other"], json={"assessment_id": test["id"], "answers": {}}).status_code == 403
+    admin_for_learner = c.post("/attempts", headers=ctx["admin"], json={
+        "user_id": ctx["learner_id"], "assessment_id": test["id"], "answers": {"0": "15 days"}})
+    assert admin_for_learner.status_code == 200 and len(attempts(ctx["learner_id"], test["id"])) == 3
+
+
+def test_skill_averages_and_cheat_count_reach_the_monolith(ctx):
+    db = SessionLocal()
+    try:
+        before = db.get(User, ctx["learner_id"]).cheat_count or 0
+    finally:
+        db.close()
+    res = ctx["c"].post("/proctor/events", headers=ctx["learner"], json={"event_type": "fullscreen_exit"}).json()
+    assert res["cheat_count"] == before + 1
+    db = SessionLocal()
+    try:
+        user = db.get(User, ctx["learner_id"])
+        scores = [a.product_knowledge_score for a in db.query(Attempt).filter(Attempt.user_id == user.id,
+                                                                               Attempt.product_knowledge_score.isnot(None))]
+        assert abs(user.product_knowledge_score - sum(scores) / len(scores)) < 0.01
+    finally:
+        db.close()
+
+
+def test_dynamic_papers_match_what_reports_rebuild(ctx):
+    pool = [dict(Q_MCQ, qid=f"m{i}", prompt=f"MCQ {i}") for i in range(6)] + \
+           [dict(Q_SCN, qid=f"s{i}", prompt=f"Scenario {i}") for i in range(3)]
+    test = compose(ctx, qids=[q["qid"] for q in pool], questions=pool, is_dynamic=True, mcq_count=3, scenario_count=1)
+    paper = ctx["c"].get(f"/assessments/{test['id']}/paper", headers=ctx["learner"]).json()["questions"]
+    db = SessionLocal()
+    try:
+        rebuilt = assessment_questions_for_user(db.get(MonolithAssessment, test["id"]), ctx["learner_id"])
+    finally:
+        db.close()
+    assert [q["prompt"] for q in paper] == [q["prompt"] for q in rebuilt] and len(paper) == 4
+
+
+def test_reports_read_engine_attempts(ctx):
+    report = ctx["mono"].get(f"/api/reports/learner/{ctx['learner_id']}",
+                             headers={"Authorization": "Bearer " + _token(ctx["admin_id"], "admin")})
+    assert report.status_code == 200
+    assert "Engine test" in json.dumps(report.json())
+
+
+def _token(user_id, role):
+    import types
+    from backend.auth import create_token
+    return create_token(types.SimpleNamespace(id=user_id, role=role))
+
+
+def test_admin_management_routes(ctx):
+    c, h = ctx["c"], ctx["admin"]
+    test = compose(ctx)
+    assert c.post(f"/assessments/{test['id']}/approve", headers=h).json() == {"ok": True}
+    assert c.post("/assessments/approve-bulk", headers=h, json={"ids": [test["id"]]}).json()["approved"] == 1
+    window = c.put(f"/assessments/{test['id']}/window", headers=h, json={"title": "Renamed", "pass_percent": 150}).json()
+    assert window["title"] == "Renamed" and window["pass_percent"] == 100.0
+    questions = c.get("/questions", headers=h).json()["questions"]
+    index = next(q["question_index"] for q in questions if q["assessment_id"] == test["id"])
+    reviewed = c.post("/questions/review", headers=h, json={"items": [{"assessment_id": test["id"], "question_index": index,
+                                                                         "review_status": "Rejected"}]})
+    assert reviewed.json()["updated"] == 1
+    log = c.get("/proctor/events", headers=h, params={"user_id": ctx["learner_id"]}).json()
+    assert {"paper_issued", "submitted", "tab_switch"} <= {e["event_type"] for e in log}
+    assert c.delete(f"/assessments/{test['id']}", headers=h).json() == {"ok": True}
+    assert c.get(f"/assessments/{test['id']}/paper", headers=h).status_code == 404

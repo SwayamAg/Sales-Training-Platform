@@ -9,13 +9,12 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .context import ctx
 from .documents import ensure_document, policy_info
 from .identity import identify, require_admin, user_headers
-from .upstreams import call, check, detail_of
+from .upstreams import call, check
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -219,23 +218,3 @@ async def delete_bulk(payload: BulkDelete, request: Request):
         return {"ok": True, "deleted": 0}
     response = await call(ctx.ups.mcq, "POST", "/questions/delete-bulk", json={"ids": payload.qids})
     return {"ok": True, "deleted": response.json()["deleted"]}
-
-
-# ── Test composition ─────────────────────────────────────────────────────────
-@router.post("/api/tests/compose")
-async def compose(request: Request):
-    """The monolith still owns tests; the gateway resolves the questions in mcq-gen-service for it."""
-    await require_admin(request)
-    body = await request.json()
-    body.pop("questions", None)  # only the gateway may supply these
-    qids = [str(q) for q in body.get("qids") or []]
-    if qids:
-        found = await _legacy(qids)
-        if found["missing"]:
-            raise HTTPException(status_code=404, detail=f"Questions not found: {', '.join(found['missing'][:5])}")
-        body["questions"] = found["items"]
-    response = await ctx.ups.monolith.post("/api/tests/compose", json=body,
-                                           headers={"Authorization": request.headers.get("authorization", "")})
-    if response.status_code >= 400:
-        return JSONResponse(status_code=response.status_code, content={"detail": detail_of(response)})
-    return JSONResponse(status_code=response.status_code, content=response.json())
