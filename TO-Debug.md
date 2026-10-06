@@ -1,7 +1,7 @@
 # Backend Architecture & Debugging Survey (TO-Debug)
 
 > **Document Purpose**: Complete architectural survey, API audit, bug catalog, and microservices decomposition blueprint for the Canara HSBC Life Sales Training Platform backend.  
-> **Status**: Survey complete. Implementation in progress, see [§7 Roadmap](#7-next-steps--implementation-roadmap): step 1 fixes are in the monolith; `pdf-service`, `mcq-gen-service`, `video-gen-service`, `assessment-engine` and `roleplay-service` are built and tested in `microservices/`, and the API gateway on :8000 routes the frontend to them; a regression suite guards the monolith (`backend/tests/test_api_regression.py`).
+> **Status**: Survey complete. Implementation in progress, see [§7 Roadmap](#7-next-steps--implementation-roadmap): step 1 fixes are in the monolith; `pdf-service`, `mcq-gen-service`, `video-gen-service`, `assessment-engine`, `roleplay-service` and `analytics-service` are built and tested in `microservices/`, and the API gateway on :8000 routes the frontend to them; a regression suite guards the monolith (`backend/tests/test_api_regression.py`).
 
 ---
 
@@ -141,7 +141,7 @@ The target architecture is to decouple the system into modular microservices:
   - `POST /api/assessments/submit` takes `user_id` in the JSON body and never compares it to the caller's token.
   - **Seen during testing**: with Aarav's token (user 1), the server returned `200` for a submission whose body said `user_id: 7`. (No user 7 exists, so this showed the body id is not checked; we did not test submitting as another real learner.)
   - **Fix**: use `request.state.user_id` (set by the auth middleware) and ignore `user_id` in the body.
-- **Hardcoded 70% Pass Mark Relic**:
+- **Hardcoded 70% Pass Mark Relic** *(fixed 6 Oct in analytics-service's leaderboard)*:
   - In some reporting calculations, a default fallback of 70% was assumed if `pass_percent` was null.
 
 ---
@@ -743,6 +743,7 @@ CREATE TABLE analytics_schema.executive_summaries (
 | **BUG-20** | PDF | **HIGH** | *(Fixed 6 Oct)* Uploading a `.txt` or `.docx` returned 500: both the monolith and `pdf-service` accept them but always parsed the file as a PDF. Each format now has its own reader (DOCX via its `word/document.xml`, no new dependency). Found by the new regression suite. | `backend/services.py:61`, `microservices/pdf_service/extractor.py` |
 | **BUG-22** | Assessment / Sec | **CRITICAL** | *(Fixed 6 Oct)* `GET /api/assessments/{id}/questions` sent learners every question's `answer` / `correct_answer` (and rubric / ideal answer for scenarios) while they sat the test. Confirmed with a learner token on a copy of the live DB. | `backend/main.py` (removed), now `assessment_engine` |
 | **BUG-24** | Data loss | **HIGH** | *(Fixed 6 Oct)* Deleting a policy deleted attempts whose `assessment_id` matched one of its tests, but roleplay attempts keep the **lead id** in that column, so unrelated call records were deleted whenever the numbers collided. assessment-engine's `/policies/{id}/retire` (called by the gateway) now removes only `assessment` attempts. | `backend/main.py` `delete_policy` (cascade removed) |
+| **BUG-26** | Progress / Sec | **MEDIUM** | *(Fixed 6 Oct)* `POST /api/progress` (video watched) took `user_id` from the body, so a learner could mark any learner's videos as watched, which completes Phase 1. Learners now always record their own. | `backend/main.py` `update_progress` |
 | **BUG-25** | Roleplay / Sec | **HIGH** | *(Fixed 6 Oct)* Learners could open any lead's guidance, call or scorecard, and `/api/leads/practice?user_id=` returned (and assigned pool leads to) any user. `/api/leads/practice/submit` took `user_id` from the body. | `backend/main.py` (removed), now `roleplay_service` |
 | **BUG-23** | Assessment / Sec | **HIGH** | *(Fixed 6 Oct)* Nothing checked that a learner was assigned the test they fetched or submitted, and the window was only checked at submit (a learner could read test #5, assigned to nobody). | `backend/main.py` (removed), now `assessment_engine` |
 | **BUG-21** | Video | **LOW** | All 18 video assets carry the same six hardcoded Promise2Protect chapters, including assets 67–77, which belong to the Promise4Wealth / Canara policy (consequence of §2.2). Re-rendering (done 6 Oct) restored playback but not correct content; regenerate them via `/scripts/generate`. | `learning_assets` |
@@ -877,10 +878,15 @@ Each decoupled service operates in its own container or process space with isola
 * **Tests**: `python -m pytest microservices/roleplay_service/test_service.py` (9 tests on a copy of `training.db`, including a scripted model returning 100s to prove the guard keeps it out of grading). Also run on the real seven-process stack with live edge-tts.
 * **Shared code**: `microservices/common/` holds the monolith internal-route client and the gateway-header identity dependency, used by assessment-engine and roleplay-service.
 
-#### 7. `analytics-service` (Port 8007)
-* **Domain Responsibility**: Real-time KPI aggregation, channel benchmark analytics, proctoring violation audits, executive reports, and individualized coaching.
-* **Tech Stack**: FastAPI, PostgreSQL (`analytics_schema`), Materialized views.
-* **Performance Optimization**: Computes aggregate channel metrics asynchronously via background cron triggers, serving pre-calculated executive metrics in <50ms.
+#### 7. `analytics-service` (Port 8007) — *[Implemented & Tested, 6 Oct 2026]*
+* **Domain Responsibility**: Executive report and AI summary, learner deep dive and coaching, the learner's three-phase progress, progress summary, and the leaderboard.
+* **Reads only through the owners' APIs**, never their tables: assessment-engine `/export/assessments`, `/export/attempts`, `/export/scores`; roleplay-service `/export/attempts`; monolith `/api/internal/users` and `/api/internal/users/{id}/learning` (channel, playable videos, watched videos). Calls to the engine and roleplay carry the original caller's identity, so a learner's phases request can only read that learner's own data.
+* **One grading implementation**: the engine's `/export/attempts` returns each attempt graded question by question (admins only; learners get no answer keys). The monolith's duplicate copy of the grading code is deleted, so the scenario-scoring weakness (§3.2) can now be fixed in one place.
+* **Parity**: before the monolith's reports were removed, both implementations ran on a copy of the live data with seeded activity (4 learners, a static and a dynamic test, wrong and blank answers, calls, a violation, watched videos). The executive report, every learner report and every phase result were **identical**.
+* **Fixed**: the leaderboard's "passed" used a hardcoded 70% (§1.4 "70% relic"); it now uses each test's own pass mark. In the parity run, 3 learners who passed a 50% test were shown as failed before.
+* **Computation**: on each request from the exports (small data). The materialised snapshots in §4.3 (`analytics_schema`) are the next step if reports get slow.
+* **Endpoints**: `GET /reports/executive`, `POST /reports/executive/ai-summary`, `GET /reports/learner/{id}`, `POST /reports/learner/{id}/coaching`, `GET /reports/leaderboard`, `GET /users/{id}/phases`, `GET /users/{id}/progress`; the gateway maps the frontend's routes onto them (reports admin-only, phases/progress own-only, leaderboard for everyone).
+* **Tests**: `python -m pytest microservices/analytics_service/test_service.py` (6 tests; owners and monolith in-process on a copy of `training.db`). Also run on the real eight-process stack.
 
 ---
 
@@ -975,8 +981,14 @@ The migration runs step by step:
    - `video-gen-service` — *done* (§6.1 #4). Covers BUG-03 (legacy re-render), BUG-04, BUG-05 and the module half of BUG-06.
    - `assessment-engine` — *done* (§6.1 #5). Fixes BUG-22, BUG-23 and part of SEC-07; tables are engine-owned but still in `training.db` until analytics moves.
    - `roleplay-service` — *done* (§6.1 #6). Fixes BUG-24, BUG-25 and SEC-06 for call scoring.
-   - `analytics-service`, `core-auth-service` — not started.
+   - `analytics-service` — *done* (§6.1 #7). Reports, coaching, phases, progress, leaderboard; fixes the 70% relic and BUG-26.
+   - `core-auth-service` — not started.
 3. **API Gateway** (§6.8) — *done* for the extracted services. Legacy question import runs automatically at gateway start; the legacy video re-render was run on 6 Oct (BUG-03).
-4. **Next**: `analytics-service` (executive and learner reports, coaching, phases, progress, leaderboard: the last readers of the assessment and roleplay tables, after which those tables can leave `training.db`), then `core-auth-service` (replaces the gateway's `/api/auth/me` check and the monolith's internal user routes).
+4. **Next**: free the service-owned tables from `training.db`. The monolith still touches them in four places, which have to move first:
+   - `/api/bootstrap` sends `assessments`, `attempts` and `leads`: the gateway should assemble those from the owners' exports (and stop sending every learner's attempts and leads to learners: the rest of BUG-09).
+   - The admin lead table (`lead_admin_rows`) reads `leads` and old `lead_practice` attempts: move it to roleplay-service.
+   - `/api/internal/users/{id}/recompute-scores` reads `attempts`: let analytics-service compute skill averages instead of storing them on `users`.
+   - `clear_demo_content_if_needed` can delete demo `assessments` at startup on an empty install: drop it.
+   Then give assessment-engine and roleplay-service their own databases, and build `core-auth-service` (replaces the gateway's `/api/auth/me` check and the monolith's internal user routes).
 
 **Regression safety net**: `python -m pytest backend/tests` runs `test_api_regression.py` (16 tests across the admin and learner journeys: auth and roles, bootstrap, policy PDFs, uploads, question bank, compose → take → grade, BUG-02 spoofing, proctoring, roleplay, teams, reports) against a temporary copy of `training.db`. It refuses to run if it would touch the real database. Run it before and after each extraction step.
