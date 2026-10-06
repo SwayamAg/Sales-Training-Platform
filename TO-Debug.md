@@ -1,7 +1,7 @@
 # Backend Architecture & Debugging Survey (TO-Debug)
 
 > **Document Purpose**: Complete architectural survey, API audit, bug catalog, and microservices decomposition blueprint for the Canara HSBC Life Sales Training Platform backend.  
-> **Status**: Survey complete; NO code changes applied yet per user request.
+> **Status**: Survey complete. Implementation in progress, see [§7 Roadmap](#7-next-steps--implementation-roadmap): step 1 fixes are in the monolith; `pdf-service`, `mcq-gen-service` and `video-gen-service` are built and tested in `microservices/`; a regression suite guards the monolith (`backend/tests/test_api_regression.py`).
 
 ---
 
@@ -723,7 +723,7 @@ CREATE TABLE analytics_schema.executive_summaries (
 |---|---|---|---|---|
 | **BUG-01** | PDF | **HIGH** | Stored document paths in `training.db` point to directories on other developers' machines (`C:\Users\aditya\...`), so viewing those policy PDFs returns 404. | `backend/main.py:263`, `training.db` |
 | **BUG-02** | Assessment / Sec | **HIGH** | `POST /api/assessments/submit` and `/api/leads/{id}/evaluate` trust `user_id` from the request body instead of the token. | `backend/main.py:635`, `1155` |
-| **BUG-03** | Video | **HIGH** | Video assets in the DB point to MP4s that are not in `generated/` (all of them since the 6 Oct clean-up). | `learning_assets.body`, `generated/` |
+| **BUG-03** | Video | **HIGH** | *(Fixed 6 Oct)* Video assets in the DB pointed to MP4s that were not in `generated/` (all 18 after the 6 Oct clean-up). Re-rendered by `video-gen-service` `/admin/rerender-legacy` (see BUG-21 for their content). | `learning_assets.body`, `generated/` |
 | **BUG-04** | Video | **MEDIUM** | Re-render runs MoviePy inside the request, tying up a server worker for the whole render. | `backend/main.py:371`, `backend/video.py` |
 | **BUG-05** | Video / TTS | **MEDIUM** | When no TTS voice is available, the render still succeeds (silent video); the status is only in `audio_status`. | `backend/video.py` |
 | **BUG-06** | MCQ / Video | **HIGH** | `/api/questions/generate-batch` and `/api/content/module` return 503 when Ollama is offline; there is no offline fallback. | `backend/content_routes.py:202`, `74` |
@@ -736,12 +736,17 @@ CREATE TABLE analytics_schema.executive_summaries (
 | **BUG-13** | Frontend / Video | **MEDIUM** | **Video Progress Bar Desync**: The learner Training Videos progress bar counts videos whose MP4 file is missing on disk, creating a mismatch with Phase 1 completion metrics. | `frontend/app.js:1420` |
 | **BUG-14** | Frontend / UI | **LOW** | **Missing Login Asset**: `index.html` references `login-hero.png`, which is missing from disk, displaying a fallback CSS gradient. | `frontend/index.html` |
 | **BUG-15** | Tech Debt | **LOW** | **Stale Patch Script**: `backend/fix.py` is an unmaintained one-off DB patch referencing legacy `IncomeNow` policies. Must be deleted. | `backend/fix.py` |
-| **BUG-16** | QA / Tests | **MEDIUM** | **Test Suite LLM Dependency**: `backend/tests/test_roleplay.py` makes synchronous calls to Ollama with no offline mock fallback, causing pytest failures in offline environments. | `backend/tests/test_roleplay.py` |
+| **BUG-16** | QA / Tests | **LOW** | **Test Suite LLM Dependency**: `backend/tests/test_roleplay.py` calls the LLM through `ai_service.complete`, which silently returns canned fallback text when Ollama is down. The test therefore passes offline (re-checked 6 Oct) but tests nothing about the model. | `backend/tests/test_roleplay.py` |
+| **BUG-17** | PDF / Data | **HIGH** | **Wrong PDFs behind seeded policies**: `uploads/product-brochure-1.pdf` and `uploads/Promise4wealth-3.pdf` are byte-identical copies of `SUN_7_JUNE.pdf` (the platform spec), so "View PDF" for policies 4 and 5 now opens the spec instead of a brochure. The step-1 path fix resolves the file, but the files themselves need replacing with the real brochures. | `uploads/` |
+| **BUG-18** | PDF | **HIGH** | *(Fixed 6 Oct)* `pdf-service` chunker ignored the 500-token target when a page had no blank lines (real brochures produced 2,600-token chunks), duplicated repeated pages, and broken ligatures (`op�on`, `a�er`) went straight into chunks. | `microservices/pdf_service/chunker.py`, `extractor.py` |
+| **BUG-19** | PDF | **LOW** | `pdf-service` saves uploads to `settings.upload_dir` but serves them from `project_root / relative_path`, so a non-default `UPLOAD_DIR` breaks `GET /documents/{id}/file`. | `microservices/pdf_service/main.py:175` |
+| **BUG-20** | PDF | **HIGH** | *(Fixed 6 Oct)* Uploading a `.txt` or `.docx` returned 500: both the monolith and `pdf-service` accept them but always parsed the file as a PDF. Each format now has its own reader (DOCX via its `word/document.xml`, no new dependency). Found by the new regression suite. | `backend/services.py:61`, `microservices/pdf_service/extractor.py` |
+| **BUG-21** | Video | **LOW** | All 18 video assets carry the same six hardcoded Promise2Protect chapters, including assets 67–77, which belong to the Promise4Wealth / Canara policy (consequence of §2.2). Re-rendering (done 6 Oct) restored playback but not correct content; regenerate them via `/scripts/generate`. | `learning_assets` |
 
 ### 5.1 Legacy Data Hygiene & Clean-up Register (from TODO.md)
 During earlier monolithic development, several data inconsistencies accumulated in `training.db` and the admin portal:
 1. **Unassigned Tests**: Tests `#3 "HSBC Manual Test"` and `#5 "HSBC Test"` were saved with empty audience targeting, leaving them invisible to all learners.
-2. **Junk AI Question Contamination**: 24 placeholder questions with text `"Option A is correct…"` were generated during an ungrounded AI failure and saved into `learning_assets.body`.
+2. **Junk AI Question Contamination**: Placeholder questions with text `"Option A is correct…"` were generated during an ungrounded AI failure and saved into `learning_assets.body` (12 remain as of 6 Oct 2026; `mcq-gen-service`'s legacy import skips them).
 3. **Ghost Video Assets**: 12 approved videos referenced rendered MP4s that did not exist on disk in `generated/`.
 4. **Orphan Accounts**: Test users `A@gmail.com` and `sales@gmail.com` had unrecoverable passwords.
 
@@ -768,6 +773,7 @@ The platform processes sensitive sales training data, executive performance metr
 | **SEC-07** | **A04: Insecure Design (Proctoring Trust)** | Proctoring violations rely on browser events (`window.onblur`, `fullscreenchange`) sending reports to `/api/users/{id}/violation`. | A malicious user can intercept or block the violation API call in DevTools, enabling unflagged tab switching. | **Server-Side Anomaly Detection**: Track test duration per question, enforce client token heartbeats, and lock test if network heartbeat disconnects. |
 | **SEC-08** | **A05: Security Misconfiguration (CORS)** | `CORSMiddleware` configured with `allow_origins=["*"]`, `allow_credentials=True`. | Browsers allow cross-origin requests from any arbitrary malicious webpage if tokens are stored in accessible cookies or shared contexts. | **Restricted Origin Whitelist**: Restrict CORS strictly to designated corporate domain(s) (e.g. `https://training.canarahsbc.com`). |
 | **SEC-09** | **A07: Identification & Auth Failures** | No rate-limiting or lockout mechanism on `POST /api/auth/login`. | Vulnerable to credential stuffing and brute-force password dictionary attacks. | **Redis Token Bucket Rate Limiting**: Limit login endpoint to 5 attempts per IP per minute with exponential backoff and captcha challenge. |
+| **SEC-10** | **A03: Injection (OS Command)** — *fixed 6 Oct* | `backend/video.py:_windows_tts` built a PowerShell command with the narration inside a double-quoted string, escaping only quotes. PowerShell runs `$(...)` there, so narration text (from uploaded PDF content, LLM output or admin input) could execute commands on the server. Reached whenever edge-tts fails, because pyttsx3 is not installed. Confirmed with a harmless file-creating payload. | Remote code execution on the server. | Text, output path and voice now go in through a temp file and environment variables; the same payload is now spoken, not executed. `video-gen-service` uses the same pattern and has a test for it. |
 
 ---
 
@@ -804,22 +810,37 @@ Each decoupled service operates in its own container or process space with isola
 * **Chunking Strategy**: Sentence-boundary preservation with 50-token overlaps, tagging each chunk with `page_number`, `section_heading`, and `document_id` for exact RAG citations.
 * **Inter-Service Protocol**: REST endpoints (`/documents/upload`, `/documents/{id}/chunks`, `/documents/{id}/file`, `/documents/{id}/search`).
 
-#### 3. `mcq-gen-service` (Port 8003)
-* **Domain Responsibility**: Dynamic curriculum generation from document TOC chunks, grounded RAG question authoring, question bank storage, and moderation.
-* **Tech Stack**: FastAPI, PostgreSQL (`question_schema`), Ollama HTTP client (`llama3.2`), Instructor / Pydantic schema validation.
-* **Dual-Engine Generation**:
-  1. *Primary*: Queries `pdf-service` for relevant chunks, feeds context to LLM with strict JSON schema constraints.
-  2. *Offline Fallback*: Deterministic rule-based template extractor that scans chunks for policy numbers, terms, and eligibility rules to produce valid MCQs without dummy placeholders.
-* **Inter-Service Protocol**: Fetches chunks from `pdf-service` via REST; serves questions to `assessment-engine`.
+#### 3. `mcq-gen-service` (Port 8003) — *[Implemented & Tested, 6 Oct 2026]*
+* **Domain Responsibility**: Grounded question authoring, question bank storage, and moderation. Topic discovery from the document itself (`/documents/{id}/topics`) replaces the hardcoded Promise2Protect curriculum as the seed for questions.
+* **Tech Stack**: FastAPI, SQLite (prototype, `microservices/mcq_gen_service/data/mcq_service.db`, mirrors `question_schema.questions`) -> PostgreSQL, Ollama HTTP client (`llama3.2`), Pydantic validation.
+* **Dual-Engine Generation** (`engine`: `auto` | `llm` | `template`):
+  1. *Primary (RAG)*: Fetches the document's chunks from `pdf-service`, ranks them against the requested topics (TF-IDF), sends up to 6 passages as tagged `<passage id="P1" page="..">` blocks. Admin instructions go in an `<admin_instructions>` block the system prompt says cannot override the rules (SEC-06). Each returned question must cite a passage and quote it; a question is **dropped** if the quote is not in the cited passage or the answer contains a figure that passage does not.
+  2. *Offline Fallback*: `microservices/grounding/facts.py` pulls quantitative facts (grace / free-look / revival periods, loan limits, percentages, ages) out of real sentences, then builds cloze MCQs (distractors are other same-unit figures from the brochure or nearby numbers, never figures already in the sentence), True/False variants and rubric-graded scenarios. On the Promise4Future brochure it finds 14 facts. A document with no such facts gets a `422`, not placeholder text.
+  3. `auto` tries the LLM and tops up with templates; `llm` returns `503` if the model is down.
+* **Every question carries its source**: `source_chunk_id`, `page_number`, `citation_text`. Regenerating the same document skips questions it already has (content fingerprint).
+* **Endpoints**: `POST /questions/generate`, `GET /questions` (filters + paging, `format=legacy` returns the monolith's JSON shape), `POST /questions`, `GET|PATCH|DELETE /questions/{id}`, `PATCH /questions/{id}/status`, `POST /questions/bulk-update`, `POST /questions/delete-bulk`, `GET /documents/{id}/topics`, `POST /admin/import-legacy`, `GET /health`. `{id}` accepts the new UUID or the old monolith qid (`"52_0"`).
+* **Vocabulary**: keeps the monolith's `Needs Review` / `Approved` / `Rejected` and `Easy` / `Medium` / `Hard` so the gateway can pass responses through; `Pending` is accepted as an alias for `Needs Review`.
+* **Legacy migration**: `POST /admin/import-legacy` reads `training.db` read-only and is safe to re-run. Against the live DB: 340 scanned, **328 imported**, 12 "Option A is correct" placeholders skipped, 0 invalid.
+* **Tests**: `python -m pytest microservices/mcq_gen_service/test_service.py` (13 tests, fully offline; drives the real `pdf-service` in-process on temp storage, and fakes the model to check that ungrounded LLM answers are rejected).
+* **Not yet done**: the monolith still serves `/api/question-bank*` and `/api/questions*` from `learning_assets.body`; switching those routes to this service is the API-gateway step. No auth is enforced in-service (by design, the gateway injects `X-User-ID`, recorded as `created_by`).
+* **Inter-Service Protocol**: Fetches chunks from `pdf-service` via REST (`MCQ_PDF_SERVICE_URL`); serves questions to `assessment-engine`.
 
-#### 4. `video-gen-service` (Port 8004 + Celery/ARQ Worker)
-* **Domain Responsibility**: Narration script drafting, text-to-speech audio rendering, slide graphic compositing, and MoviePy MP4 video rendering.
-* **Tech Stack**: FastAPI (API Gateway receiver), Celery / ARQ (worker queue), Redis (task broker), MoviePy, FFmpeg, Edge-TTS, ElevenLabs SDK.
-* **Asynchronous Processing Model**:
-  - Request to `POST /api/assets/{id}/render-video` immediately returns `202 Accepted` with a `job_id`.
-  - Worker process renders audio and video out-of-process without blocking API event loops.
-  - Client polls `GET /jobs/{id}` or listens via WebSocket for completion events.
-* **Audio Fallback**: If ElevenLabs or Edge-TTS fail, synthesizes clean silent WAV tracks or local SAPI5 speech so videos render successfully with subtitle overlays.
+#### 4. `video-gen-service` (Port 8004) — *[Implemented & Tested, 6 Oct 2026]*
+* **Domain Responsibility**: Module script drafting grounded in the uploaded document, TTS narration, slide rendering, and MP4 encoding.
+* **Tech Stack**: FastAPI, SQLite job queue (prototype, `microservices/video_gen_service/data/video_service.db`) + `ProcessPoolExecutor` workers, Pillow, ffmpeg (bundled with `imageio-ffmpeg`), edge-tts, Windows SAPI. Production swap: Redis + Celery/ARQ for the queue; the job table and API stay the same.
+* **Asynchronous Processing Model** (BUG-04):
+  - `POST /videos/render` returns `202 Accepted` with a `job_id` immediately; the render runs in a separate worker process.
+  - `GET /jobs/{id}` reports `queued` → `running` (stage `narrating` / `encoding` / `joining`, scenes done of total) → `succeeded` / `failed`. Queued jobs can be cancelled.
+  - Jobs survive restarts: jobs interrupted mid-render are re-queued on startup (given up after 3 attempts). A second request for a file already being rendered reuses that job.
+  - Output is written to a work folder and moved into place atomically, so the player never sees a half-written MP4.
+* **Speed**: still slides are encoded straight with ffmpeg instead of MoviePy's compose path, and narration for all scenes runs concurrently. Real asset 40 (8 scenes, 118 s of video): **92 s → 16.8 s**, file 2.6 MB → 1.4 MB.
+* **Audio Fallback** (BUG-05): per scene, edge-tts → Windows SAPI → timed silence, so a render never fails over narration. The result names the engine used for every scene, and `audio_status` is `Narration Ready`, `Partial Narration (x/n scenes)` or `No TTS voice`. The SAPI fallback passes text through a file, never the command line (SEC-10).
+* **Grounded module scripts** (BUG-06, second half): `POST /scripts/generate {document_id, topic}` drafts title, objective, script, talking points, takeaways and compliance from the topic's passages in `pdf-service`. The LLM draft is **rejected** if it contains any figure (2+ digits) not in those passages. Offline, the template engine builds the module from the brochure's own sentences on that topic and never invents objections. A topic the document doesn't cover gets `422`. Returns the video package (`training_video_package_v1`), the trainer-script markdown with page sources, and with `render: true` the render job.
+* **Legacy repair** (BUG-03): `POST /admin/rerender-legacy` reads `training.db` read-only and queues each video asset whose MP4 is missing, writing to `generated/asset-{id}-preview.mp4`, the URL the asset already stores, so the current player works with no DB change. **Run on 6 Oct against the live DB: all 18 assets re-rendered in 2 minutes (2 workers), every scene narrated by edge-tts; the monolith now reports 0 of 18 videos missing.** `training.db` was not modified.
+* **Endpoints**: `POST /videos/render`, `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, `GET /videos/{name}`, `POST /scripts/generate`, `POST /admin/rerender-legacy`, `GET /health`.
+* **Tests**: `python -m pytest microservices/video_gen_service/test_service.py` (13 tests, offline: silent narration, scripted fake LLM; real worker processes and ffmpeg on temp storage). Also verified over HTTP with live edge-tts: 7-scene "policy loan" module fully narrated, rendered in 18 s.
+* **Not yet done**: the monolith still renders in-request at `/api/assets/{id}/render-video` and drafts at `/api/content/module`; switching them is the gateway step. The rendered result is not written back to `learning_assets.body` (the gateway or monolith should copy `audio_status` / `duration_seconds` from the job result). ElevenLabs is not wired in (the monolith had already dropped it from scene narration).
+* **Shared code**: fact extraction, passage ranking, the pdf-service client and the Ollama client live in `microservices/grounding/`, used by both `mcq-gen-service` and `video-gen-service`.
 
 #### 5. `assessment-engine` (Port 8005)
 * **Domain Responsibility**: Assessment composition, scheduling windows, anti-cheat violation logging, and automated grading.
@@ -915,6 +936,13 @@ To guarantee **100% backward compatibility** with the existing Vanilla JavaScrip
 
 ## 7. Next Steps & Implementation Roadmap
 
-When you are ready to begin implementation, we can execute the migration step by step:
-1. **Fix Security & Path Bugs First**: Take the learner id from the token on assessment submit / call evaluate, and resolve the hardcoded PDF paths in `training.db`.
-2. **Implement Service Extraction**: Carve out each standalone microservice starting with `pdf-service`, followed by `mcq-gen-service` and `video-gen-service`.
+The migration runs step by step:
+1. **Fix Security & Path Bugs First** — *done*: learner id comes from the token on assessment submit / call evaluate (BUG-02); PDF paths resolve relative to the project (BUG-01). Still open: the files behind policies 4 and 5 are the wrong document (BUG-17).
+2. **Implement Service Extraction**:
+   - `pdf-service` — *done*; chunker / text-cleaning fixes applied 6 Oct (BUG-18).
+   - `mcq-gen-service` — *done* (§6.1 #3). Covers BUG-06 for questions (offline generation) and BUG-07 (normalized table + legacy import).
+   - `video-gen-service` — *done* (§6.1 #4). Covers BUG-03 (legacy re-render), BUG-04, BUG-05 and the module half of BUG-06.
+   - `assessment-engine`, `roleplay-service`, `analytics-service`, `core-auth-service` — not started.
+3. **API Gateway** (§6.8): route `/api/questions*` and `/api/question-bank*` to `mcq-gen-service` (using `format=legacy`), `/api/assets/{id}/render-video`, `/api/content/module` and `/generated/*` to `video-gen-service`; then run the legacy question import and the legacy video re-render once against the live data.
+
+**Regression safety net**: `python -m pytest backend/tests` runs `test_api_regression.py` (16 tests across the admin and learner journeys: auth and roles, bootstrap, policy PDFs, uploads, question bank, compose → take → grade, BUG-02 spoofing, proctoring, roleplay, teams, reports) against a temporary copy of `training.db`. It refuses to run if it would touch the real database. Run it before and after each extraction step.
