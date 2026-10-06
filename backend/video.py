@@ -432,27 +432,36 @@ def _windows_tts(text: str, output: Path, voice: str = "local_default") -> Path 
     elif voice.startswith("local_"):
         selected = _choose_windows_voice("")
 
-    escaped = text.replace("'", "''").replace('"', '`"')
+    # The narration must never be spliced into the command: PowerShell runs "$(...)"
+    # inside double-quoted strings. Text, output path and voice go in via a file and env vars.
+    import os
+    import tempfile
     command = (
         "Add-Type -AssemblyName System.Speech; "
         "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-        f"$s.Rate = -2; $s.Volume = 90; "
-        f"$s.SetOutputToWaveFile('{str(output)}'); "
+        "$s.Rate = -2; $s.Volume = 90; "
+        "$s.SetOutputToWaveFile($env:TTS_OUT); "
+        "if ($env:TTS_VOICE) { $s.SelectVoice($env:TTS_VOICE) }; "
+        "$s.Speak([IO.File]::ReadAllText($env:TTS_TEXT, [Text.Encoding]::UTF8)); $s.Dispose()"
     )
-    if selected:
-        command += f"$s.SelectVoice('{selected}'); "
-    command += f"$s.Speak(\"{escaped}\"); $s.Dispose()"
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as handle:
+        handle.write(text)
+        text_file = handle.name
     try:
-        result = subprocess.run(
+        env = {**os.environ, "TTS_TEXT": text_file, "TTS_OUT": str(output), "TTS_VOICE": selected or ""}
+        subprocess.run(
             ["powershell", "-NoProfile", "-Command", command],
             check=False,
             capture_output=True,
             timeout=30,
             text=True,
+            env=env,
         )
         if output.exists() and output.stat().st_size > 200:
             return output
     except (subprocess.TimeoutExpired, Exception):
         pass
+    finally:
+        os.unlink(text_file)
     return None
 

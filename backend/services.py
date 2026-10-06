@@ -59,7 +59,24 @@ def hash_password(password: str) -> str:
     return sha256(f"canara-training::{password}".encode("utf-8")).hexdigest()
 
 
+def extract_docx_text(path: Path) -> str:
+    """Paragraph text of a .docx (a zip holding word/document.xml); no python-docx needed."""
+    import zipfile
+    from html import unescape
+    with zipfile.ZipFile(path) as archive:
+        xml = archive.read("word/document.xml").decode("utf-8", errors="replace")
+    paragraphs = re.findall(r"<w:p[ >].*?</w:p>", xml, re.DOTALL)
+    lines = ["".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", p)) for p in paragraphs]
+    return unescape("\n".join(line for line in lines if line.strip()))
+
+
 def extract_pdf_text(path: Path) -> str:
+    """Text of an uploaded document; the upload route also accepts .txt and .docx."""
+    suffix = path.suffix.lower()
+    if suffix == ".txt":
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    if suffix == ".docx":
+        return extract_docx_text(path).strip()
     reader = PdfReader(str(path))
     pages = [(page.extract_text() or "") for page in reader.pages[:30]]
     text = "\n".join(pages).strip()
