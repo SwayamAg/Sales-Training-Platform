@@ -11,8 +11,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import LearningAsset, Policy
-from .services import policy_source_file
+from .models import Attempt, LearningAsset, Policy, User
+from .services import policy_source_file, resolve_target_user_ids
 
 router = APIRouter(prefix="/api/internal")
 
@@ -27,6 +27,12 @@ class ModuleAssetsCreate(BaseModel):
 
 class PackageUpdate(BaseModel):
     fields: dict[str, Any]
+
+
+class LearnerQuery(BaseModel):
+    channel: Optional[str] = None
+    team_id: Optional[int] = None
+    user_ids: list[int] = []
 
 
 def _json(text: Optional[str]) -> Any:
@@ -92,3 +98,43 @@ def update_package(asset_id: int, payload: PackageUpdate, db: Session = Depends(
     asset.body = json.dumps(body, indent=2)
     db.commit()
     return {"ok": True}
+
+
+# ── For assessment-engine (users, teams and assets are still the monolith's) ──
+@router.post("/users/resolve")
+def resolve_learners(payload: LearnerQuery, db: Session = Depends(get_db)) -> dict:
+    """Active learners addressed by any mix of channel, team and explicit ids."""
+    return {"user_ids": resolve_target_user_ids(db, channel=payload.channel, team_id=payload.team_id,
+                                                user_ids=payload.user_ids)}
+
+
+@router.post("/users/{user_id}/recompute-scores")
+def recompute_scores(user_id: int, db: Session = Depends(get_db)) -> dict:
+    """Refresh the user's average skill scores from all their attempts (tests and calls)."""
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    attempts = db.query(Attempt).filter(Attempt.user_id == user_id).all()
+    for field in ("product_knowledge_score", "empathy_score", "persuasion_score"):
+        scores = [getattr(a, field) for a in attempts if getattr(a, field) is not None]
+        if scores:
+            setattr(user, field, sum(scores) / len(scores))
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/violation")
+def add_violation(user_id: int, db: Session = Depends(get_db)) -> dict:
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    user.cheat_count = (user.cheat_count or 0) + 1
+    db.commit()
+    return {"cheat_count": user.cheat_count}
+
+
+@router.get("/policies/{policy_id}/videos")
+def policy_videos(policy_id: int, db: Session = Depends(get_db)) -> list[dict]:
+    assets = db.query(LearningAsset).filter(LearningAsset.policy_id == policy_id,
+                                            LearningAsset.asset_type == "video_package").all()
+    return [{"id": a.id, "title": a.title, "chapter": a.chapter} for a in assets]

@@ -204,52 +204,6 @@ def test_ai_question_generation_without_llm(ctx):
     assert len(_bank(ctx)) == before
 
 
-# ── Tests: compose, take, grade ──────────────────────────────────────────────
-def test_compose_take_and_grade(ctx):
-    c, admin, learner = ctx["client"], ctx["admin"], ctx["learner"]
-    approved = [q for q in _bank(ctx) if q.get("review_status") == "Approved"
-                and str(q.get("question_type") or q.get("type")) == "MCQ" and q.get("options")][:2]
-    assert len(approved) == 2
-    res = c.post("/api/tests/compose", headers=admin, json={
-        "title": "Regression Test", "qids": [q["qid"] for q in approved],
-        "assigned_users": [ctx["learner_id"]], "pass_percent": 50, "duration_minutes": 10})
-    assert res.status_code == 200, res.text
-    assessment_id = res.json()["id"]
-
-    window = c.put(f"/api/assessments/{assessment_id}/window", json={"duration_minutes": 15}, headers=admin)
-    assert window.status_code == 200, window.text
-    assign = c.put(f"/api/assessments/{assessment_id}/assign", json={"user_ids": [ctx["learner_id"]]}, headers=admin)
-    assert assign.status_code == 200, assign.text
-
-    paper = c.get(f"/api/assessments/{assessment_id}/questions", params={"user_id": ctx["learner_id"]}, headers=learner)
-    assert paper.status_code == 200 and paper.json()["question_count"] == 2
-
-    # BUG-02 regression: the body claims to be the admin; the attempt must go to the caller
-    admin_before = _count_attempts(ctx["admin_id"], "assessment")
-    learner_before = _count_attempts(ctx["learner_id"], "assessment")
-    answers = {"0": approved[0]["answer"], "1": "definitely not an option"}
-    submit = c.post("/api/assessments/submit", headers=learner, json={
-        "user_id": ctx["admin_id"], "assessment_id": assessment_id, "answers": answers, "duration_seconds": 30})
-    assert submit.status_code == 200, submit.text
-    result = submit.json()
-    assert result["score_percent"] == 50.0 and result["status"] == "Pass"
-    assert _count_attempts(ctx["admin_id"], "assessment") == admin_before
-    assert _count_attempts(ctx["learner_id"], "assessment") == learner_before + 1
-
-    locked = c.put(f"/api/assessments/{assessment_id}/window", json={"is_locked": 1}, headers=admin)
-    assert locked.status_code == 200
-    assert c.get(f"/api/assessments/{assessment_id}/questions", headers=learner).status_code == 403
-    assert c.delete(f"/api/assessments/{assessment_id}", headers=admin).status_code == 200
-
-
-def test_proctoring_violation_is_counted(ctx):
-    c = ctx["client"]
-    res = c.post(f"/api/users/{ctx['learner_id']}/violation", headers=ctx["learner"], json={})
-    assert res.status_code == 200, res.text
-    # a learner may only report against their own id
-    assert c.post(f"/api/users/{ctx['admin_id']}/violation", headers=ctx["learner"], json={}).status_code == 403
-
-
 # ── Learning progress ────────────────────────────────────────────────────────
 def test_progress_and_phases(ctx):
     c, h, uid = ctx["client"], ctx["learner"], ctx["learner_id"]
@@ -320,14 +274,11 @@ def test_whoami_and_internal_routes(ctx):
     assert info.status_code == 200 and info.json()["id"] == 6
 
 
-def test_compose_with_questions_supplied_by_the_gateway(ctx):
-    question = {"qid": "abc123", "type": "MCQ", "question_type": "MCQ", "prompt": "Supplied question?",
-                "options": ["Yes", "No"], "answer": "Yes", "marks": 1, "policy_id": 6}
-    res = ctx["client"].post("/api/tests/compose", headers=ctx["admin"], json={
-        "title": "Supplied", "qids": ["abc123"], "questions": [question], "assigned_users": [ctx["learner_id"]]})
-    assert res.status_code == 200, res.text
-    assert res.json()["policy_id"] == 6
-    mismatch = ctx["client"].post("/api/tests/compose", headers=ctx["admin"], json={
-        "title": "Bad", "qids": ["a", "b"], "questions": [question]})
-    assert mismatch.status_code == 400
-    ctx["client"].delete(f"/api/assessments/{res.json()['id']}", headers=ctx["admin"])
+
+
+def test_assessment_write_routes_are_retired(ctx):
+    """Tests, attempts and proctoring now belong to assessment-engine (reached through the gateway)."""
+    c, h = ctx["client"], ctx["admin"]
+    for method, path in (("POST", "/api/tests/compose"), ("POST", "/api/assessments/submit"),
+                         ("PUT", "/api/assessments/5/window"), ("POST", f"/api/users/{ctx['learner_id']}/violation")):
+        assert c.request(method, path, headers=h, json={}).status_code in (404, 405), path

@@ -19,16 +19,16 @@ from .config import ROOT_DIR, get_settings
 from .database import Base, engine, get_db, SessionLocal
 from .models import Assessment, Attempt, Document, Lead, LearningAsset, Policy, User, UserProgress, SalesChannel, Team
 from .schemas import (
-    AssessmentSubmit, AssessmentWindowUpdate, BulkApproveRequest, BulkDeleteQuestionsRequest, ChatRequest,
-    GenerateRequest, LeadPracticeSubmit, ProductCreate, QuestionReviewItem,
-    QuestionReviewRequest, UserCreate, UserOut, LoginRequest, StudyNotesRequest, ProgressUpdate,
-    TestComposeRequest, QuestionBankReviewRequest, QuestionBankReviewItem, QuestionGenerateRequest, QuestionAddRequest, LeadAssignRequest,
-    RoleplayChatRequest, RoleplayEvaluateRequest, TTSRequest, AssessmentAssignRequest
+    BulkApproveRequest, BulkDeleteQuestionsRequest, ChatRequest,
+    GenerateRequest, LeadPracticeSubmit, ProductCreate,
+    UserCreate, UserOut, LoginRequest, StudyNotesRequest, ProgressUpdate,
+    QuestionBankReviewRequest, QuestionBankReviewItem, QuestionGenerateRequest, QuestionAddRequest, LeadAssignRequest,
+    RoleplayChatRequest, RoleplayEvaluateRequest, TTSRequest
 )
 from .services import (
-    assessment_questions_for_user, backfill_question_ids, generate_assets_for_policy, is_answer_wrong, hash_password, ingest_policy_pdf, json_id_list,
+    backfill_question_ids, generate_assets_for_policy, hash_password, ingest_policy_pdf,
     load_question_bank, next_question_id, questions_by_qid, random_leads, resolve_target_user_ids,
-    policy_source_file, score_answers, seed_database, to_utc_naive, utc_iso, video_file_missing,
+    policy_source_file, seed_database, utc_iso, video_file_missing,
 )
 from .video import package_from_body, render_preview_video
 from .ext_routes import router as ext_router
@@ -106,7 +106,6 @@ def health() -> dict:
 @app.get("/api/ai/status")
 async def ai_status() -> dict:
     return await ai_service.status()
-
 
 
 # ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -315,7 +314,6 @@ def update_policy(policy_id: int, payload: dict, db: Session = Depends(get_db)) 
     return row_dict(policy)
 
 
-
 @app.delete("/api/policies/{policy_id}")
 def delete_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
     policy = db.get(Policy, policy_id)
@@ -389,75 +387,8 @@ def render_video(asset_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 # ─── Assessments ──────────────────────────────────────────────────────────────
-@app.post("/api/assessments/{assessment_id}/approve")
-def approve_assessment(assessment_id: int, db: Session = Depends(get_db)) -> dict:
-    assessment = db.get(Assessment, assessment_id)
-    if not assessment:
-        raise HTTPException(status_code=404, detail="Assessment not found")
-    assessment.status = "Approved"
-    db.commit()
-    return {"ok": True}
-@app.delete("/api/assessments/{assessment_id}")
-def delete_assessment(assessment_id: int, db: Session = Depends(get_db)) -> dict:
-    assessment = db.get(Assessment, assessment_id)
-    if not assessment:
-        raise HTTPException(status_code=404, detail="Assessment not found")
-    db.delete(assessment)
-    db.commit()
-    return {"ok": True}
-
-
-@app.post("/api/assessments/approve-bulk")
-def approve_assessments_bulk(payload: BulkApproveRequest, db: Session = Depends(get_db)) -> dict:
-    query = db.query(Assessment)
-    if payload.ids:
-        query = query.filter(Assessment.id.in_(payload.ids))
-    count = 0
-    for assessment in query.all():
-        assessment.status = "Approved"
-        count += 1
-    db.commit()
-    return {"ok": True, "approved": count}
-
-
-@app.put("/api/assessments/{assessment_id}/window")
-def update_assessment_window(assessment_id: int, payload: AssessmentWindowUpdate, db: Session = Depends(get_db)) -> dict:
-    """Update assessment active window (availability dates and duration)."""
-    assessment = db.get(Assessment, assessment_id)
-    if not assessment:
-        raise HTTPException(status_code=404, detail="Assessment not found")
-    # Explicit nulls clear the window; omitted fields leave it unchanged
-    if "active_window_start" in payload.model_fields_set:
-        assessment.active_window_start = to_utc_naive(payload.active_window_start)
-    if "active_window_end" in payload.model_fields_set:
-        assessment.active_window_end = to_utc_naive(payload.active_window_end)
-    if payload.duration_minutes is not None:
-        assessment.duration_minutes = payload.duration_minutes
-    if payload.channel is not None:
-        assessment.channel = payload.channel
-    if payload.status is not None:
-        assessment.status = payload.status
-    if payload.title:
-        assessment.title = payload.title
-    if payload.pass_percent is not None:
-        assessment.pass_percent = max(1.0, min(100.0, payload.pass_percent))
-    if payload.is_locked is not None:
-        assessment.is_locked = 1 if payload.is_locked else 0
-    db.commit()
-    return row_dict(assessment)
-
-
-@app.get("/api/assessments/{assessment_id}/questions")
-def get_assessment_questions(assessment_id: int, request: Request, user_id: int = 0, db: Session = Depends(get_db)) -> dict:
-    assessment = db.get(Assessment, assessment_id)
-    if not assessment:
-        raise HTTPException(status_code=404, detail="Assessment not found")
-    if assessment.is_locked and getattr(request.state, "role", "admin") != "admin":
-        raise HTTPException(status_code=403, detail="This assessment is locked by your administrator")
-    questions = assessment_questions_for_user(assessment, user_id)
-
-    questions = [normalize_question(q, idx, assessment) for idx, q in enumerate(questions)]
-    return {"assessment_id": assessment_id, "title": assessment.title, "question_count": len(questions), "questions": questions}
+# Tests, attempts and proctoring moved to microservices/assessment_engine (behind the gateway).
+# This service still reads those tables for bootstrap, phases, progress, leaderboard and reports.
 
 
 @app.put("/api/admin/policies/{pid}/archive")
@@ -468,41 +399,6 @@ def archive_policy(pid: int, db: Session = Depends(get_db)):
     policy.is_archived = 1 if not getattr(policy, "is_archived", 0) else 0
     db.commit()
     return {"ok": True, "is_archived": policy.is_archived}
-
-
-@app.get("/api/questions")
-def get_all_questions(db: Session = Depends(get_db)) -> dict:
-    assessments = db.query(Assessment).all()
-    all_questions = []
-    for a in assessments:
-        try:
-            questions = json.loads(a.questions_json)
-        except Exception:
-            questions = []
-        for idx, q in enumerate(questions):
-            all_questions.append(normalize_question(q, idx, a))
-    return {"total": len(all_questions), "questions": all_questions}
-
-
-@app.post("/api/questions/review")
-def review_questions(payload: QuestionReviewRequest, db: Session = Depends(get_db)) -> dict:
-    grouped: dict[int, list[QuestionReviewItem]] = {}
-    for item in payload.items:
-        grouped.setdefault(item.assessment_id, []).append(item)
-    updated = 0
-    for assessment_id, items in grouped.items():
-        assessment = db.get(Assessment, assessment_id)
-        if not assessment:
-            continue
-        questions = json.loads(assessment.questions_json)
-        for item in items:
-            if 0 <= item.question_index < len(questions):
-                questions[item.question_index]["review_status"] = item.review_status
-                updated += 1
-        assessment.questions_json = json.dumps(questions, indent=2)
-        db.add(assessment)
-    db.commit()
-    return {"ok": True, "updated": updated}
 
 
 @app.get("/api/question-bank")
@@ -548,306 +444,6 @@ def review_question_bank(payload: QuestionBankReviewRequest, db: Session = Depen
         asset.body = json.dumps(questions, indent=2)
     db.commit()
     return {"ok": True, "updated": len(found)}
-
-
-def _assign_assessment(db: Session, assessment: Assessment, channel: str | None, team_id: int | None,
-                       user_ids: list[int], replace: bool = True) -> None:
-    """Point a test at a whole channel, or at specific learners (channel 'Global')."""
-    targeted = team_id or user_ids
-    if channel and not targeted:
-        assessment.channel = channel
-        assessment.assigned_to_users = None
-        return
-    ids = resolve_target_user_ids(db, team_id=team_id, user_ids=user_ids)
-    if not ids:
-        raise HTTPException(status_code=400, detail="No active learners match this assignment")
-    if not replace:
-        ids = list(dict.fromkeys(json_id_list(assessment.assigned_to_users) + ids))
-    assessment.channel = "Global"
-    assessment.assigned_to_users = json.dumps(ids)
-
-
-@app.post("/api/tests/compose")
-def compose_test(payload: TestComposeRequest, db: Session = Depends(get_db)) -> dict:
-    if not payload.qids:
-        raise HTTPException(status_code=400, detail="Select at least one question")
-    if payload.questions is not None:
-        # The API gateway resolves qids in mcq-gen-service (the question bank's new home) and sends the questions
-        if len(payload.questions) != len(payload.qids):
-            raise HTTPException(status_code=400, detail="questions must match qids one to one")
-        selected_questions = [dict(q) for q in payload.questions]
-        bank_policy_id = selected_questions[0].get("policy_id")
-    else:
-        found = questions_by_qid(db, payload.qids)
-        missing = [qid for qid in payload.qids if qid not in found]
-        if missing:
-            raise HTTPException(status_code=404, detail=f"Questions not found: {', '.join(missing[:5])}")
-        selected_questions = [dict(found[qid][2]) for qid in payload.qids]
-        bank_policy_id = found[payload.qids[0]][0].policy_id
-
-    if payload.is_dynamic:
-        total_marks = (payload.mcq_count * 1) + (payload.scenario_count * 2)
-        q_json = json.dumps({
-            "is_dynamic": True,
-            "mcq_count": payload.mcq_count,
-            "scenario_count": payload.scenario_count,
-            "pool": selected_questions
-        }, indent=2)
-    else:
-        total_marks = sum(q.get("marks", 1) for q in selected_questions)
-        q_json = json.dumps(selected_questions, indent=2)
-
-    policy_id = payload.policy_id or bank_policy_id
-    assessment = Assessment(
-        policy_id=policy_id,
-        title=payload.title,
-        test_type="test",
-        test_number=1,
-        phase=2,
-        channel=payload.channel or "HSBC",
-        max_marks=payload.max_marks or total_marks,
-        pass_percent=payload.pass_percent,
-        duration_minutes=payload.duration_minutes,
-        questions_json=q_json,
-        order=1,
-        is_locked=payload.is_locked,
-        active_window_start=to_utc_naive(payload.active_window_start),
-        active_window_end=to_utc_naive(payload.active_window_end),
-        status="Approved"
-    )
-
-    explicit_users = list(payload.assigned_users or []) + list(payload.target_users or [])
-    if payload.team_id or explicit_users:
-        _assign_assessment(db, assessment, None, payload.team_id, explicit_users)
-    elif payload.channel and payload.channel not in ("Global", "All"):
-        _assign_assessment(db, assessment, payload.channel, None, [])
-    else:
-        assessment.channel = "All"
-
-    db.add(assessment)
-    db.commit()
-    db.refresh(assessment)
-    return row_dict(assessment)
-
-
-@app.put("/api/assessments/{assessment_id}/assign")
-def assign_assessment(assessment_id: int, payload: AssessmentAssignRequest, db: Session = Depends(get_db)) -> dict:
-    assessment = db.get(Assessment, assessment_id)
-    if not assessment:
-        raise HTTPException(status_code=404, detail="Assessment not found")
-    if not (payload.channel or payload.team_id or payload.user_ids):
-        raise HTTPException(status_code=400, detail="Choose a channel, team or learners")
-    _assign_assessment(db, assessment, payload.channel, payload.team_id, payload.user_ids, payload.replace)
-    db.commit()
-    return row_dict(assessment)
-
-
-
-# ─── Assessments (learner) ────────────────────────────────────────────────────
-@app.post("/api/assessments/submit")
-async def submit_assessment(payload: AssessmentSubmit, request: Request, db: Session = Depends(get_db)) -> dict:
-    auth_user_id = getattr(request.state, "user_id", None)
-    auth_role = getattr(request.state, "role", None)
-    effective_user_id = auth_user_id if (auth_role != "admin" or not payload.user_id) else payload.user_id
-    if not effective_user_id:
-        raise HTTPException(status_code=401, detail="User not authenticated")
-    payload.user_id = effective_user_id
-
-    assessment = db.get(Assessment, payload.assessment_id)
-    if not assessment:
-        raise HTTPException(status_code=404, detail="Assessment not found")
-
-    if assessment.is_locked:
-        raise HTTPException(status_code=403, detail="This assessment is locked by your administrator")
-    pass_mark = assessment.pass_percent or 70
-
-    # Check active window
-    now = datetime.utcnow()
-    if assessment.active_window_start and now < assessment.active_window_start:
-        raise HTTPException(status_code=403, detail="Assessment not yet available")
-    if assessment.active_window_end and now > assessment.active_window_end:
-        raise HTTPException(status_code=403, detail="Assessment window has closed")
-
-    questions = assessment_questions_for_user(assessment, payload.user_id)
-    percent, weak_topics_all = score_answers(questions, payload.answers)
-    earned = round((percent / 100) * assessment.max_marks, 2)
-    strong_topics_all = [q.get("topic") for q in questions if q.get("topic") and q.get("topic") not in weak_topics_all]
-    
-    # Remove duplicates while preserving order
-    weak_topics = list(dict.fromkeys(weak_topics_all))[:5]
-    strong_topics = list(dict.fromkeys(strong_topics_all))[:3]
-
-    summary_data = {
-        "score_percent": percent,
-        "earned_marks": earned,
-        "status": "Pass" if percent >= pass_mark else "Fail",
-        "weak_topics": weak_topics,
-        "strong_topics": strong_topics,
-        "recommendations": [],
-        "summary": "",
-        "coaching_points": "",
-        "empathy_score": None,
-        "persuasion_score": None,
-        "language_score": None,
-    }
-
-    text_answers = []
-    for idx, q in enumerate(questions):
-        if q.get("question_type") != "MCQ" and q.get("type") != "MCQ":
-            ans = payload.answers.get(str(idx), "")
-            text_answers.append(f"Q: {q.get('prompt', 'Question')}\nA: {ans}")
-    text_answers_str = "\n\n".join(text_answers) if text_answers else ""
-
-    feedback_json: dict = {}
-    if len(text_answers_str.strip()) > 15:
-        feedback_json = await ai_service.complete_json(
-            "You are an empathetic, practical sales assessment coach for Indian life insurance training.",
-            (
-                f"The learner scored {percent}% on an assessment for policy {assessment.policy_id}. "
-                f"Weak topics: {weak_topics}. Strong topics: {strong_topics}.\n\n"
-                f"Text-based answers provided by the learner:\n{text_answers_str}\n\n"
-                "Based STRICTLY on these text-based answers, evaluate the soft skills. If the answers are very short, say 'idk', or lack effort, score them very low (0-20).\n"
-                "Provide a JSON object with empathy_score (0-100), persuasion_score (0-100), language_score (0-100), "
-                "weak_topics (list), strong_topics (list), coaching_points (string), next_steps (list of strings), "
-                "summary (2 sentence string), and recommended_revision_videos (list of objects with keys 'title' and 'chapter')."
-            ),
-            summary_data,
-        )
-        attempt_feedback = json.dumps(feedback_json, indent=2) if isinstance(feedback_json, dict) else str(feedback_json)
-        emp_score = feedback_json.get("empathy_score")
-        pers_score = feedback_json.get("persuasion_score")
-        if "summary" in feedback_json: summary_data["summary"] = feedback_json["summary"]
-        if "coaching_points" in feedback_json: summary_data["coaching_points"] = feedback_json["coaching_points"]
-        if "recommendations" in feedback_json: summary_data["recommendations"] = feedback_json["recommendations"]
-        if "weak_topics" in feedback_json: summary_data["weak_topics"] = feedback_json["weak_topics"]
-        if "strong_topics" in feedback_json: summary_data["strong_topics"] = feedback_json["strong_topics"]
-    else:
-        if text_answers:
-            attempt_feedback = "Your responses were empty or too short. AI grading requires detailed answers to assess soft skills."
-            emp_score = 0
-            pers_score = 0
-            summary_data["empathy_score"] = 0
-            summary_data["persuasion_score"] = 0
-            summary_data["language_score"] = 0
-            summary_data["summary"] = "Your responses were empty or too short. AI grading requires detailed answers."
-            summary_data["coaching_points"] = "You must provide comprehensive answers to the scenario questions to receive soft-skill feedback."
-            summary_data["recommendations"] = ["Complete all scenario questions thoroughly.", "Write full sentences explaining your thought process."]
-            summary_data["strong_topics"] = []
-        else:
-            attempt_feedback = "Automatic Evaluation: MCQ Only. Assessed product knowledge."
-            emp_score = None
-            pers_score = None
-            summary_data["strong_topics"] = []
-
-    attempt = Attempt(
-        user_id=payload.user_id,
-        assessment_id=assessment.id,
-        attempt_type="assessment",
-        score_percent=percent,
-        product_knowledge_score=percent,
-        empathy_score=emp_score,
-        persuasion_score=pers_score,
-        max_marks=assessment.max_marks,
-        earned_marks=earned,
-        answers_json=json.dumps(payload.answers),
-        ai_feedback=attempt_feedback,
-        proctor_warnings=payload.proctor_warnings,
-        duration_seconds=payload.duration_seconds,
-    )
-    db.add(attempt)
-    db.flush()
-    
-    # Update User averages
-    user = db.get(User, payload.user_id)
-    if user:
-        # Calculate new average for product knowledge
-        all_pk = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.product_knowledge_score != None).all()
-        pk_scores = [a.product_knowledge_score for a in all_pk]
-        user.product_knowledge_score = sum(pk_scores) / max(1, len(pk_scores))
-        
-        if emp_score is not None:
-            all_emp = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.empathy_score != None).all()
-            emp_scores = [a.empathy_score for a in all_emp]
-            user.empathy_score = sum(emp_scores) / max(1, len(emp_scores))
-            
-        if pers_score is not None:
-            all_pers = db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.persuasion_score != None).all()
-            pers_scores = [a.persuasion_score for a in all_pers]
-            user.persuasion_score = sum(pers_scores) / max(1, len(pers_scores))
-
-    # Unlock next assessment on pass
-    if percent >= pass_mark:
-        next_assessment = db.query(Assessment).filter(
-            Assessment.policy_id == assessment.policy_id,
-            Assessment.order == (assessment.order or 0) + 1
-        ).first()
-        if next_assessment and next_assessment.is_locked == 1:
-            next_assessment.is_locked = 0
-            db.add(next_assessment)
-
-    db.commit()
-
-    wrong_questions = [
-        {
-            "index": idx,
-            "prompt": q.get("prompt"),
-            "expected": q.get("answer"),
-            "answer": str(payload.answers.get(str(idx), "") or "").strip(),
-            "type": q.get("question_type") or q.get("type") or "Text",
-        }
-        for idx, q in enumerate(questions)
-        if is_answer_wrong(q, payload.answers.get(str(idx), ""))
-    ]
-
-    return {
-        "score_percent": percent,
-        "earned_marks": earned,
-        "max_marks": assessment.max_marks,
-        "pass_percent": pass_mark,
-        "status": "Pass" if percent >= pass_mark else "Fail",
-        "questions_attempted": len([a for a in payload.answers.values() if a]),
-        "questions_correct": len(questions) - len(wrong_questions),
-        "wrong_questions": wrong_questions,
-        "weak_topics": weak_topics,
-        "strong_topics": strong_topics,
-        "video_recommendations": recommend_videos_for_topics(assessment.policy_id, weak_topics, db),
-        "ai_feedback": feedback_json if isinstance(feedback_json, dict) else {},
-    }
-
-
-def normalize_question(question: dict, index: int, assessment: Assessment) -> dict:
-    normalized = {
-        "id": f"{assessment.id}-{index}",
-        "question_index": index,
-        "question_type": question.get("question_type") or question.get("type") or "Unknown",
-        "marks": question.get("marks") or (1 if question.get("type") == "MCQ" else 2),
-        "review_status": question.get("review_status") or "Needs Review",
-        **question,
-    }
-    normalized["assessment_id"] = assessment.id
-    normalized["assessment_title"] = assessment.title
-    normalized["assessment_channel"] = getattr(assessment, "channel", "HSBC")
-    return normalized
-
-
-def recommend_videos_for_topics(policy_id: int, topics: list[str], db: Session) -> list[dict]:
-    assets = db.query(LearningAsset).filter(
-        LearningAsset.policy_id == policy_id,
-        LearningAsset.asset_type == "video_package"
-    ).all()
-    recommendations = []
-    for topic in topics:
-        token = topic.lower()
-        for asset in assets:
-            title = (asset.title or "").lower()
-            chapter = (asset.chapter or "").lower()
-            if token in title or token in chapter:
-                if not any(item["id"] == asset.id for item in recommendations):
-                    recommendations.append({"id": asset.id, "title": asset.title, "chapter": asset.chapter})
-    if not recommendations:
-        for asset in assets[:3]:
-            recommendations.append({"id": asset.id, "title": asset.title, "chapter": asset.chapter})
-    return recommendations[:3]
 
 
 # ─── AI ───────────────────────────────────────────────────────────────────────
@@ -1323,15 +919,6 @@ def update_progress(payload: ProgressUpdate, db: Session = Depends(get_db)) -> d
     ).first()
     if not existing:
         db.add(UserProgress(user_id=payload.user_id, asset_id=payload.asset_id, progress_type=payload.progress_type))
-        db.commit()
-    return {"ok": True}
-
-
-@app.post("/api/users/{user_id}/violation")
-def record_violation(user_id: int, db: Session = Depends(get_db)) -> dict:
-    user = db.get(User, user_id)
-    if user:
-        user.cheat_count = (user.cheat_count or 0) + 1
         db.commit()
     return {"ok": True}
 
