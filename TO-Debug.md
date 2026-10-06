@@ -207,7 +207,98 @@ The target architecture is to decouple the system into modular microservices:
 
 ---
 
-## 2. Master Bug & Vulnerability Register
+## 2. Admin Workflow & Context Grounding Pipeline (Current vs. Target RAG)
+
+### 2.1 The End-to-End Admin Workflow
+
+The platform's admin journey consists of nine sequential phases:
+
+```
+[1. Upload PDF] ──> [2. Extract Policy] ──> [3. Auto-Gen Assets] ──> [4. Manual AI Creation]
+                                                                              │
+[8. Reports]    <── [7. Assign Leads]   <── [6. Compose Test]   <── [5. Review & Approve]
+```
+
+1. **Upload Document** (`POST /api/documents/upload`):
+   - Admin uploads PDF, DOCX, or TXT and selects channel(s) (HSBC, Canara, Direct, Agency) and product type.
+   - File saved to `uploads/`. PyPDF extracts text up to page 30; OCR fallback triggers if < 300 chars.
+   - Text stored in `documents.extracted_text`.
+2. **Policy Metadata Extraction** (`ingest_policy_pdf` in `backend/services.py:118`):
+   - First 12,000 characters sent to LLM to extract title, summary, target customer, and suitability rules.
+   - If LLM is offline, deterministic regex fallback creates policy entity marked `Needs Review`.
+3. **Background Auto-Generation** (`generate_assets_for_policy` in `backend/services.py:309`):
+   - When "Upload & Generate Now" is checked, the system generates:
+     - Curriculum chapters & video packages (`LearningAsset` with `asset_type="video_package"`).
+     - Narration trainer scripts (`LearningAsset` with `asset_type="trainer_script"`).
+     - Channel question banks (`LearningAsset` with `asset_type="question_bank"`).
+     - Preview MP4 rendering via MoviePy + TTS (Edge-TTS / ElevenLabs).
+4. **On-Demand Content Creation** (`backend/content_routes.py`):
+   - **Video/Script Module** (`POST /api/content/module`): Admin specifies a topic. LLM drafts script, talking points, objections, and summary notes.
+   - **AI Question Batch** (`POST /api/questions/generate-batch`): Admin specifies count (1-30), difficulty, and types (MCQ, True/False, Scenario).
+   - **Manual Questions** (`POST /api/questions/add`): Hand-written questions saved directly as `Approved`.
+5. **Review and Moderation (Question Bank & Videos)**:
+   - **Question Bank** (`POST /api/question-bank/review`): Inline/bulk Approve, Reject, Edit, Change Channel.
+   - **Training Videos** (`POST /api/assets/{id}/render-video`): Preview playback, approve, delete, or re-render.
+6. **Test Composition** (`POST /api/tests/compose`):
+   - 4-step wizard: Details (pass mark, time limit) -> Question selection (only Approved questions or auto-select 10/20) -> Audience & Window -> Review & Publish.
+7. **Assignment & Scheduling**:
+   - Tests, videos, and policies assigned to channels, teams, or specific learners.
+8. **Lead Assignment**:
+   - Customer practice profiles assigned to learners for live-call training.
+9. **Analytics, Auditing & Coaching**:
+   - Executive AI summary of channel performance and failure rates (`/api/reports/executive`).
+   - Learner Deep Dive with proctoring audit log and AI coaching tips (`/api/reports/learner/{id}`).
+
+---
+
+### 2.2 Critical Context Grounding Deficiencies in Current Monolith
+
+During deep code inspection, major discrepancies were identified between how the platform claims to ground training on uploaded documents vs. how it actually executes:
+
+| Workflow Step | What the Code Actually Passes to LLM | Reality & Grounding Defect |
+|---|---|---|
+| **Product Metadata** | `text[:12000]` | Only reads the first ~2-3 pages. Ignores product tables, riders, exclusions, surrender values. |
+| **Curriculum Modules** | **NOTHING** (`build_curriculum_modules`) | **Completely hardcoded**. Always returns the exact same 6 Promise2Protect Term Insurance chapters (Life Secure, Return of Premium, Spouse Cover) even for a ULIP, Retirement, or Health policy! |
+| **Question Bank Auto-Gen** | **NOTHING from PDF** (`build_questions_for_module`) | The LLM only receives the hardcoded module key points. The source PDF is never passed. |
+| **Trainer Scripts** | `source_text[:6000]` | Only receives the first 6,000 characters. Everything past page 2 is omitted. |
+| **On-Demand Modules** | `policy.summary` + `text[:6000]` | Cut off after ~1,000 words. |
+| **On-Demand Questions** | `policy.summary` + `text[:8000]` | Cut off after ~1,500 words. |
+
+#### Additional Grounding Gaps:
+1. **No Chunking or Vector Search**: Extracted text is dumped into a single raw SQL string column (`documents.extracted_text`). There is no sentence/paragraph chunking, no embedding model, and no vector indexing.
+2. **Missing Source Traceability / Citations**: Questions have no link to the source document page or passage where the answer was found, making compliance verification impossible.
+3. **Junk Fallback Question Pollution**: In `build_questions_for_module` (`services.py:628`), if the LLM call fails, the fallback creates placeholder questions with prompt `"Which of the following best describes the objective..."` and options `["Option A is correct", "Option B is incorrect", "Option C is incorrect", "Option D is incorrect"]`. This contaminated the database with 24 dummy questions.
+
+---
+
+### 2.3 Target RAG & Ingestion Blueprint for the New Microservices
+
+To fix grounding when migrating to microservices (`pdf-service` + `mcq-gen-service`), the following architecture must be implemented:
+
+```
+[Brochure PDF] 
+     │
+     ▼
+[pdf-service] ──> Structured Text Extraction (PyPDF + OCR)
+     │        ──> Layout & Table Parsing
+     │        ──> Semantic Chunking (500 tokens + 50 overlap) + Page Metadata
+     │        ──> Vector Embeddings (all-MiniLM-L6-v2 / BGE-small) -> Vector Store
+     │        ──> Dynamic Section Extraction (TOC & Chapter Headings)
+     ▼
+[mcq-gen-service]
+     │──> Dynamic Curriculum Generation (derived from extracted policy TOC, NOT hardcoded)
+     │──> RAG-Powered Question Generation:
+     │     - Query relevant chunks per topic
+     │     - Prompt LLM with retrieved passage + strict schema
+     │     - Return questions with source_chunk_id, page_number, and passage citation
+     └──> Deterministic Offline Fallback:
+           - Rule-based template extraction directly from key-value tables (e.g. entry age, grace period, payout options)
+           - NEVER generate "Option A is correct" dummy placeholders
+```
+
+---
+
+## 3. Master Bug & Vulnerability Register
 
 | ID | Domain | Severity | Bug / Vulnerability Description | Location |
 |---|---|---|---|---|
@@ -224,7 +315,7 @@ The target architecture is to decouple the system into modular microservices:
 
 ---
 
-## 3. Microservices Architecture Decomposition Blueprint
+## 4. Microservices Architecture Decomposition Blueprint
 
 ```
                       ┌────────────────────────────────────────┐
@@ -277,7 +368,7 @@ The target architecture is to decouple the system into modular microservices:
 
 ---
 
-## Next Steps
+## 5. Next Steps
 
 When you are ready to begin implementation, we can execute the migration step by step:
 1. **Fix Security & Path Bugs First**: Take the learner id from the token on assessment submit / call evaluate, and resolve the hardcoded PDF paths in `training.db`.
