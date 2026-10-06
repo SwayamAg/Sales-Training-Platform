@@ -1,0 +1,99 @@
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field
+
+OUTPUT_NAME = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.mp4$"
+
+
+class Scene(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    title: str = ""
+    voiceover: str = Field("", max_length=4000)
+    visual: str = ""
+    palette: Optional[Dict[str, str]] = None
+
+
+class VideoPackage(BaseModel):
+    """The monolith's 'training_video_package_v1' body; unknown fields are kept as-is."""
+    model_config = ConfigDict(extra="allow")
+    title: str = "Training Video"
+    voice: str = "default"
+    scenes: List[Scene] = Field(min_length=1, max_length=30)
+
+
+class RenderRequest(BaseModel):
+    package: VideoPackage
+    # With an asset id and no name, the file is asset-{id}-preview.mp4: the URL the monolith already stores
+    asset_id: Optional[int] = None
+    output_name: Optional[str] = Field(None, pattern=OUTPUT_NAME)
+
+
+class RenderAccepted(BaseModel):
+    job_id: str
+    status: str
+    status_url: str
+    output_name: str
+    video_url: str
+    reused_existing_job: bool = False
+
+
+class Job(BaseModel):
+    id: str
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    asset_id: Optional[int] = None
+    output_name: str
+    progress: Dict[str, Any]
+    result: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
+    attempts: int
+    created_at: str
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
+
+
+class ScriptRequest(BaseModel):
+    document_id: str
+    topic: str = Field(min_length=3, max_length=200)
+    instructions: str = Field("", max_length=1000)
+    voice: str = "indian"
+    channel: str = "All"
+    policy_title: Optional[str] = None
+    # auto: LLM first, grounded template if it is down or invents figures; llm: 503 if down; template: offline only
+    engine: Literal["auto", "llm", "template"] = "auto"
+    render: bool = False
+    asset_id: Optional[int] = None
+
+
+class ScriptResponse(BaseModel):
+    document_id: str
+    engine_used: str
+    warnings: List[str]
+    module: Dict[str, Any]
+    trainer_script: str
+    package: Dict[str, Any]
+    render: Optional[RenderAccepted] = None
+
+
+class LegacyRerenderRequest(BaseModel):
+    asset_ids: List[int] = []
+    only_missing: bool = True
+    dry_run: bool = False
+
+
+class LegacyRerenderResponse(BaseModel):
+    source: str
+    scanned: int
+    queued: List[Dict[str, Any]]
+    skipped_existing: List[int]
+    invalid: List[int]
+    dry_run: bool
+
+
+class HealthResponse(BaseModel):
+    service: str
+    status: str
+    ffmpeg_available: bool
+    tts_engines: List[str]
+    worker_running: bool
+    jobs: Dict[str, int]
+    pdf_service_reachable: bool
+    llm_enabled: bool
