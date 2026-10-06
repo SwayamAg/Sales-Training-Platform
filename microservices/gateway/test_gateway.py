@@ -387,3 +387,94 @@ def test_reports_and_phases_through_the_gateway(ctx):
     assert gw.get(f"/api/users/{ctx['learner_id']}/phases", headers=learner).json()["phase2"]["best_score"] > 0
     assert gw.get("/api/users/99999/phases", headers=learner).status_code == 403
     assert gw.get("/api/reports/leaderboard", headers=learner).status_code == 200
+
+
+# ── Frontend contract: every call the UI makes still reaches a working handler ──
+def frontend_calls() -> set:
+    """(method, path) for every api()/apiForm() call in frontend/*.js; ${...} becomes {}."""
+    import re
+    calls = set()
+    for f in (ROOT / "frontend").glob("*.js"):
+        src = f.read_text(encoding="utf-8")
+        for m in re.finditer(r"\bapi(Form)?\(\s*([`'\"])(.*?)\2", src):
+            path = re.sub(r"\$\{[^}]*\}", "{}", m.group(3)).split("?")[0]
+            opts = src[m.end():m.end() + 400]
+            opts = opts[: opts.find(");")] if ");" in opts else opts
+            method = re.search(r"method:\s*'([A-Z]+)'", opts)
+            calls.add((method.group(1) if method else ("POST" if m.group(1) else "GET"), path))
+    return calls
+
+
+def test_every_frontend_call_reaches_a_handler(ctx):
+    gw, A, L, me = ctx["gw"], ctx["admin"], ctx["learner"], ctx["learner_id"]
+    lead = gw.get("/api/leads/practice", headers=L, params={"user_id": me}).json()[0]["id"]
+    test = gw.post("/api/tests/compose", headers=A, json={"title": "Contract", "qids": ["52_0"], "assigned_users": [me]}).json()["id"]
+    team = gw.post("/api/admin/teams", headers=A, json={"name": "Contract team", "channel": "HSBC"}).json()["id"]
+    gone = 999999  # destructive calls aim at ids that do not exist
+    history = {"message_history": [{"role": "agent", "content": "Hello, who depends on your income?"}]}
+    txt = ("contract.txt", b"The grace period is 30 days for annual premiums under this plan.", "text/plain")
+    csv = ("leads.csv", b"name,age,annual_income\nContract Lead,40,900000\n", "text/csv")
+    # (method, frontend path): (caller, concrete path, request kwargs)
+    table = {
+        ("POST", "/admin/assets/assign"): (A, "/api/admin/assets/assign", {"json": {"asset_id": 40, "user_ids": [me]}}),
+        ("POST", "/admin/leads/bulk-assign"): (A, "/api/admin/leads/bulk-assign", {"json": {"lead_ids": [lead], "user_ids": [me]}}),
+        ("POST", "/admin/leads/bulk-upload"): (A, "/api/admin/leads/bulk-upload", {"files": {"file": csv}}),
+        ("PUT", "/admin/policies/{}/archive"): (A, f"/api/admin/policies/{gone}/archive", {}),
+        ("PUT", "/admin/policies/{}/assign"): (A, "/api/admin/policies/6/assign", {"json": {"user_ids": [me]}}),
+        ("POST", "/admin/teams"): (A, "/api/admin/teams", {"json": {"name": "Contract team 2", "channel": "HSBC"}}),
+        ("GET", "/admin/teams"): (A, "/api/admin/teams", {}),
+        ("DELETE", "/admin/teams/{}"): (A, f"/api/admin/teams/{gone}", {}),
+        ("PUT", "/admin/teams/{}/members"): (A, f"/api/admin/teams/{team}/members", {"json": [me]}),
+        ("POST", "/ai/chat"): (L, "/api/ai/chat", {"json": {"message": "What is a grace period?"}}),
+        ("POST", "/assessments/submit"): (L, "/api/assessments/submit", {"json": {"assessment_id": test, "answers": {"0": "x"}}}),
+        ("DELETE", "/assessments/{}"): (A, f"/api/assessments/{gone}", {}),
+        ("PUT", "/assessments/{}/assign"): (A, f"/api/assessments/{test}/assign", {"json": {"user_ids": [me]}}),
+        ("GET", "/assessments/{}/questions"): (L, f"/api/assessments/{test}/questions", {}),
+        ("PUT", "/assessments/{}/window"): (A, f"/api/assessments/{test}/window", {"json": {"duration_minutes": 30}}),
+        ("DELETE", "/assets/{}"): (A, f"/api/assets/{gone}", {}),
+        ("POST", "/assets/{}/approve"): (A, "/api/assets/40/approve", {}),
+        ("POST", "/assets/{}/render-video"): (A, f"/api/assets/{gone}/render-video", {}),
+        ("POST", "/auth/login"): (None, "/api/auth/login", {"json": {"email": "nobody@example.com", "password": "x"}}),
+        ("GET", "/bootstrap"): (L, "/api/bootstrap", {}),
+        ("POST", "/channels"): (A, "/api/channels", {"json": {"name": "Contract channel"}}),
+        ("DELETE", "/channels/{}"): (A, "/api/channels/Contract%20channel", {}),
+        ("POST", "/content/module"): (A, "/api/content/module", {"json": {"policy_id": 6, "topic": "grace period", "render_video": False}}),
+        ("POST", "/documents/upload"): (A, "/api/documents/upload", {"files": {"file": txt}, "data": {"auto_generate": "false"}}),
+        ("POST", "/leads/assign"): (A, "/api/leads/assign", {"json": {"lead_id": lead, "user_id": me}}),
+        ("GET", "/leads/practice"): (L, "/api/leads/practice", {"params": {"count": 5, "user_id": me}}),
+        ("POST", "/leads/{}/chat"): (L, f"/api/leads/{lead}/chat", {"json": history}),
+        ("POST", "/leads/{}/evaluate"): (L, f"/api/leads/{lead}/evaluate", {"json": history}),
+        ("GET", "/leads/{}/guidance"): (L, f"/api/leads/{lead}/guidance", {}),
+        ("POST", "/learning/study-notes"): (L, "/api/learning/study-notes", {"json": {"asset_id": 40}}),
+        ("DELETE", "/policies/{}"): (A, f"/api/policies/{gone}", {}),
+        ("PUT", "/policies/{}"): (A, "/api/policies/6", {"json": {"summary": "Contract check"}}),
+        ("POST", "/progress"): (L, "/api/progress", {"json": {"user_id": me, "asset_id": 40}}),
+        ("POST", "/question-bank/bulk-update"): (A, "/api/question-bank/bulk-update", {"json": {"qids": ["52_0"], "channel": "HSBC"}}),
+        ("POST", "/question-bank/delete-bulk"): (A, "/api/question-bank/delete-bulk", {"json": {"qids": ["no-such-qid"]}}),
+        ("POST", "/question-bank/review"): (A, "/api/question-bank/review", {"json": {"items": [{"qid": "52_0", "review_status": "Approved"}]}}),
+        ("POST", "/questions/add"): (A, "/api/questions/add", {"json": {"policy_id": 6, "channel": "HSBC", "question": {
+            "type": "MCQ", "question_type": "MCQ", "prompt": "Contract question?", "options": ["A", "B"], "answer": "A"}}}),
+        ("POST", "/questions/generate-batch"): (A, "/api/questions/generate-batch", {"json": {"policy_id": 6, "channel": "HSBC", "count": 1}}),
+        ("PUT", "/questions/{}"): (A, "/api/questions/52_0", {"json": {"explanation": "Contract"}}),
+        ("GET", "/reports/executive"): (A, "/api/reports/executive", {}),
+        ("POST", "/reports/executive/ai-summary"): (A, "/api/reports/executive/ai-summary", {}),
+        ("GET", "/reports/learner/{}"): (A, f"/api/reports/learner/{me}", {}),
+        ("POST", "/reports/learner/{}/coaching"): (A, f"/api/reports/learner/{me}/coaching", {}),
+        ("POST", "/tests/compose"): (A, "/api/tests/compose", {"json": {"title": "Contract 2", "qids": ["52_1"], "assigned_users": [me]}}),
+        ("POST", "/tts"): (L, "/api/tts", {"json": {"text": "x" * 5000}}),  # refused by size: no network needed
+        ("POST", "/users"): (A, "/api/users", {"json": {"name": "Contract User", "email": "contract.user@example.com", "password": "x1"}}),
+        ("DELETE", "/users/{}"): (A, f"/api/users/{gone}", {}),
+        ("PUT", "/users/{}"): (A, f"/api/users/{gone}", {"json": {"branch": "X"}}),
+        ("POST", "/users/{}/activate"): (A, f"/api/users/{gone}/activate", {}),
+        ("GET", "/users/{}/phases"): (L, f"/api/users/{me}/phases", {}),
+        ("POST", "/users/{}/violation"): (L, f"/api/users/{me}/violation", {}),
+    }
+    assert set(table) == frontend_calls(), "a frontend call is missing from this table (or the table has a stale one)"
+
+    broken = []
+    for (method, _), (headers, path, kwargs) in sorted(table.items()):
+        res = gw.request(method, path, headers=headers or {}, **kwargs)
+        no_route = res.status_code == 404 and res.json().get("detail") == "Not Found"
+        if res.status_code >= 500 or res.status_code == 405 or no_route:
+            broken.append(f"{method} {path} -> {res.status_code} {res.text[:120]}")
+    assert not broken, "\n".join(broken)

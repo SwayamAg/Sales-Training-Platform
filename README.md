@@ -171,7 +171,13 @@ python -m pytest microservices/roleplay_service/test_service.py
 python -m pytest microservices/analytics_service/test_service.py
 ```
 
-All run offline on temporary storage and never modify `training.db`. Run the files one per command: the backend reads its settings once per process.
+All run offline on temporary storage and never modify `training.db`. `test_gateway.py` also checks that every API call in `frontend/*.js` still reaches a working handler.
+
+Browser check of the real UI (starts the whole stack on copies of the data, logs in as an admin and a learner, opens every page):
+
+```bash
+python scripts/ui_smoke.py
+``` Run the files one per command: the backend reads its settings once per process.
 
 ## API Overview
 
