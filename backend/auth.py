@@ -32,10 +32,15 @@ def _load_secret() -> str:
 
 AUTH_SECRET = _load_secret()
 
+# Service-to-service credential for /api/internal/* (the API gateway). Derived from the
+# signing secret, so any process that can verify login tokens can also compute it.
+INTERNAL_TOKEN = hmac.new(AUTH_SECRET.encode(), b"internal-service-token", sha256).hexdigest()
+
 PUBLIC_ROUTES = {("POST", "/api/auth/login"), ("GET", "/api/health")}
 
 # (method, path regex) pairs a sales user may call. `{uid}` must equal the caller's own id.
 SALES_ROUTES = [
+    ("GET", r"/api/auth/me"),
     ("GET", r"/api/bootstrap"),
     ("GET", r"/api/policies/channels"),
     ("GET", r"/api/policies/\d+/pdf"),
@@ -90,6 +95,14 @@ def _deny(status: int, detail: str) -> JSONResponse:
 async def auth_middleware(request: Request, call_next):
     path, method = request.url.path, request.method
     if not path.startswith("/api/") or method == "OPTIONS" or (method, path) in PUBLIC_ROUTES:
+        return await call_next(request)
+
+    if path.startswith("/api/internal/"):  # service calls only; user tokens never reach these
+        presented = request.headers.get("x-internal-token", "")
+        if not hmac.compare_digest(presented, INTERNAL_TOKEN):
+            return _deny(403, "Internal route")
+        request.state.user_id = None
+        request.state.role = "internal"
         return await call_next(request)
 
     header = request.headers.get("authorization", "")

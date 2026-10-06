@@ -176,6 +176,8 @@ class TestComposeRequest(BaseModel):
     is_dynamic: bool = False
     mcq_count: int = 0
     scenario_count: int = 0
+    # Filled in by the API gateway from mcq-gen-service; clients leave it out
+    questions: Optional[list[dict]] = None
 
 
 class QuestionBankReviewItem(BaseModel):

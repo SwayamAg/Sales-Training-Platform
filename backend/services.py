@@ -59,6 +59,24 @@ def hash_password(password: str) -> str:
     return sha256(f"canara-training::{password}".encode("utf-8")).hexdigest()
 
 
+def policy_source_file(db: Session, policy_id: int) -> tuple[Path, Document]:
+    """The policy's uploaded document on disk, wherever it was stored (old absolute paths included)."""
+    from fastapi import HTTPException
+    from .config import get_settings
+    upload_dir = get_settings().upload_dir
+    policy = db.get(Policy, policy_id)
+    if not policy or not policy.source_document_id:
+        raise HTTPException(status_code=404, detail="PDF not found")
+    doc = db.get(Document, policy.source_document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="PDF not found on disk")
+    doc_p = Path(doc.path)
+    for candidate in (doc_p, ROOT_DIR / doc.path, upload_dir / doc_p.name, upload_dir / doc.filename):
+        if candidate.is_file():
+            return candidate, doc
+    raise HTTPException(status_code=404, detail=f"PDF not found on disk: {doc.filename}")
+
+
 def extract_docx_text(path: Path) -> str:
     """Paragraph text of a .docx (a zip holding word/document.xml); no python-docx needed."""
     import zipfile

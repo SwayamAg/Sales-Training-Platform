@@ -1,0 +1,94 @@
+"""Service-to-service routes for the API gateway (auth: X-Internal-Token, see auth.py).
+
+The monolith still owns policies and learning assets; these let the gateway read
+policy documents and store what video-gen-service produces, without a user token."""
+import json
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from .database import get_db
+from .models import LearningAsset, Policy
+from .services import policy_source_file
+
+router = APIRouter(prefix="/api/internal")
+
+
+class ModuleAssetsCreate(BaseModel):
+    policy_id: int
+    title: str
+    package: dict
+    trainer_script: str
+    notes: dict = {}
+
+
+class PackageUpdate(BaseModel):
+    fields: dict[str, Any]
+
+
+def _json(text: Optional[str]) -> Any:
+    try:
+        return json.loads(text or "")
+    except ValueError:
+        return text
+
+
+@router.get("/policies/{policy_id}")
+def policy_info(policy_id: int, db: Session = Depends(get_db)) -> dict:
+    policy = db.get(Policy, policy_id)
+    if not policy:
+        raise HTTPException(status_code=404, detail="Policy not found")
+    return {"id": policy.id, "title": policy.title, "channel": policy.channel, "summary": policy.summary,
+            "target_customer": _json(policy.target_customer), "source_document_id": policy.source_document_id}
+
+
+@router.get("/policies/{policy_id}/file")
+def policy_file(policy_id: int, db: Session = Depends(get_db)):
+    path, doc = policy_source_file(db, policy_id)
+    return FileResponse(str(path), filename=doc.filename)
+
+
+@router.get("/assets/{asset_id}")
+def asset_info(asset_id: int, db: Session = Depends(get_db)) -> dict:
+    asset = db.get(LearningAsset, asset_id)
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    return {"id": asset.id, "policy_id": asset.policy_id, "asset_type": asset.asset_type, "title": asset.title,
+            "status": asset.status, "body": _json(asset.body)}
+
+
+@router.post("/assets/modules")
+def create_module_assets(payload: ModuleAssetsCreate, db: Session = Depends(get_db)) -> dict:
+    """Store a generated module as a video package plus trainer script (as /api/content/module does)."""
+    policy = db.get(Policy, payload.policy_id)
+    if not policy:
+        raise HTTPException(status_code=404, detail="Policy not found")
+    chapter_no = db.query(LearningAsset).filter(LearningAsset.policy_id == policy.id,
+                                                LearningAsset.asset_type == "video_package").count() + 1
+    chapter = f"Chapter {chapter_no}: {payload.title}"
+    video = LearningAsset(policy_id=policy.id, chapter=chapter, title=f"Module {chapter_no}: {payload.title}",
+                          asset_type="video_package", body=json.dumps(payload.package, indent=2),
+                          ai_notes=json.dumps(payload.notes), status="Needs Review")
+    script = LearningAsset(policy_id=policy.id, chapter=chapter, title=f"Trainer Script {chapter_no}: {payload.title}",
+                           asset_type="trainer_script", body=payload.trainer_script, status="Needs Review")
+    db.add_all([video, script])
+    db.commit()
+    return {"video_asset_id": video.id, "script_asset_id": script.id, "chapter": chapter}
+
+
+@router.patch("/assets/{asset_id}/package")
+def update_package(asset_id: int, payload: PackageUpdate, db: Session = Depends(get_db)) -> dict:
+    """Merge render results (status, URL, duration) into a video package body."""
+    asset = db.get(LearningAsset, asset_id)
+    if not asset or asset.asset_type != "video_package":
+        raise HTTPException(status_code=404, detail="Video asset not found")
+    body = _json(asset.body)
+    if not isinstance(body, dict):
+        body = {}
+    body.update(payload.fields)
+    asset.body = json.dumps(body, indent=2)
+    db.commit()
+    return {"ok": True}

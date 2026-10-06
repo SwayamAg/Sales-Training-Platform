@@ -28,18 +28,20 @@ from .schemas import (
 from .services import (
     assessment_questions_for_user, backfill_question_ids, generate_assets_for_policy, is_answer_wrong, hash_password, ingest_policy_pdf, json_id_list,
     load_question_bank, next_question_id, questions_by_qid, random_leads, resolve_target_user_ids,
-    score_answers, seed_database, to_utc_naive, utc_iso, video_file_missing,
+    policy_source_file, score_answers, seed_database, to_utc_naive, utc_iso, video_file_missing,
 )
 from .video import package_from_body, render_preview_video
 from .ext_routes import router as ext_router
 from .content_routes import router as content_router
 from .report_routes import router as report_router
+from .internal_routes import router as internal_router
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name)
 app.include_router(ext_router)
 app.include_router(content_router)
 app.include_router(report_router)
+app.include_router(internal_router)
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -121,6 +123,13 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
     if not payload.enrollment_id and not payload.password:
         raise HTTPException(status_code=401, detail="Provide enrollment ID or password")
     return {"token": create_token(user), "user": row_dict(user)}
+
+
+@app.get("/api/auth/me")
+def whoami(request: Request, db: Session = Depends(get_db)) -> dict:
+    """The caller's identity; the API gateway uses it to check tokens before routing to services."""
+    user = db.get(User, request.state.user_id)
+    return {"id": user.id, "name": user.name, "role": user.role, "channel": user.channel, "active": user.active}
 
 
 # ─── Bootstrap ────────────────────────────────────────────────────────────────
@@ -262,25 +271,7 @@ async def upload_document(
 
 @app.get("/api/policies/{policy_id}/pdf")
 def get_policy_pdf(policy_id: int, db: Session = Depends(get_db)):
-    policy = db.get(Policy, policy_id)
-    if not policy or not policy.source_document_id:
-        raise HTTPException(status_code=404, detail="PDF not found")
-    doc = db.get(Document, policy.source_document_id)
-    if not doc:
-        raise HTTPException(status_code=404, detail="PDF not found on disk")
-
-    doc_p = Path(doc.path)
-    if doc_p.is_file():
-        target_path = doc_p
-    elif (ROOT_DIR / doc.path).is_file():
-        target_path = ROOT_DIR / doc.path
-    elif (settings.upload_dir / doc_p.name).is_file():
-        target_path = settings.upload_dir / doc_p.name
-    elif (settings.upload_dir / doc.filename).is_file():
-        target_path = settings.upload_dir / doc.filename
-    else:
-        raise HTTPException(status_code=404, detail=f"PDF not found on disk: {doc.filename}")
-
+    target_path, doc = policy_source_file(db, policy_id)
     return FileResponse(str(target_path), media_type="application/pdf", filename=doc.filename)
 
 @app.post("/api/policies/{policy_id}/approve")
@@ -580,11 +571,19 @@ def _assign_assessment(db: Session, assessment: Assessment, channel: str | None,
 def compose_test(payload: TestComposeRequest, db: Session = Depends(get_db)) -> dict:
     if not payload.qids:
         raise HTTPException(status_code=400, detail="Select at least one question")
-    found = questions_by_qid(db, payload.qids)
-    missing = [qid for qid in payload.qids if qid not in found]
-    if missing:
-        raise HTTPException(status_code=404, detail=f"Questions not found: {', '.join(missing[:5])}")
-    selected_questions = [dict(found[qid][2]) for qid in payload.qids]
+    if payload.questions is not None:
+        # The API gateway resolves qids in mcq-gen-service (the question bank's new home) and sends the questions
+        if len(payload.questions) != len(payload.qids):
+            raise HTTPException(status_code=400, detail="questions must match qids one to one")
+        selected_questions = [dict(q) for q in payload.questions]
+        bank_policy_id = selected_questions[0].get("policy_id")
+    else:
+        found = questions_by_qid(db, payload.qids)
+        missing = [qid for qid in payload.qids if qid not in found]
+        if missing:
+            raise HTTPException(status_code=404, detail=f"Questions not found: {', '.join(missing[:5])}")
+        selected_questions = [dict(found[qid][2]) for qid in payload.qids]
+        bank_policy_id = found[payload.qids[0]][0].policy_id
 
     if payload.is_dynamic:
         total_marks = (payload.mcq_count * 1) + (payload.scenario_count * 2)
@@ -598,7 +597,7 @@ def compose_test(payload: TestComposeRequest, db: Session = Depends(get_db)) -> 
         total_marks = sum(q.get("marks", 1) for q in selected_questions)
         q_json = json.dumps(selected_questions, indent=2)
 
-    policy_id = payload.policy_id or found[payload.qids[0]][0].policy_id
+    policy_id = payload.policy_id or bank_policy_id
     assessment = Assessment(
         policy_id=policy_id,
         title=payload.title,

@@ -305,3 +305,29 @@ def test_reports_offline(ctx):
     assert c.get(f"/api/reports/learner/{ctx['learner_id']}", headers=h).status_code == 200
     assert c.post(f"/api/reports/learner/{ctx['learner_id']}/coaching", headers=h, json={}).status_code == 200
     assert c.get("/api/reports/leaderboard", headers=ctx["learner"]).status_code == 200
+
+
+# ── Gateway support routes ───────────────────────────────────────────────────
+def test_whoami_and_internal_routes(ctx):
+    c = ctx["client"]
+    me = c.get("/api/auth/me", headers=ctx["learner"])
+    assert me.status_code == 200 and me.json()["id"] == ctx["learner_id"] and me.json()["role"] == "sales"
+    assert c.get("/api/auth/me").status_code == 401
+    # internal routes take only the service token, never a user's (even an admin's)
+    assert c.get("/api/internal/policies/6", headers=ctx["admin"]).status_code == 403
+    from backend.auth import INTERNAL_TOKEN
+    info = c.get("/api/internal/policies/6", headers={"X-Internal-Token": INTERNAL_TOKEN})
+    assert info.status_code == 200 and info.json()["id"] == 6
+
+
+def test_compose_with_questions_supplied_by_the_gateway(ctx):
+    question = {"qid": "abc123", "type": "MCQ", "question_type": "MCQ", "prompt": "Supplied question?",
+                "options": ["Yes", "No"], "answer": "Yes", "marks": 1, "policy_id": 6}
+    res = ctx["client"].post("/api/tests/compose", headers=ctx["admin"], json={
+        "title": "Supplied", "qids": ["abc123"], "questions": [question], "assigned_users": [ctx["learner_id"]]})
+    assert res.status_code == 200, res.text
+    assert res.json()["policy_id"] == 6
+    mismatch = ctx["client"].post("/api/tests/compose", headers=ctx["admin"], json={
+        "title": "Bad", "qids": ["a", "b"], "questions": [question]})
+    assert mismatch.status_code == 400
+    ctx["client"].delete(f"/api/assessments/{res.json()['id']}", headers=ctx["admin"])
