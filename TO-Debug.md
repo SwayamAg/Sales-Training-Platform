@@ -298,7 +298,162 @@ To fix grounding when migrating to microservices (`pdf-service` + `mcq-gen-servi
 
 ---
 
-## 3. Master Bug & Vulnerability Register
+## 3. Sales Person (Learner) Journey, Architecture & Gaps
+
+### 3.1 The 3-Phase Learner Journey
+
+The sales learner experience is structured into a progressive three-phase learning pathway:
+
+```
+[Phase 1: Watch Videos] ──> [Phase 2: Assessments] ──> [Phase 3: Lead Practice / Roleplay]
+   (Channel-scoped)           (Proctored Tests)             (Live Customer Simulation)
+```
+
+#### Phase 1: Video Learning
+- **Channel Segregation**: Learners only see videos for policies matching their assigned distribution channel (HSBC, Canara, Direct, Agency) via `channel_policy_ids`.
+- **Playback & Progress Tracking**:
+  - Clicking a video opens the preview player (`/generated/asset-{id}-preview.mp4`).
+  - When a video completes, the client calls `POST /api/progress` (`progress_type="video_watched"`), creating a record in `user_progress`.
+- **Phase Completion Rule**: Phase 1 is marked 100% complete only when every available approved video for the learner's channel is watched.
+
+#### Phase 2: Proctored Assessments
+- **Lifecycle & Access States**: Each assessment displays one of six statuses:
+  - `Available to Start`: Window open, test unlocked.
+  - `In Progress`: Started but unsubmitted attempt in progress.
+  - `Completed: Pass / Fail`: Best score recorded; retakes permitted.
+  - `Locked`: Locked by administrator (`is_locked=1`).
+  - `Upcoming`: Current time before `active_window_start`.
+  - `Closed`: Current time past `active_window_end`.
+- **Anti-Cheat & Proctoring Engine**:
+  - Test launches in browser fullscreen mode; right-click, text selection, and clipboard copy are disabled.
+  - Losing focus, switching tabs, or exiting fullscreen triggers a prominent warning modal and increments `cheat_count` via `POST /api/users/{id}/violation`.
+  - A **second violation auto-submits** the test immediately.
+- **Grading & Remediation**:
+  - `POST /api/assessments/submit` scores MCQs (exact match) and Scenarios (keyword rubric match).
+  - Calculates earned marks, pass/fail status against `pass_percent`, and returns personalized video recommendations based on failed questions.
+- **Phase Completion Rule**: Phase 2 is complete when the learner passes at least one assessment.
+
+#### Phase 3: Lead Practice & Roleplay Simulation
+- **Assigned Leads Pool**: Learners view leads assigned to them by trainers (`leads.assigned_to_id == user.id`), showing category (Ultra HNI, Affluent, Mass Market), financial signals (annual income, credit score, vehicle, EPFO status), and inferred protection needs.
+- **Interactive Dialogue Turn** (`POST /api/leads/{id}/chat`):
+  - Learners can type responses or speak using browser speech recognition.
+  - Backend synthesizes customer responses using lead profile parameters (e.g. 45-year-old busy Mumbai business owner).
+  - Falls back to rule-based dialogue in `backend/roleplay.py` if Ollama is unreachable.
+- **Call Conclusion & Scorecard** (`POST /api/leads/{id}/evaluate`):
+  - On ending the call, the backend computes a tri-metric evaluation:
+    - **Product Knowledge (0–100%)**: Accuracy in explaining benefits, riders, and exclusions.
+    - **Persuasion (0–100%)**: Objection handling, value proposition, and closing capability.
+    - **Empathy (0–100%)**: Needs discovery, rapport building, and active listening.
+  - Stores record in `attempts` (`attempt_type="lead_roleplay"`) and updates the learner's overall skill averages.
+
+#### Learner Dashboard & My Insights
+- Displays Phase Progress Banner, **My Tests** card, and calendar of upcoming deadlines.
+- **My Insights** displays the skill triad (radar/gauge), recent test attempt breakdowns, and progress trends over time.
+
+---
+
+### 3.2 Learner-Facing Vulnerabilities & Technical Gaps
+
+| Area | Issue / Vulnerability | Impact on Salesperson | Location |
+|---|---|---|---|
+| **Phase 1 Videos** | Generated MP4 files missing from `generated/` directory | Video player displays broken media or 404 error, blocking Phase 1 completion. | `frontend/app.js`, `generated/` |
+| **Data Privacy** | `GET /api/bootstrap` returns entire platform user list, all leads, and other learners' attempt history | Massive data leak: learners can inspect other employees' test scores, proctoring violations, and customer leads. | `backend/main.py:127` |
+| **Identity Spoofing** | `POST /api/assessments/submit` and `POST /api/leads/{id}/evaluate` take `user_id` from body | Any learner can submit a test attempt or roleplay call on behalf of another learner by altering the request payload. | `backend/main.py:635`, `1155` |
+| **Grading Semantics** | Scenario answers graded purely on keyword presence in rubric (`score_answers` in `services.py`) | Learners can game scenario questions by keyword stuffing without constructing meaningful sentences. | `backend/services.py:658` |
+| **Voice / TTS** | Mic input relies entirely on browser Web Speech API; audio playback depends on server Edge TTS | In non-Chrome browsers or on poor connections, voice roleplay fails, forcing learners to type manually. | `frontend/app.js:2800` |
+
+---
+
+## 4. Database Architecture, Anti-Patterns & Microservices Normalization Plan
+
+### 4.1 Current SQLite Schema Audit (`training.db`)
+
+The current monolith relies on 10 tables managed via SQLAlchemy in `backend/models.py`:
+
+```
+               ┌──────────┐ 1     * ┌───────────────┐
+               │ policies ├─────────┤learning_assets│
+               └────┬─────┘         └───────────────┘
+                    │ 1
+                    │ *
+┌─────────┐ 1    * ┌┴────────────┐ 1    * ┌──────────┐
+│  users  ├────────┤ assessments ├────────┤ attempts │
+└───┬─────┘        └─────────────┘        └──────────┘
+    │ 1
+    │ *
+┌───┴─────────┐
+│    leads    │
+└─────────────┘
+```
+
+| Table Name | Key Columns | Primary Purpose | Architectural Flaws & Anti-Patterns |
+|---|---|---|---|
+| `users` | `id`, `name`, `email`, `role`, `channel`, `password_hash`, `product_knowledge_score`, `persuasion_score`, `empathy_score`, `cheat_count` | User credentials, roles, and aggregate skill scores | Passwords stored with unsalted SHA-256. Aggregate skill scores are denormalized and can drift from `attempts`. |
+| `teams` | `id`, `name`, `channel`, `description` | Sales teams for bulk assignment | Simple entity; fine. |
+| `team_members` | `user_id`, `team_id` | Many-to-many user-team mapping | Standard junction table. |
+| `sales_channels` | `id`, `name` | Distribution channels (HSBC, Canara, etc.) | Redundant; channels are mostly hardcoded strings across tables. |
+| `policies` | `id`, `title`, `product_type`, `category`, `channel`, `summary`, `target_customer`, `suitability_rules`, `source_document_id`, `approval_status`, `assigned_to_users` | Insurance product profiles | JSON fields (`target_customer`, `suitability_rules`, `assigned_to_users`) stored as unparsed `Text` strings. |
+| `documents` | `id`, `filename`, `path`, `extracted_text`, `status` | Source document files and extracted text | `path` stores absolute foreign machine paths (`C:\Users\aditya\...`). `extracted_text` stores entire document in a single unindexed text column with no chunking or page offsets. |
+| `learning_assets` | `id`, `policy_id`, `chapter`, `title`, `asset_type`, `body`, `ai_notes`, `status`, `assigned_to_users` | Polymorphic container for videos, scripts, and question banks | **Major Anti-Pattern**: Reused for totally different entities (`video_package`, `trainer_script`, `question_bank`). Questions stored inside `body` as a giant JSON array of 300+ items with fragile synthetic string IDs (`"52_0"`). |
+| `assessments` | `id`, `policy_id`, `title`, `channel`, `pass_percent`, `duration_minutes`, `questions_json`, `is_locked`, `active_window_start`, `active_window_end`, `assigned_to_users` | Tests and quizzes | Questions stored as a raw JSON string (`questions_json`), duplicating question bank data. |
+| `attempts` | `id`, `user_id`, `assessment_id`, `attempt_type`, `score_percent`, `product_knowledge_score`, `persuasion_score`, `empathy_score`, `answers_json`, `ai_feedback`, `proctor_warnings`, `duration_seconds` | Learner assessment & roleplay submissions | Polymorphic table handling both written assessments and roleplay calls. Answers and feedback stored as unvalidated JSON text. |
+| `leads` | `id`, `name`, `annual_income`, `cibil_score`, `category`, `family_profile`, `vehicle_profile`, `assigned_to_id`, `ai_guidance` | Practice customer leads for roleplay | Financial values stored as unformatted integers. AI strategy stored as unstructured text. |
+| `user_progress` | `id`, `user_id`, `asset_id`, `progress_type` | Tracks completed videos | Simple event log. |
+| `test_progress` | `id`, `user_id`, `assessment_id`, `status`, `best_score` | Learner test attempt summary | Partially duplicates aggregate data from `attempts`. |
+
+---
+
+### 4.2 Database Partitioning & Normalization Plan for Microservices
+
+When breaking the monolith into microservices, the database will migrate from a single SQLite file (`training.db`) to **PostgreSQL with `pgvector`**, partitioned by service domain:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                            TARGET POSTGRESQL ARCHITECTURE                       │
+├─────────────────┬─────────────────┬──────────────────┬──────────────────────────┤
+│ Service         │ Dedicated Schema│ Tables           │ Key Enhancements         │
+├─────────────────┼─────────────────┼──────────────────┼──────────────────────────┤
+│ core-auth       │ auth_schema     │ users, teams,    │ bcrypt/Argon2 password   │
+│                 │                 │ team_members,    │ hashing, JWT session     │
+│                 │                 │ channels         │ revocation, RBAC roles   │
+├─────────────────┼─────────────────┼──────────────────┼──────────────────────────┤
+│ pdf-service     │ document_schema │ documents,       │ pgvector embeddings      │
+│                 │                 │ document_chunks  │ (1536/384 dim), page no, │
+│                 │                 │                  │ content hash, S3 URI     │
+├─────────────────┼─────────────────┼──────────────────┼──────────────────────────┤
+│ mcq-gen-service │ question_schema │ questions,       │ Normalized SQL table:    │
+│                 │                 │ question_reviews │ UUID primary key, JSONB  │
+│                 │                 │                  │ options, rubric, topic   │
+├─────────────────┼─────────────────┼──────────────────┼──────────────────────────┤
+│ assessment-     │ assessment_     │ assessments,     │ Relational question      │
+│ engine          │ schema          │ test_questions,  │ mapping, secure attempt  │
+│                 │                 │ attempts,        │ logging, audit trail     │
+│                 │                 │ proctor_logs     │                          │
+├─────────────────┼─────────────────┼──────────────────┼──────────────────────────┤
+│ roleplay-       │ roleplay_schema │ leads,           │ Conversation history     │
+│ service         │                 │ lead_assignments,│ transcripts, tri-metric  │
+│                 │                 │ call_sessions,   │ scorecards               │
+│                 │                 │ scorecards       │                          │
+├─────────────────┼─────────────────┼──────────────────┼──────────────────────────┤
+│ analytics-      │ analytics_schema│ learner_metrics, │ Materialized views for   │
+│ service         │                 │ channel_metrics, │ instant executive and    │
+│                 │                 │ coaching_logs    │ deep-dive reports        │
+└─────────────────┴─────────────────┴──────────────────┴──────────────────────────┘
+```
+
+#### Key Database Schema Improvements:
+1. **Normalized `questions` Table**:
+   - Replaces the fragile JSON blob inside `LearningAsset.body`.
+   - Schema: `id (UUID)`, `policy_id (FK)`, `channel`, `topic`, `type (MCQ|TF|Scenario)`, `prompt (Text)`, `options (JSONB)`, `answer (Text)`, `rubric (JSONB)`, `marks (Int)`, `difficulty`, `status (Pending|Approved|Rejected)`, `source_chunk_id (FK to document_chunks)`.
+2. **Chunked & Vectorized `document_chunks` Table**:
+   - Stores 500-token semantic chunks extracted by `pdf-service`.
+   - Schema: `id (UUID)`, `document_id (FK)`, `page_number (Int)`, `chunk_index (Int)`, `content (Text)`, `embedding (vector(384))`, `section_heading (Text)`.
+3. **Decoupled `attempts` into `test_attempts` and `roleplay_sessions`**:
+   - Eliminates polymorphic column confusion between written assessments and live roleplay phone calls.
+
+---
+
+## 5. Master Bug & Vulnerability Register
 
 | ID | Domain | Severity | Bug / Vulnerability Description | Location |
 |---|---|---|---|---|
@@ -315,7 +470,7 @@ To fix grounding when migrating to microservices (`pdf-service` + `mcq-gen-servi
 
 ---
 
-## 4. Microservices Architecture Decomposition Blueprint
+## 6. Microservices Architecture Decomposition Blueprint
 
 ```
                       ┌────────────────────────────────────────┐
@@ -368,7 +523,7 @@ To fix grounding when migrating to microservices (`pdf-service` + `mcq-gen-servi
 
 ---
 
-## 5. Next Steps
+## 7. Next Steps & Implementation Roadmap
 
 When you are ready to begin implementation, we can execute the migration step by step:
 1. **Fix Security & Path Bugs First**: Take the learner id from the token on assessment submit / call evaluate, and resolve the hardcoded PDF paths in `training.db`.
