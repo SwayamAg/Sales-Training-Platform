@@ -1,0 +1,43 @@
+from pathlib import Path
+from typing import List
+from pydantic import AliasChoices, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+SERVICE_DIR = Path(__file__).resolve().parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_prefix="GATEWAY_", extra="ignore")
+
+    service_name: str = "api-gateway"
+    port: int = 8000
+    host: str = "127.0.0.1"
+    project_root: Path = PROJECT_ROOT
+    db_path: Path = SERVICE_DIR / "data" / "gateway.db"
+
+    # Upstreams. The monolith moves off :8000, which the gateway now owns.
+    monolith_url: str = "http://127.0.0.1:8010"
+    pdf_service_url: str = "http://127.0.0.1:8002"
+    mcq_service_url: str = "http://127.0.0.1:8003"
+    video_service_url: str = "http://127.0.0.1:8004"
+    upstream_timeout: float = 300.0  # AI generation can take minutes
+
+    # Same signing secret as the monolith (TRAINING_AUTH_SECRET or .auth_secret); used to
+    # derive the service token for the monolith's /api/internal routes
+    auth_secret: str = Field("", validation_alias=AliasChoices("GATEWAY_AUTH_SECRET", "TRAINING_AUTH_SECRET"))
+    identity_cache_seconds: float = 30.0
+
+    cors_origins: List[str] = ["*"]
+    render_poll_seconds: float = 5.0
+    import_legacy_questions_on_start: bool = True
+    # Grounded content made when an upload asks for "generate now"
+    auto_questions: int = 10
+    auto_video_modules: int = 3
+
+    def init_dirs(self):
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+
+settings = Settings()
+settings.init_dirs()

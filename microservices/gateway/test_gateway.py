@@ -1,0 +1,285 @@
+"""End-to-end gateway suite: the frontend's calls through the gateway to every service.
+
+Everything runs in this process on temporary storage: the monolith (on a copy of
+training.db), pdf-service, mcq-gen-service, video-gen-service (real render workers,
+silent narration) and the gateway in front. No LLM, no network.
+
+    python -m pytest microservices/gateway/test_gateway.py
+"""
+import asyncio
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+TMP = Path(tempfile.mkdtemp(prefix="gateway_test_"))
+shutil.copy(ROOT / "training.db", TMP / "training.db")
+for folder in ("uploads", "generated", "pdf"):
+    (TMP / folder).mkdir()
+os.environ["TRAINING_DATABASE_URL"] = f"sqlite:///{(TMP / 'training.db').as_posix()}"
+os.environ["TRAINING_UPLOAD_DIR"] = str(TMP / "uploads")
+os.environ["TRAINING_GENERATED_DIR"] = str(TMP / "generated")
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from backend.auth import create_token  # noqa: E402
+from backend.config import get_settings  # noqa: E402
+from backend.database import SessionLocal  # noqa: E402
+from backend.main import app as monolith_app  # noqa: E402
+from backend.models import LearningAsset, User  # noqa: E402
+from microservices.gateway import upstreams  # noqa: E402
+from microservices.gateway.config import settings as gateway_settings  # noqa: E402
+from microservices.gateway.main import app as gateway_app  # noqa: E402
+from microservices.mcq_gen_service import retrieval as mcq_retrieval, storage as mcq_storage  # noqa: E402
+from microservices.mcq_gen_service.config import settings as mcq_settings  # noqa: E402
+from microservices.mcq_gen_service.main import app as mcq_app  # noqa: E402
+from microservices.pdf_service import storage as pdf_storage  # noqa: E402
+from microservices.pdf_service.config import settings as pdf_settings  # noqa: E402
+from microservices.pdf_service.main import app as pdf_app  # noqa: E402
+from microservices.video_gen_service import main as video_main  # noqa: E402
+from microservices.video_gen_service.config import settings as video_settings  # noqa: E402
+
+if TMP.as_posix() not in get_settings().database_url:
+    pytest.skip("backend was already imported against the real database", allow_module_level=True)
+
+BROCHURE = ROOT / "uploads" / "promise4future-product-brochure-1.pdf"
+REAL_BROCHURE_POLICY = 6  # policies 4 and 5 point at the platform spec PDF (BUG-17)
+
+
+class ThreadedTransport(httpx.AsyncBaseTransport):
+    """Calls an app running inside a TestClient (so its startup / lifespan has run) from async code."""
+
+    def __init__(self, client: TestClient):
+        self.client = client
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        body = await request.aread()
+        sync_request = httpx.Request(request.method, request.url, headers=request.headers, content=body)
+        response = await asyncio.to_thread(self.client._transport.handle_request, sync_request)
+        content = await asyncio.to_thread(response.read)
+        # an unread stream, as from the network (content= would be pre-read and break streaming proxies)
+        return httpx.Response(response.status_code, headers=response.headers, stream=httpx.ByteStream(content))
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    pdf_settings.upload_dir = TMP / "pdf"
+    pdf_storage.DB_FILE = TMP / "pdf_service.db"
+    pdf_storage.init_db()
+
+    mcq_settings.db_path = TMP / "mcq_service.db"
+    mcq_settings.legacy_db_path = TMP / "training.db"
+    mcq_settings.llm_enabled = False
+    mcq_storage.init_db()
+    mcq_retrieval.set_transport(httpx.ASGITransport(app=pdf_app))
+
+    video_settings.db_path = TMP / "video_service.db"
+    video_settings.generated_dir = TMP / "generated"
+    video_settings.legacy_db_path = TMP / "training.db"
+    video_settings.tts_engines = ["silent"]
+    video_settings.llm_enabled = False
+    video_main.pdf_transport = httpx.ASGITransport(app=pdf_app)
+
+    gateway_settings.db_path = TMP / "gateway.db"
+    gateway_settings.render_poll_seconds = 0.5
+
+    with TestClient(monolith_app) as monolith, TestClient(video_main.app) as video:
+        upstreams.TRANSPORTS.update({
+            "monolith": ThreadedTransport(monolith), "video": ThreadedTransport(video),
+            "pdf": httpx.ASGITransport(app=pdf_app), "mcq": httpx.ASGITransport(app=mcq_app)})
+        with TestClient(gateway_app) as gateway:
+            db = SessionLocal()
+            try:
+                admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
+                learner = db.query(User).filter(User.role == "sales", User.active == 1).first()
+                yield {"gw": gateway, "monolith": monolith,
+                       "admin": {"Authorization": f"Bearer {create_token(admin)}"},
+                       "learner": {"Authorization": f"Bearer {create_token(learner)}"},
+                       "admin_token": create_token(admin), "learner_id": learner.id}
+            finally:
+                db.close()
+    upstreams.TRANSPORTS.clear()
+    mcq_retrieval.set_transport(None)
+    video_main.pdf_transport = None
+    shutil.rmtree(TMP, ignore_errors=True)
+
+
+def bank(ctx) -> list:
+    data = ctx["gw"].get("/api/bootstrap", headers=ctx["admin"]).json()
+    return [q for a in data["assets"] if a["asset_type"] == "question_bank" for q in json.loads(a["body"])]
+
+
+def wait_until(check, timeout=120, every=0.5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = check()
+        if value:
+            return value
+        time.sleep(every)
+    raise AssertionError("condition not met in time")
+
+
+def asset_body(asset_id: int) -> dict:
+    db = SessionLocal()
+    try:
+        return json.loads(db.get(LearningAsset, asset_id).body)
+    finally:
+        db.close()
+
+
+# ── Routing & access ─────────────────────────────────────────────────────────
+def test_health_reaches_every_service(ctx):
+    data = ctx["gw"].get("/gateway/health").json()
+    assert data["status"] == "healthy", data
+
+
+def test_monolith_routes_and_frontend_are_proxied(ctx):
+    gw = ctx["gw"]
+    assert gw.get("/").status_code == 200 and "<html" in gw.get("/").text.lower()
+    assert gw.get("/api/users", headers=ctx["admin"]).status_code == 200
+    assert gw.get("/api/users", headers=ctx["learner"]).status_code == 403
+    pdf = gw.get(f"/api/policies/{REAL_BROCHURE_POLICY}/pdf", params={"token": ctx["admin_token"]})
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+
+
+def test_access_control(ctx):
+    gw = ctx["gw"]
+    assert gw.get("/api/bootstrap").status_code == 401
+    assert gw.post("/api/question-bank/delete-bulk", json={"qids": ["52_0"]}, headers=ctx["learner"]).status_code == 403
+    assert gw.post("/api/content/module", json={"policy_id": 6, "topic": "loan"}, headers=ctx["learner"]).status_code == 403
+    # internal routes are unreachable through the gateway, even with a guessed token
+    assert gw.get("/api/internal/policies/6", headers={"X-Internal-Token": "guess"}).status_code == 404
+    # and the monolith refuses user tokens on them
+    assert ctx["monolith"].get("/api/internal/policies/6", headers=ctx["admin"]).status_code == 403
+
+
+# ── Question bank ────────────────────────────────────────────────────────────
+def test_bootstrap_serves_the_bank_from_mcq_service(ctx):
+    # the 340 legacy questions minus 12 placeholders, imported in the background at gateway start
+    def imported():
+        qs = bank(ctx)
+        return qs if len(qs) == 328 else None
+    questions = wait_until(imported, timeout=30)
+    assert not any("Option A is correct" in json.dumps(q) for q in questions)
+    assert all(q["qid"] and q["review_status"] for q in questions)
+    learner = ctx["gw"].get("/api/bootstrap", headers=ctx["learner"]).json()
+    assert all(a["body"] == "[]" for a in learner["assets"] if a["asset_type"] == "question_bank"), "answers leak to learners"
+
+
+def test_manual_question_lifecycle(ctx):
+    gw, h = ctx["gw"], ctx["admin"]
+    added = gw.post("/api/questions/add", headers=h, json={"policy_id": REAL_BROCHURE_POLICY, "channel": "HSBC", "question": {
+        "type": "MCQ", "question_type": "MCQ", "prompt": "Gateway: how long is the free-look period?",
+        "options": ["15 days", "30 days", "45 days"], "answer": "30 days", "correct_answer": "30 days"}})
+    assert added.status_code == 200, added.text
+    qid = added.json()["qid"]
+    mine = next(q for q in bank(ctx) if q["qid"] == qid)
+    assert mine["review_status"] == "Approved" and mine["policy_title"] == "test"
+
+    assert gw.put(f"/api/questions/{qid}", json={"answer": "99 days"}, headers=h).status_code == 400
+    edited = gw.put(f"/api/questions/{qid}", json={"answer": "15 days", "review_status": "Rejected"}, headers=h).json()
+    assert edited["question"]["answer"] == "15 days" and edited["question"]["review_status"] == "Rejected"
+    assert gw.post("/api/question-bank/review", json={"items": [{"qid": qid, "review_status": "Approved"}]}, headers=h).json()["updated"] == 1
+    assert gw.post("/api/question-bank/bulk-update", json={"qids": [qid], "channel": "Agency"}, headers=h).json()["updated"] == 1
+    assert next(q for q in bank(ctx) if q["qid"] == qid)["channel"] == "Agency"
+    assert gw.post("/api/question-bank/delete-bulk", json={"qids": [qid]}, headers=h).json()["deleted"] == 1
+    assert not any(q["qid"] == qid for q in bank(ctx))
+
+
+def test_generate_batch_is_grounded_in_the_policy_document(ctx):
+    gw, h = ctx["gw"], ctx["admin"]
+    res = gw.post("/api/questions/generate-batch", headers=h, json={
+        "policy_id": REAL_BROCHURE_POLICY, "channel": "HSBC", "count": 4, "types": ["MCQ", "TrueFalse"], "difficulty": "Medium"})
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["added"] == 4 and data["engine_used"] == "template"
+    assert all(q["qid"] and q["review_status"] == "Needs Review" and q["citation_text"] for q in data["questions"])
+    assert {q["qid"] for q in data["questions"]} <= {q["qid"] for q in bank(ctx)}
+    # no document to ground on: refused, not padded
+    assert gw.post("/api/questions/generate-batch", headers=h, json={"policy_id": 0, "channel": "HSBC"}).status_code == 400
+    assert gw.post("/api/questions/generate-batch", headers=h, json={"policy_id": 4, "channel": "HSBC"}).status_code == 422
+
+
+def test_compose_mixes_legacy_and_new_questions_and_grades(ctx):
+    gw, admin = ctx["gw"], ctx["admin"]
+    legacy = next(q for q in bank(ctx) if q["qid"] == "52_0")
+    new = gw.post("/api/questions/add", headers=admin, json={"policy_id": REAL_BROCHURE_POLICY, "channel": "HSBC", "question": {
+        "type": "MCQ", "question_type": "MCQ", "prompt": "Gateway compose: minimum loan amount?",
+        "options": ["Rs. 10,000", "Rs. 20,000", "Rs. 40,000"], "answer": "Rs. 20,000"}}).json()
+    body = {"title": "Gateway Test", "qids": ["52_0", new["qid"]], "assigned_users": [ctx["learner_id"]],
+            "pass_percent": 50, "duration_minutes": 10,
+            "questions": [{"prompt": "forged", "options": ["a"], "answer": "a"}] * 2}  # must be ignored
+    composed = gw.post("/api/tests/compose", headers=admin, json=body)
+    assert composed.status_code == 200, composed.text
+    assessment_id = composed.json()["id"]
+
+    paper = gw.get(f"/api/assessments/{assessment_id}/questions", params={"user_id": ctx["learner_id"]}, headers=ctx["learner"]).json()
+    assert [q["prompt"] for q in paper["questions"]] == [legacy["prompt"], "Gateway compose: minimum loan amount?"]
+    graded = gw.post("/api/assessments/submit", headers=ctx["learner"], json={
+        "user_id": ctx["learner_id"], "assessment_id": assessment_id, "answers": {"0": "wrong", "1": "Rs. 20,000"}})
+    assert graded.status_code == 200 and graded.json()["score_percent"] == 50.0
+
+    missing = gw.post("/api/tests/compose", headers=admin, json={**body, "qids": ["nope"]})
+    assert missing.status_code == 404
+
+
+# ── Video ────────────────────────────────────────────────────────────────────
+def test_content_module_creates_assets_and_render_result_is_written_back(ctx):
+    gw = ctx["gw"]
+    res = gw.post("/api/content/module", headers=ctx["admin"], json={
+        "policy_id": REAL_BROCHURE_POLICY, "topic": "policy loan", "voice": "indian", "render_video": True})
+    assert res.status_code == 200, res.text
+    module = res.json()
+    assert module["render_status"] == "Processing" and module["engine_used"] == "template"
+    assert any("20,000" in p for p in module["talking_points"])
+
+    body = wait_until(lambda: (b := asset_body(module["video_asset_id"]))["render_status"] != "Processing" and b)
+    assert body["render_status"] == "Preview Ready" and body["audio_status"] == "No TTS voice"
+    assert body["preview_video_url"] == f"/generated/asset-{module['video_asset_id']}-preview.mp4"
+    video = gw.get(body["preview_video_url"])
+    assert video.status_code == 200 and video.headers["content-type"] == "video/mp4"
+    assets = {a["id"]: a for a in gw.get("/api/bootstrap", headers=ctx["admin"]).json()["assets"]}
+    assert assets[module["video_asset_id"]]["video_missing"] is False
+    assert assets[module["script_asset_id"]]["asset_type"] == "trainer_script"
+
+
+def test_rerender_returns_immediately(ctx):
+    started = time.monotonic()
+    res = ctx["gw"].post("/api/assets/40/render-video", headers=ctx["admin"])
+    assert res.status_code == 200 and time.monotonic() - started < 5
+    assert res.json()["render_status"] == "Processing"
+    body = wait_until(lambda: (b := asset_body(40))["render_status"] != "Processing" and b)
+    assert body["render_status"] == "Preview Ready"
+
+
+# ── Upload with grounded auto-generation ─────────────────────────────────────
+def test_upload_generates_grounded_content_instead_of_hardcoded_chapters(ctx):
+    gw, h = ctx["gw"], ctx["admin"]
+    before = len(bank(ctx))
+    res = gw.post("/api/documents/upload", headers=h,
+                  files={"file": ("p4f-copy.pdf", BROCHURE.read_bytes(), "application/pdf")},
+                  data={"content_name": "Promise4Future (gateway)", "channel": "Canara", "auto_generate": "true"})
+    assert res.status_code == 200, res.text
+    created = res.json()
+    assert created["auto_generation"] == "queued"
+    run = wait_until(lambda: (r := gw.get(created["auto_generation_status_url"], headers=h).json())["status"] in ("done", "failed") and r, timeout=240)
+    assert run["status"] == "done", run
+    assert run["detail"]["questions"]["added"] == 10
+    assert len(run["detail"]["modules"]) == 3
+
+    db = SessionLocal()
+    try:
+        titles = [a.title for a in db.query(LearningAsset).filter(LearningAsset.policy_id == created["policy_id"]).all()]
+    finally:
+        db.close()
+    assert not any("Life Insurance Need and Product Positioning" in t for t in titles), "hardcoded curriculum came back"
+    assert sum(t.startswith("Module ") for t in titles) == 3
+    assert len(bank(ctx)) == before + 10

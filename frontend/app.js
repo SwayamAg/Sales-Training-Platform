@@ -264,7 +264,7 @@ async function rerenderVideo(assetId, btn) {
   try {
     await api(`/assets/${assetId}/render-video`, { method: 'POST' });
     await loadData();
-    toast('Preview video rendered', 'success');
+    toast('Preview render started; it will be ready in under a minute', 'success');
     renderVideoApproval();
   } catch (e) {
     toast('Render failed: ' + e.message, 'error');

@@ -1,15 +1,26 @@
 @echo off
 title Canara HSBC Life - Sales Training Platform
 color 1F
+cd /d "%~dp0"
 echo.
 echo  ====================================================
 echo   CANARA HSBC LIFE — Sales Training Platform v3.0
 echo  ====================================================
 echo.
-echo  Starting FastAPI backend server...
-echo  Open browser at: http://127.0.0.1:8000
+echo  Starting services (each in its own window):
+echo    pdf-service        http://127.0.0.1:8002
+echo    mcq-gen-service    http://127.0.0.1:8003
+echo    video-gen-service  http://127.0.0.1:8004
+echo    monolith backend   http://127.0.0.1:8010
+echo    API gateway        http://127.0.0.1:8000   ^<-- open this one
 echo.
-echo  Press Ctrl+C to stop the server.
+start "pdf-service :8002" cmd /k python -m uvicorn microservices.pdf_service.main:app --host 127.0.0.1 --port 8002
+start "mcq-gen-service :8003" cmd /k python -m uvicorn microservices.mcq_gen_service.main:app --host 127.0.0.1 --port 8003
+start "video-gen-service :8004" cmd /k python -m uvicorn microservices.video_gen_service.main:app --host 127.0.0.1 --port 8004
+start "monolith :8010" cmd /k python -m uvicorn backend.main:app --host 127.0.0.1 --port 8010
+timeout /t 5 /nobreak >nul
+echo  Open your browser at: http://127.0.0.1:8000
+echo  Press Ctrl+C to stop the gateway (close the other windows to stop the services).
 echo.
-uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn microservices.gateway.main:app --host 127.0.0.1 --port 8000
 pause
