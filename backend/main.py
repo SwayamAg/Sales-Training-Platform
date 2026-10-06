@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from .ai import ai_service
 from .auth import auth_middleware, create_token
 from .roleplay import fallback_customer_reply, heuristic_call_scores
-from .config import get_settings
+from .config import ROOT_DIR, get_settings
 from .database import Base, engine, get_db, SessionLocal
 from .models import Assessment, Attempt, Document, Lead, LearningAsset, Policy, User, UserProgress, SalesChannel, Team
 from .schemas import (
@@ -266,9 +266,22 @@ def get_policy_pdf(policy_id: int, db: Session = Depends(get_db)):
     if not policy or not policy.source_document_id:
         raise HTTPException(status_code=404, detail="PDF not found")
     doc = db.get(Document, policy.source_document_id)
-    if not doc or not Path(doc.path).exists():
+    if not doc:
         raise HTTPException(status_code=404, detail="PDF not found on disk")
-    return FileResponse(doc.path, media_type="application/pdf", filename=doc.filename)
+
+    doc_p = Path(doc.path)
+    if doc_p.is_file():
+        target_path = doc_p
+    elif (ROOT_DIR / doc.path).is_file():
+        target_path = ROOT_DIR / doc.path
+    elif (settings.upload_dir / doc_p.name).is_file():
+        target_path = settings.upload_dir / doc_p.name
+    elif (settings.upload_dir / doc.filename).is_file():
+        target_path = settings.upload_dir / doc.filename
+    else:
+        raise HTTPException(status_code=404, detail=f"PDF not found on disk: {doc.filename}")
+
+    return FileResponse(str(target_path), media_type="application/pdf", filename=doc.filename)
 
 @app.post("/api/policies/{policy_id}/approve")
 def approve_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
@@ -633,7 +646,14 @@ def assign_assessment(assessment_id: int, payload: AssessmentAssignRequest, db: 
 
 # ─── Assessments (learner) ────────────────────────────────────────────────────
 @app.post("/api/assessments/submit")
-async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get_db)) -> dict:
+async def submit_assessment(payload: AssessmentSubmit, request: Request, db: Session = Depends(get_db)) -> dict:
+    auth_user_id = getattr(request.state, "user_id", None)
+    auth_role = getattr(request.state, "role", None)
+    effective_user_id = auth_user_id if (auth_role != "admin" or not payload.user_id) else payload.user_id
+    if not effective_user_id:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+    payload.user_id = effective_user_id
+
     assessment = db.get(Assessment, payload.assessment_id)
     if not assessment:
         raise HTTPException(status_code=404, detail="Assessment not found")
@@ -1153,7 +1173,14 @@ async def roleplay_chat(lead_id: int, payload: RoleplayChatRequest, db: Session 
 
 
 @app.post("/api/leads/{lead_id}/evaluate")
-async def roleplay_evaluate(lead_id: int, payload: RoleplayEvaluateRequest, db: Session = Depends(get_db)) -> dict:
+async def roleplay_evaluate(lead_id: int, payload: RoleplayEvaluateRequest, request: Request, db: Session = Depends(get_db)) -> dict:
+    auth_user_id = getattr(request.state, "user_id", None)
+    auth_role = getattr(request.state, "role", None)
+    effective_user_id = auth_user_id if (auth_role != "admin" or not payload.user_id) else payload.user_id
+    if not effective_user_id:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+    payload.user_id = effective_user_id
+
     lead = db.get(Lead, lead_id)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")

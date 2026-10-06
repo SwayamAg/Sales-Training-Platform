@@ -65,6 +65,7 @@ logs/
 uploads/
 generated/
 temp/
+scratch/
 
 
 # Generated videos and audio

@@ -8,6 +8,7 @@ from pypdf import PdfReader
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .ai import ai_service
+from .config import ROOT_DIR
 from .models import Assessment, Document, Lead, LearningAsset, Policy, User
 from .video import build_video_package, render_preview_video
 
@@ -128,7 +129,11 @@ async def ingest_policy_pdf(
     background_tasks = None,
 ) -> dict:
     text = clean_pdf_text(extract_pdf_text(path))
-    document = Document(filename=filename, path=str(path), extracted_text=text, status="Processed")
+    try:
+        rel_path = str(path.relative_to(ROOT_DIR))
+    except ValueError:
+        rel_path = f"uploads/{path.name}"
+    document = Document(filename=filename, path=rel_path, extracted_text=text, status="Processed")
     db.add(document)
     db.commit()
 
