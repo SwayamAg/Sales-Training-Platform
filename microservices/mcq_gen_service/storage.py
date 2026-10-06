@@ -1,0 +1,200 @@
+"""Normalized question bank (one row per question) replacing the JSON blobs in learning_assets.body.
+
+Mirrors question_schema.questions in TO-Debug.md §4.3; SQLite for the prototype."""
+import json
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+
+from .config import settings
+from .questions import fingerprint
+
+COLUMNS = [
+    "id", "legacy_qid", "document_id", "policy_id", "policy_title", "channel", "topic",
+    "question_type", "prompt", "options", "answer", "correct_index", "rubric", "ideal_answer",
+    "explanation", "difficulty", "marks", "status", "source", "source_chunk_id", "page_number",
+    "citation_text", "fingerprint", "created_by", "created_at", "updated_at",
+]
+JSON_COLUMNS = ("options", "rubric")
+EDITABLE = {"prompt", "options", "answer", "correct_index", "rubric", "ideal_answer", "explanation",
+            "topic", "difficulty", "marks", "channel", "status"}
+
+
+@contextmanager
+def _connect() -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(str(settings.db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db():
+    with _connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS questions (
+                id TEXT PRIMARY KEY,
+                legacy_qid TEXT UNIQUE,
+                document_id TEXT,
+                policy_id INTEGER,
+                policy_title TEXT,
+                channel TEXT NOT NULL DEFAULT 'All',
+                topic TEXT NOT NULL DEFAULT 'General',
+                question_type TEXT NOT NULL CHECK (question_type IN ('MCQ', 'TrueFalse', 'Scenario', 'Short Answer')),
+                prompt TEXT NOT NULL,
+                options TEXT NOT NULL DEFAULT '[]',
+                answer TEXT NOT NULL,
+                correct_index INTEGER,
+                rubric TEXT NOT NULL DEFAULT '[]',
+                ideal_answer TEXT,
+                explanation TEXT,
+                difficulty TEXT NOT NULL DEFAULT 'Medium' CHECK (difficulty IN ('Easy', 'Medium', 'Hard')),
+                marks INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'Needs Review' CHECK (status IN ('Needs Review', 'Approved', 'Rejected')),
+                source TEXT NOT NULL,
+                source_chunk_id TEXT,
+                page_number INTEGER,
+                citation_text TEXT,
+                fingerprint TEXT NOT NULL,
+                created_by TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        for column in ("document_id", "policy_id", "status", "channel", "topic", "fingerprint"):
+            conn.execute(f"CREATE INDEX IF NOT EXISTS idx_questions_{column} ON questions({column})")
+
+
+init_db()
+
+
+def _now() -> str:
+    return datetime.utcnow().isoformat(timespec="seconds") + "Z"
+
+
+def _row(row: sqlite3.Row) -> Dict[str, Any]:
+    d = dict(row)
+    for column in JSON_COLUMNS:
+        d[column] = json.loads(d[column] or "[]")
+    d.pop("fingerprint", None)
+    return d
+
+
+def _lookup_clause(ids: Iterable[str]) -> Tuple[str, List[str]]:
+    """Questions are addressable by their UUID or by their old monolith qid ("52_0")."""
+    ids = list(ids)
+    marks = ",".join("?" for _ in ids)
+    return f"(id IN ({marks}) OR legacy_qid IN ({marks}))", ids + ids
+
+
+class QuestionStorage:
+    @staticmethod
+    def insert_many(questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        now = _now()
+        rows = []
+        for q in questions:
+            row = {c: q.get(c) for c in COLUMNS}
+            row["id"] = row["id"] or uuid.uuid4().hex
+            row["fingerprint"] = fingerprint(q["prompt"], q["answer"])
+            row["created_at"] = row["created_at"] or now
+            row["updated_at"] = now
+            for column in JSON_COLUMNS:
+                row[column] = json.dumps(q.get(column) or [])
+            rows.append(row)
+        with _connect() as conn:
+            conn.executemany(
+                f"INSERT INTO questions ({','.join(COLUMNS)}) VALUES ({','.join('?' for _ in COLUMNS)})",
+                [[r[c] for c in COLUMNS] for r in rows])
+        return QuestionStorage.get_many([r["id"] for r in rows])
+
+    @staticmethod
+    def get(question_id: str) -> Optional[Dict[str, Any]]:
+        found = QuestionStorage.get_many([question_id])
+        return found[0] if found else None
+
+    @staticmethod
+    def get_many(ids: List[str]) -> List[Dict[str, Any]]:
+        if not ids:
+            return []
+        clause, params = _lookup_clause(ids)
+        with _connect() as conn:
+            rows = conn.execute(f"SELECT * FROM questions WHERE {clause}", params).fetchall()
+        by_key = {}
+        for r in rows:
+            by_key[r["id"]] = r
+            if r["legacy_qid"]:
+                by_key[r["legacy_qid"]] = r
+        # Keep the caller's order
+        return [_row(by_key[i]) for i in dict.fromkeys(ids) if i in by_key]
+
+    @staticmethod
+    def list(filters: Dict[str, Any], limit: int = 50, offset: int = 0) -> Tuple[int, List[Dict[str, Any]]]:
+        where, params = [], []
+        for column in ("status", "channel", "document_id", "policy_id", "question_type", "difficulty", "topic", "source"):
+            if filters.get(column) is not None:
+                where.append(f"{column} = ?")
+                params.append(filters[column])
+        if filters.get("search"):
+            where.append("LOWER(prompt) LIKE ?")
+            params.append(f"%{filters['search'].lower()}%")
+        sql_where = f"WHERE {' AND '.join(where)}" if where else ""
+        with _connect() as conn:
+            total = conn.execute(f"SELECT COUNT(*) FROM questions {sql_where}", params).fetchone()[0]
+            rows = conn.execute(
+                f"SELECT * FROM questions {sql_where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                params + [limit, offset]).fetchall()
+        return total, [_row(r) for r in rows]
+
+    @staticmethod
+    def update(question_id: str, changes: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        current = QuestionStorage.get(question_id)
+        if not current:
+            return None
+        changes = {k: v for k, v in changes.items() if k in EDITABLE}
+        if not changes:
+            return current
+        merged = {**current, **changes}
+        sets = {k: (json.dumps(v) if k in JSON_COLUMNS else v) for k, v in changes.items()}
+        sets["fingerprint"] = fingerprint(merged["prompt"], merged["answer"])
+        sets["updated_at"] = _now()
+        with _connect() as conn:
+            conn.execute(f"UPDATE questions SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
+                         list(sets.values()) + [current["id"]])
+        return QuestionStorage.get(current["id"])
+
+    @staticmethod
+    def bulk_update(ids: List[str], status: Optional[str], channel: Optional[str]) -> int:
+        sets = {k: v for k, v in (("status", status), ("channel", channel)) if v is not None}
+        sets["updated_at"] = _now()
+        clause, params = _lookup_clause(ids)
+        with _connect() as conn:
+            cur = conn.execute(f"UPDATE questions SET {', '.join(f'{k} = ?' for k in sets)} WHERE {clause}",
+                               list(sets.values()) + params)
+            return cur.rowcount
+
+    @staticmethod
+    def delete_many(ids: List[str]) -> int:
+        clause, params = _lookup_clause(ids)
+        with _connect() as conn:
+            return conn.execute(f"DELETE FROM questions WHERE {clause}", params).rowcount
+
+    @staticmethod
+    def fingerprints_for_document(document_id: str) -> Set[str]:
+        with _connect() as conn:
+            rows = conn.execute("SELECT fingerprint FROM questions WHERE document_id = ?", (document_id,)).fetchall()
+        return {r[0] for r in rows}
+
+    @staticmethod
+    def existing_legacy_qids() -> Set[str]:
+        with _connect() as conn:
+            rows = conn.execute("SELECT legacy_qid FROM questions WHERE legacy_qid IS NOT NULL").fetchall()
+        return {r[0] for r in rows}
+
+    @staticmethod
+    def count() -> int:
+        with _connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0]
