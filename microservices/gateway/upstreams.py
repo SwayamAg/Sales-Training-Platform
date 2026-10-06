@@ -22,10 +22,11 @@ class Upstreams:
         self.video = client("video", settings.video_service_url)
         self.assessment = client("assessment", settings.assessment_service_url)
         self.roleplay = client("roleplay", settings.roleplay_service_url)
+        self.analytics = client("analytics", settings.analytics_service_url)
         self._internal_token: Optional[str] = None
 
     async def aclose(self) -> None:
-        for c in (self.monolith, self.pdf, self.mcq, self.video, self.assessment, self.roleplay):
+        for c in (self.monolith, self.pdf, self.mcq, self.video, self.assessment, self.roleplay, self.analytics):
             await c.aclose()
 
     def internal_headers(self) -> Dict[str, str]:

@@ -1,0 +1,104 @@
+"""analytics-service: executive and learner reports, coaching, the learner's phases and progress,
+and the leaderboard. Computes from the owners' exports on each request (data volumes are small);
+materialised snapshots are the next step if that ever gets slow."""
+import asyncio
+import json
+
+from fastapi import Depends, FastAPI, HTTPException
+
+from ..common.identity import Caller, admin, caller
+from ..grounding import llm
+from . import reports, sources
+from .config import settings
+
+app = FastAPI(title="Sales Training Platform - Analytics Service", version="1.0.0")
+
+
+def _own(who: Caller, user_id: int) -> None:
+    if not who.is_admin and who.id != user_id:
+        raise HTTPException(status_code=403, detail="Learners can only see their own progress")
+
+
+async def _ask(system: str, prompt: str):
+    try:
+        return (await llm.complete(settings, system, prompt)).strip() or None
+    except llm.LLMUnavailable:
+        return None
+
+
+@app.get("/health")
+async def health():
+    return {"service": settings.service_name, "status": "healthy"}
+
+
+@app.get("/reports/executive")
+async def executive(who: Caller = Depends(admin)):
+    users, tests, attempts, calls = await asyncio.gather(
+        sources.users(), sources.tests(who), sources.test_attempts(who), sources.calls(who))
+    return reports.executive(users, tests, attempts, calls)
+
+
+@app.post("/reports/executive/ai-summary")
+async def executive_summary(who: Caller = Depends(admin)):
+    report = await executive(who)
+    summary = await _ask(
+        "You are the head of sales training at an Indian life insurer, writing for senior management. Be concise and specific.",
+        "Write a short executive summary (5-7 markdown bullet points) of this training data: overall readiness, "
+        "channel comparison, the biggest knowledge gaps, and 2 concrete actions for the training team. "
+        "Only use the numbers given.\n\n" + json.dumps(report, default=str)[:12000])
+    if summary:
+        return {"summary": summary, "source": "ai"}
+    return {"summary": reports.executive_fallback(report), "source": "offline"}
+
+
+@app.get("/reports/learner/{user_id}")
+async def learner(user_id: int, who: Caller = Depends(admin)):
+    users, tests, attempts, calls, learning = await asyncio.gather(
+        sources.users(), sources.tests(who), sources.test_attempts(who, user_id), sources.calls(who, user_id),
+        sources.learning(user_id))
+    user = reports.find_user(users, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return reports.learner(user, tests, attempts, calls, learning)
+
+
+@app.post("/reports/learner/{user_id}/coaching")
+async def coaching(user_id: int, who: Caller = Depends(admin)):
+    report = await learner(user_id, who)
+    compact = {k: report[k] for k in ("metrics", "summary", "integrity", "topics")}
+    compact["recent_tests"] = [{k: t[k] for k in ("title", "score_percent", "status")} for t in report["tests"][:5]]
+    compact["recent_calls"] = [{k: c[k] for k in ("score_percent", "verdict", "feedback")} for c in report["calls"][:3]]
+    advice = await _ask(
+        "You are a supportive but direct sales coach at an Indian life insurer.",
+        f"Write personalised coaching for {report['user']['name']} as 4-6 markdown bullet points: what they do well, "
+        "the specific gaps (cite topics and scores), and concrete practice steps for the next two weeks. "
+        "Use only the data given.\n\n" + json.dumps(compact, default=str)[:10000])
+    if advice:
+        return {"advice": advice, "source": "ai"}
+    return {"advice": reports.coaching_fallback(report), "source": "offline"}
+
+
+@app.get("/reports/leaderboard")
+async def leaderboard(who: Caller = Depends(caller)):
+    users, tests, scores = await asyncio.gather(sources.users(), sources.tests(who), sources.scores(who))
+    return reports.leaderboard(users, tests, scores)
+
+
+@app.get("/users/{user_id}/phases")
+async def phases(user_id: int, who: Caller = Depends(caller)):
+    _own(who, user_id)
+    learning, tests, attempts = await asyncio.gather(
+        sources.learning(user_id), sources.tests(who), sources.test_attempts(who, user_id))
+    return reports.phases(learning, tests, attempts)
+
+
+@app.get("/users/{user_id}/progress")
+async def progress(user_id: int, who: Caller = Depends(caller)):
+    _own(who, user_id)
+    learning, attempts, calls = await asyncio.gather(
+        sources.learning(user_id), sources.test_attempts(who, user_id), sources.calls(who, user_id))
+    for a in attempts:
+        a.pop("questions", None)
+    return {"watched_asset_ids": learning["watched_asset_ids"],
+            "attempts": [{**a, "attempt_type": "assessment"} for a in attempts] +
+                        [{**c, "attempt_type": "lead_roleplay"} for c in calls]}

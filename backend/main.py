@@ -27,14 +27,12 @@ from .services import (
 from .video import package_from_body, render_preview_video
 from .ext_routes import router as ext_router
 from .content_routes import router as content_router
-from .report_routes import router as report_router
 from .internal_routes import router as internal_router
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name)
 app.include_router(ext_router)
 app.include_router(content_router)
-app.include_router(report_router)
 app.include_router(internal_router)
 
 
@@ -469,18 +467,11 @@ async def chat(payload: ChatRequest) -> dict:
 logger = logging.getLogger(__name__)
 
 # ─── Progress ─────────────────────────────────────────────────────────────────
-@app.get("/api/users/{user_id}/progress")
-def get_user_progress(user_id: int, db: Session = Depends(get_db)) -> dict:
-    watched = db.query(UserProgress).filter(UserProgress.user_id == user_id, UserProgress.progress_type == "video_watched").all()
-    attempts = db.query(Attempt).filter(Attempt.user_id == user_id).order_by(Attempt.id.desc()).all()
-    return {
-        "watched_asset_ids": [item.asset_id for item in watched if item.asset_id],
-        "attempts": [row_dict(item) for item in attempts],
-    }
-
-
+# Phases, progress summaries, reports and the leaderboard moved to microservices/analytics_service.
 @app.post("/api/progress")
-def update_progress(payload: ProgressUpdate, db: Session = Depends(get_db)) -> dict:
+def update_progress(payload: ProgressUpdate, request: Request, db: Session = Depends(get_db)) -> dict:
+    if request.state.role != "admin":
+        payload.user_id = request.state.user_id  # learners record only their own viewing
     existing = db.query(UserProgress).filter(
         UserProgress.user_id == payload.user_id,
         UserProgress.asset_id == payload.asset_id,
@@ -509,52 +500,6 @@ def delete_questions_bulk(payload: BulkDeleteQuestionsRequest, db: Session = Dep
             pass
     db.commit()
     return {"ok": True, "deleted": count}
-
-
-@app.get("/api/users/{user_id}/phases")
-def get_phase_status(user_id: int, channel: str = "HSBC", db: Session = Depends(get_db)) -> dict:
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    assigned_channel = user.channel or user.branch or channel
-    channel_policy_ids = [
-        policy.id for policy in db.query(Policy).all()
-        if assigned_channel in [c.strip() for c in (policy.channel or "HSBC").split(",")]
-    ]
-    if channel_policy_ids:
-        approved_assets = db.query(LearningAsset).filter(
-            LearningAsset.status == "Approved",
-            LearningAsset.asset_type == "video_package",
-            LearningAsset.policy_id.in_(channel_policy_ids)
-        ).all()
-    else:
-        approved_assets = []
-    watched_ids = {
-        item.asset_id for item in db.query(UserProgress).filter(
-            UserProgress.user_id == user_id,
-            UserProgress.progress_type == "video_watched",
-        ).all()
-    }
-    # Videos without a playable file cannot be watched, so they do not count
-    approved_assets = [a for a in approved_assets if not video_file_missing(a)]
-    total_videos = len(approved_assets)
-    watched_count = len([a for a in approved_assets if a.id in watched_ids])
-    phase1_complete = total_videos == 0 or watched_count >= total_videos
-    best_score = 0.0
-    passed = False
-    pass_marks = {a.id: (a.pass_percent or 70) for a in db.query(Assessment).all()}
-    for attempt in db.query(Attempt).filter(Attempt.user_id == user_id, Attempt.attempt_type == "assessment").all():
-        if attempt.score_percent >= pass_marks.get(attempt.assessment_id, 70):
-            passed = True
-        best_score = max(best_score, attempt.score_percent or 0)
-    progress_pct = round((watched_count / max(1, total_videos)) * 70 + (30 if passed else min(30, best_score * 0.3)), 1)
-    return {
-        "phase1": {"unlocked": True, "complete": phase1_complete, "watched": watched_count, "total": total_videos},
-        "phase2": {"unlocked": phase1_complete, "complete": passed, "best_score": best_score},
-        "phase3": {"unlocked": passed, "complete": False},
-        "overall_progress": progress_pct,
-        "channel": assigned_channel,
-    }
 
 
 @app.post("/api/learning/study-notes")
@@ -646,32 +591,6 @@ async def generate_study_notes(payload: StudyNotesRequest, db: Session = Depends
 
 
 # ─── Reports ──────────────────────────────────────────────────────────────────
-@app.get("/api/reports/leaderboard")
-def get_leaderboard(db: Session = Depends(get_db)) -> dict:
-    users = db.query(User).filter(User.role == "sales", User.active == 1).all()
-    attempts = db.query(Attempt).filter(Attempt.attempt_type == "assessment").all()
-    rows = []
-    for user in users:
-        user_attempts = [a for a in attempts if a.user_id == user.id]
-        if not user_attempts:
-            best_score, avg_score = 0.0, 0.0
-        else:
-            best_score = max(a.score_percent or 0 for a in user_attempts)
-            avg_score = round(sum(a.score_percent or 0 for a in user_attempts) / len(user_attempts), 1)
-        rows.append({
-            "user_id": user.id,
-            "name": user.name,
-            "channel": user.channel,
-            "branch": user.branch,
-            "attempts": len(user_attempts),
-            "best_score": best_score,
-            "avg_score": avg_score,
-            "passed": any((a.score_percent or 0) >= 70 for a in user_attempts),
-        })
-    rows.sort(key=lambda r: r["best_score"], reverse=True)
-    return {"leaderboard": rows}
-
-
 @app.get("/api/policies/channels")
 def get_channels(db: Session = Depends(get_db)):
     db_channels = db.query(SalesChannel).all()

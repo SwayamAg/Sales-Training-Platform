@@ -15,7 +15,7 @@ from . import monolith
 from .config import settings
 from .feedback import written_answer_feedback
 from .grading import (
-    is_answer_wrong, is_for_user, json_id_list, normalize_question, paper_for_user, row_dict, score_answers,
+    breakdown, is_answer_wrong, is_for_user, json_id_list, normalize_question, paper_for_user, row_dict, score_answers,
     to_utc_naive, utc_iso,
 )
 from .models import Assessment, Attempt, ProctorEvent, get_db, init_db
@@ -315,6 +315,47 @@ def _recommend(videos: List[dict], topics: List[str]) -> List[dict]:
                     and not any(p["id"] == video["id"] for p in picked):
                 picked.append(video)
     return (picked or videos[:3])[:3]
+
+
+# ── Exports for analytics-service ────────────────────────────────────────────
+@app.get("/export/assessments")
+def export_assessments(who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Test settings (no questions) for reports."""
+    return [{"id": a.id, "title": a.title, "channel": a.channel, "policy_id": a.policy_id, "pass_percent": a.pass_percent,
+             "duration_minutes": a.duration_minutes, "status": a.status} for a in db.query(Assessment).all()]
+
+
+@app.get("/export/scores")
+def export_scores(who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Everyone's test scores and nothing else: what the leaderboard shows every learner."""
+    return [{"user_id": a.user_id, "assessment_id": a.assessment_id, "score_percent": a.score_percent}
+            for a in db.query(Attempt).filter(Attempt.attempt_type == "assessment").all()]
+
+
+@app.get("/export/attempts")
+def export_attempts(user_id: Optional[int] = None, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Test attempts, graded question by question for admins. Learners get only their own, without answer keys."""
+    if not who.is_admin:
+        user_id = who.id
+    query = db.query(Attempt).filter(Attempt.attempt_type == "assessment")
+    if user_id is not None:
+        query = query.filter(Attempt.user_id == user_id)
+    tests = {a.id: a for a in db.query(Assessment).all()}
+    rows = []
+    for att in query.order_by(Attempt.id.desc()).all():
+        row = {c: getattr(att, c) for c in ("id", "user_id", "assessment_id", "score_percent", "earned_marks", "max_marks",
+                                            "proctor_warnings", "duration_seconds", "product_knowledge_score",
+                                            "empathy_score", "persuasion_score")}
+        row["created_at"] = utc_iso(att.created_at)
+        test = tests.get(att.assessment_id)
+        if who.is_admin and test:
+            try:
+                answers = json.loads(att.answers_json or "{}")
+            except ValueError:
+                answers = {}
+            row["questions"] = breakdown(test.questions_json, test.id, att.user_id, answers if isinstance(answers, dict) else {})
+        rows.append(row)
+    return rows
 
 
 # ── Proctoring ───────────────────────────────────────────────────────────────

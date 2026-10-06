@@ -34,6 +34,9 @@ from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
 from backend.models import LearningAsset, User  # noqa: E402
+from microservices.analytics_service import sources as analytics_sources  # noqa: E402
+from microservices.analytics_service.config import settings as analytics_settings  # noqa: E402
+from microservices.analytics_service.main import app as analytics_app  # noqa: E402
 from microservices.assessment_engine import monolith as engine_monolith  # noqa: E402
 from microservices.assessment_engine.config import settings as engine_settings  # noqa: E402
 from microservices.assessment_engine.main import app as engine_app  # noqa: E402
@@ -81,15 +84,19 @@ def ctx():
 
     engine_settings.llm_enabled = False
     roleplay_settings.llm_enabled = False
+    analytics_settings.llm_enabled = False
     gateway_settings.db_path = TMP / "gateway.db"
     gateway_settings.render_poll_seconds = 0.5
 
     with TestClient(monolith_app) as monolith, TestClient(video_main.app) as video, TestClient(engine_app) as engine, \
             TestClient(roleplay_app) as roleplay:
         engine_monolith.transport = roleplay_monolith.transport = ThreadedTransport(monolith)
+        analytics_sources.TRANSPORTS.update({"monolith": ThreadedTransport(monolith), "assessment": ThreadedTransport(engine),
+                                             "roleplay": ThreadedTransport(roleplay)})
         upstreams.TRANSPORTS.update({
             "monolith": ThreadedTransport(monolith), "video": ThreadedTransport(video),
             "assessment": ThreadedTransport(engine), "roleplay": ThreadedTransport(roleplay),
+            "analytics": httpx.ASGITransport(app=analytics_app),
             "pdf": httpx.ASGITransport(app=pdf_app), "mcq": httpx.ASGITransport(app=mcq_app)})
         with TestClient(gateway_app) as gateway:
             db = SessionLocal()
@@ -104,6 +111,7 @@ def ctx():
                 db.close()
     upstreams.TRANSPORTS.clear()
     engine_monolith.transport = roleplay_monolith.transport = None
+    analytics_sources.TRANSPORTS.clear()
     mcq_retrieval.set_transport(None)
     video_main.pdf_transport = None
     shutil.rmtree(TMP, ignore_errors=True)
@@ -365,3 +373,17 @@ def test_policy_delete_retires_its_tests_but_keeps_call_records(ctx):
         assert db.get(Lead, lead_id).ai_guidance is None, "policy change must invalidate cached lead guidance"
     finally:
         db.close()
+
+
+# ── Reports ──────────────────────────────────────────────────────────────────
+def test_reports_and_phases_through_the_gateway(ctx):
+    gw, admin, learner = ctx["gw"], ctx["admin"], ctx["learner"]
+    report = gw.get("/api/reports/executive", headers=admin)
+    assert report.status_code == 200 and report.json()["totals"]["attempts"] >= 1
+    deep = gw.get(f"/api/reports/learner/{ctx['learner_id']}", headers=admin).json()
+    assert deep["tests"] and deep["tests"][0]["questions"], "question breakdown comes from assessment-engine"
+    assert gw.post(f"/api/reports/learner/{ctx['learner_id']}/coaching", headers=admin).json()["source"] == "offline"
+    assert gw.get("/api/reports/executive", headers=learner).status_code == 403
+    assert gw.get(f"/api/users/{ctx['learner_id']}/phases", headers=learner).json()["phase2"]["best_score"] > 0
+    assert gw.get("/api/users/99999/phases", headers=learner).status_code == 403
+    assert gw.get("/api/reports/leaderboard", headers=learner).status_code == 200

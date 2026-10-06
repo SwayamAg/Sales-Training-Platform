@@ -1,0 +1,145 @@
+"""analytics-service verification suite.
+
+Everything runs in-process on a temporary copy of training.db: the monolith (users, video
+progress), assessment-engine and roleplay-service (the data owners), and analytics on top.
+Activity is created through the owners' APIs, then the reports are checked.
+
+    python -m pytest microservices/analytics_service/test_service.py
+"""
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+TMP = Path(tempfile.mkdtemp(prefix="analytics_test_"))
+shutil.copy(ROOT / "training.db", TMP / "training.db")
+(TMP / "generated").mkdir()
+os.environ["TRAINING_DATABASE_URL"] = f"sqlite:///{(TMP / 'training.db').as_posix()}"
+os.environ["TRAINING_GENERATED_DIR"] = str(TMP / "generated")
+os.environ["TRAINING_UPLOAD_DIR"] = str(TMP / "uploads")
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from backend.auth import create_token  # noqa: E402
+from backend.config import get_settings  # noqa: E402
+from backend.database import SessionLocal  # noqa: E402
+from backend.main import app as monolith_app  # noqa: E402
+from backend.models import User  # noqa: E402
+from microservices.analytics_service import sources  # noqa: E402
+from microservices.analytics_service.config import settings  # noqa: E402
+from microservices.analytics_service.main import app  # noqa: E402
+from microservices.assessment_engine import monolith as engine_mono  # noqa: E402
+from microservices.assessment_engine.config import settings as engine_settings  # noqa: E402
+from microservices.assessment_engine.main import app as engine_app  # noqa: E402
+from microservices.roleplay_service import monolith as roleplay_mono  # noqa: E402
+from microservices.roleplay_service.config import settings as roleplay_settings  # noqa: E402
+from microservices.roleplay_service.main import app as roleplay_app  # noqa: E402
+from microservices.testkit import ThreadedTransport  # noqa: E402
+
+if TMP.as_posix() not in get_settings().database_url:
+    pytest.skip("backend was already imported against the real database", allow_module_level=True)
+
+MCQ = [{"qid": f"q{i}", "type": "MCQ", "question_type": "MCQ", "prompt": f"Question {i}?", "options": ["A", "B"],
+        "answer": "A", "marks": 1, "topic": "Grace Period" if i < 2 else "Free-look", "policy_id": 6} for i in range(4)]
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    settings.llm_enabled = engine_settings.llm_enabled = roleplay_settings.llm_enabled = False
+    (TMP / "generated" / "asset-40-preview.mp4").write_bytes(b"x")  # one playable video
+    with TestClient(monolith_app) as mono, TestClient(engine_app) as engine, TestClient(roleplay_app) as roleplay:
+        engine_mono.transport = roleplay_mono.transport = ThreadedTransport(mono)
+        sources.TRANSPORTS.update({"monolith": ThreadedTransport(mono), "assessment": ThreadedTransport(engine),
+                                   "roleplay": ThreadedTransport(roleplay)})
+        db = SessionLocal()
+        try:
+            admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
+            learners = db.query(User).filter(User.role == "sales", User.active == 1).limit(2).all()
+            people = {"admin": (admin.id, admin.channel), "a": (learners[0].id, learners[0].channel),
+                      "b": (learners[1].id, learners[1].channel)}
+            tokens = {k: create_token(u) for k, u in (("a", learners[0]),)}
+        finally:
+            db.close()
+        h = {k: {"X-User-ID": str(v[0]), "X-User-Role": "admin" if k == "admin" else "sales", "X-User-Channel": v[1] or "HSBC"}
+             for k, v in people.items()}
+
+        # activity, created through the owners' APIs
+        test = engine.post("/tests", headers=h["admin"], json={
+            "title": "Analytics test", "qids": [q["qid"] for q in MCQ], "questions": MCQ, "pass_percent": 50,
+            "assigned_users": [people["a"][0], people["b"][0]]}).json()
+        for who, answers in (("a", {"0": "A", "1": "B", "2": "A", "3": "B"}), ("b", {"0": "B", "1": "B", "2": "B", "3": "A"})):
+            engine.get(f"/assessments/{test['id']}/paper", headers=h[who])
+            assert engine.post("/attempts", headers=h[who], json={"assessment_id": test["id"], "answers": answers}).status_code == 200
+        lead = roleplay.get("/leads/practice", headers=h["a"]).json()[0]
+        roleplay.post(f"/leads/{lead['id']}/evaluate", headers=h["a"], json={"message_history": [
+            {"role": "agent", "content": "I understand. Who depends on your income? A term plan protects your family."}]})
+        mono.post("/api/progress", headers={"Authorization": f"Bearer {tokens['a']}"}, json={"user_id": 0, "asset_id": 40})
+
+        yield {"c": TestClient(app), "h": h, "people": people, "test": test}
+    sources.TRANSPORTS.clear()
+    engine_mono.transport = roleplay_mono.transport = None
+    shutil.rmtree(TMP, ignore_errors=True)
+
+
+def test_access_rules(ctx):
+    c, h, p = ctx["c"], ctx["h"], ctx["people"]
+    assert c.get("/reports/executive").status_code == 401
+    assert c.get("/reports/executive", headers=h["a"]).status_code == 403
+    assert c.get(f"/reports/learner/{p['a'][0]}", headers=h["a"]).status_code == 403
+    assert c.get(f"/users/{p['b'][0]}/phases", headers=h["a"]).status_code == 403
+    assert c.get(f"/users/{p['a'][0]}/phases", headers=h["a"]).status_code == 200
+    assert c.get("/reports/leaderboard", headers=h["a"]).status_code == 200
+
+
+def test_executive_report(ctx):
+    report = ctx["c"].get("/reports/executive", headers=ctx["h"]["admin"]).json()
+    assert report["totals"]["attempts"] == 2 and report["totals"]["roleplay_calls"] == 1
+    assert report["totals"]["passed"] == 1  # a scored 50% on a 50% test; b scored 25%
+    [row] = [t for t in report["tests"] if t["id"] == ctx["test"]["id"]]
+    assert row["pass_rate"] == 50.0
+    hardest = report["top_failed_questions"][0]
+    assert hardest["prompt"] == "Question 1?" and hardest["fail_rate"] == 100.0  # both learners missed it
+    summary = ctx["c"].post("/reports/executive/ai-summary", headers=ctx["h"]["admin"]).json()
+    assert summary["source"] == "offline" and "active learners" in summary["summary"]
+
+
+def test_learner_report_uses_the_engines_grading(ctx):
+    a = ctx["people"]["a"][0]
+    report = ctx["c"].get(f"/reports/learner/{a}", headers=ctx["h"]["admin"]).json()
+    [test] = report["tests"]
+    assert test["status"] == "Pass" and [q["correct"] for q in test["questions"]] == [True, False, True, False]
+    assert {t["topic"]: t["accuracy"] for t in report["topics"]} == {"Grace Period": 50.0, "Free-look": 50.0}
+    assert report["summary"]["roleplay_calls"] == 1 and report["calls"][0]["verdict"]
+    assert report["summary"]["videos_total"] >= 1 and report["summary"]["videos_watched"] == 1
+    coaching = ctx["c"].post(f"/reports/learner/{a}/coaching", headers=ctx["h"]["admin"]).json()
+    assert coaching["source"] == "offline" and coaching["advice"]
+
+
+def test_phases_and_progress(ctx):
+    a = ctx["people"]["a"][0]
+    phases = ctx["c"].get(f"/users/{a}/phases", headers=ctx["h"]["a"]).json()
+    assert phases["phase2"]["complete"] and phases["phase3"]["unlocked"] and phases["phase1"]["watched"] == 1
+    progress = ctx["c"].get(f"/users/{a}/progress", headers=ctx["h"]["a"]).json()
+    assert 40 in progress["watched_asset_ids"]
+    assert {x["attempt_type"] for x in progress["attempts"]} == {"assessment", "lead_roleplay"}
+    assert not any("questions" in x for x in progress["attempts"]), "no answer keys for learners"
+
+
+def test_leaderboard_uses_each_tests_pass_mark(ctx):
+    rows = {r["user_id"]: r for r in ctx["c"].get("/reports/leaderboard", headers=ctx["h"]["b"]).json()["leaderboard"]}
+    a, b = ctx["people"]["a"][0], ctx["people"]["b"][0]
+    assert rows[a]["best_score"] == 50.0 and rows[a]["passed"], "50% on a 50% test is a pass (the monolith assumed 70%)"
+    assert not rows[b]["passed"]
+
+
+def test_learners_never_receive_answer_keys_from_the_engine(ctx):
+    """Analytics passes the caller's identity on; the engine's exports enforce it."""
+    with TestClient(engine_app) as engine:
+        own = engine.get("/export/attempts", headers=ctx["h"]["a"], params={"user_id": ctx["people"]["b"][0]}).json()
+        assert own and all(r["user_id"] == ctx["people"]["a"][0] and "questions" not in r for r in own)
+        assert set(engine.get("/export/scores", headers=ctx["h"]["a"]).json()[0]) == {"user_id", "assessment_id", "score_percent"}

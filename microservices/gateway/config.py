@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     video_service_url: str = "http://127.0.0.1:8004"
     assessment_service_url: str = "http://127.0.0.1:8005"
     roleplay_service_url: str = "http://127.0.0.1:8006"
+    analytics_service_url: str = "http://127.0.0.1:8007"
     upstream_timeout: float = 300.0  # AI generation can take minutes
 
     # Same signing secret as the monolith (TRAINING_AUTH_SECRET or .auth_secret); used to

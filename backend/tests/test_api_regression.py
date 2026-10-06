@@ -196,14 +196,6 @@ def test_ai_question_generation_without_llm(ctx):
     assert len(_bank(ctx)) == before
 
 
-# ── Learning progress ────────────────────────────────────────────────────────
-def test_progress_and_phases(ctx):
-    c, h, uid = ctx["client"], ctx["learner"], ctx["learner_id"]
-    assert c.get(f"/api/users/{uid}/phases", params={"channel": ctx["learner_channel"]}, headers=h).status_code == 200
-    assert c.get(f"/api/users/{uid}/progress", headers=h).status_code == 200
-    assert c.get(f"/api/users/{ctx['admin_id']}/progress", headers=h).status_code == 403
-
-
 # ── Teams ────────────────────────────────────────────────────────────────────
 def test_team_lifecycle(ctx):
     c, h = ctx["client"], ctx["admin"]
@@ -214,16 +206,6 @@ def test_team_lifecycle(ctx):
     members = c.put(f"/api/admin/teams/{team_id}/members", json=[ctx["learner_id"]], headers=h)  # bare list, as app.js sends
     assert members.status_code == 200, members.text
     assert c.delete(f"/api/admin/teams/{team_id}", headers=h).status_code == 200
-
-
-# ── Reports ──────────────────────────────────────────────────────────────────
-def test_reports_offline(ctx):
-    c, h = ctx["client"], ctx["admin"]
-    assert c.get("/api/reports/executive", headers=h).status_code == 200
-    assert c.post("/api/reports/executive/ai-summary", headers=h, json={}).status_code == 200
-    assert c.get(f"/api/reports/learner/{ctx['learner_id']}", headers=h).status_code == 200
-    assert c.post(f"/api/reports/learner/{ctx['learner_id']}/coaching", headers=h, json={}).status_code == 200
-    assert c.get("/api/reports/leaderboard", headers=ctx["learner"]).status_code == 200
 
 
 # ── Gateway support routes ───────────────────────────────────────────────────
@@ -242,13 +224,16 @@ def test_whoami_and_internal_routes(ctx):
 
 
 def test_extracted_routes_are_retired(ctx):
-    """Tests, attempts and proctoring belong to assessment-engine; leads and calls to roleplay-service."""
+    """Moved to assessment-engine, roleplay-service and analytics-service (all reached through the gateway)."""
     c, h = ctx["client"], ctx["admin"]
     for method, path in (("POST", "/api/tests/compose"), ("POST", "/api/assessments/submit"),
                          ("PUT", "/api/assessments/5/window"), ("POST", f"/api/users/{ctx['learner_id']}/violation"),
                          # leads, the practice call and its voice belong to roleplay-service
                          ("GET", "/api/leads/practice"), ("POST", "/api/leads/1/chat"), ("POST", "/api/leads/1/evaluate"),
-                         ("POST", "/api/tts"), ("POST", "/api/admin/leads/bulk-assign"), ("POST", "/api/leads/practice/submit")):
+                         ("POST", "/api/tts"), ("POST", "/api/admin/leads/bulk-assign"), ("POST", "/api/leads/practice/submit"),
+                         # reports, phases, progress and the leaderboard belong to analytics-service
+                         ("GET", "/api/reports/executive"), ("GET", f"/api/reports/learner/{ctx['learner_id']}"),
+                         ("GET", f"/api/users/{ctx['learner_id']}/phases"), ("GET", "/api/reports/leaderboard")):
         assert c.request(method, path, headers=h, json={}).status_code in (404, 405), path
 
 
@@ -266,5 +251,18 @@ def test_policy_changes_leave_other_services_data_alone(ctx):
     db = SessionLocal()
     try:
         assert db.get(Lead, lead_id).ai_guidance == '{"cached": true}'
+    finally:
+        db.close()
+
+
+def test_video_progress_is_recorded_for_the_caller(ctx):
+    """POST /api/progress used to take user_id from the body, so a learner could mark anyone's videos watched."""
+    res = ctx["client"].post("/api/progress", headers=ctx["learner"], json={"user_id": ctx["admin_id"], "asset_id": 40})
+    assert res.status_code == 200
+    db = SessionLocal()
+    try:
+        from backend.models import UserProgress
+        rows = db.query(UserProgress).filter(UserProgress.asset_id == 40).all()
+        assert {r.user_id for r in rows} == {ctx["learner_id"]}
     finally:
         db.close()

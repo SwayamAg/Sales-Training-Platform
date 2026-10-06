@@ -162,6 +162,29 @@ async def evaluate(lead_id: int, payload: EvaluateRequest, who: Caller = Depends
     }
 
 
+@app.get("/export/attempts")
+def export_attempts(user_id: Optional[int] = None, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Practice-call scorecards for analytics-service. Learners get only their own."""
+    if not who.is_admin:
+        user_id = who.id
+    query = db.query(Attempt).filter(Attempt.attempt_type == "lead_roleplay")
+    if user_id is not None:
+        query = query.filter(Attempt.user_id == user_id)
+    rows = []
+    for att in query.order_by(Attempt.id.desc()).all():
+        try:
+            feedback = json.loads(att.ai_feedback or "{}")
+        except ValueError:
+            feedback = {}
+        feedback = feedback if isinstance(feedback, dict) else {}
+        rows.append({"id": att.id, "user_id": att.user_id, "lead_id": att.assessment_id, "score_percent": att.score_percent,
+                     "product_knowledge_score": att.product_knowledge_score, "persuasion_score": att.persuasion_score,
+                     "empathy_score": att.empathy_score, "customer_verdict": feedback.get("customer_verdict", "—"),
+                     "feedback": feedback.get("feedback", ""), "integrity_flag": feedback.get("integrity_flag"),
+                     "created_at": att.created_at.isoformat() + "Z" if att.created_at else None})
+    return rows
+
+
 @app.post("/tts")
 async def tts(payload: TTSRequest, who: Caller = Depends(caller)):
     if len(payload.text) > settings.tts_max_chars:

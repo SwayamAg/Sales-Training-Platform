@@ -6,6 +6,7 @@ start "mcq-gen-service :8003" cmd /k python -m uvicorn microservices.mcq_gen_ser
 start "video-gen-service :8004" cmd /k python -m uvicorn microservices.video_gen_service.main:app --reload --host 127.0.0.1 --port 8004
 start "assessment-engine :8005" cmd /k python -m uvicorn microservices.assessment_engine.main:app --reload --host 127.0.0.1 --port 8005
 start "roleplay-service :8006" cmd /k python -m uvicorn microservices.roleplay_service.main:app --reload --host 127.0.0.1 --port 8006
+start "analytics-service :8007" cmd /k python -m uvicorn microservices.analytics_service.main:app --reload --host 127.0.0.1 --port 8007
 start "monolith :8010" cmd /k python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8010
 timeout /t 5 /nobreak >nul
 python -m uvicorn microservices.gateway.main:app --reload --host 127.0.0.1 --port 8000

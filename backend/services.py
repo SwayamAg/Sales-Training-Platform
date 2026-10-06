@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .ai import ai_service
 from .config import ROOT_DIR
-from .models import Assessment, Document, Lead, LearningAsset, Policy, User
+from .models import Document, Lead, LearningAsset, Policy, User
 from .video import build_video_package, render_preview_video
 
 
@@ -694,45 +694,9 @@ def keyword_rubric(text: str) -> list[str]:
     return seen[:8] or ["policy", "benefit", "customer", "suitability"]
 
 
-# ── Scoring ───────────────────────────────────────────────────────────────────
-def score_answers(questions: list[dict], answers: dict[str, str]) -> tuple[float, list[str]]:
-    total = 0.0
-    earned_by_topic: dict[str, list[float]] = {}
-    for index, question in enumerate(questions):
-        answer = (answers.get(str(index)) or "").strip().lower()
-        topic = question.get("topic") or question.get("prompt", "Conceptual clarity")[:60]
-        
-        if question.get("question_type") == "MCQ" or question.get("type") == "MCQ":
-            earned = 1.0 if answer == str(question.get("answer", "")).lower().strip() else 0.0
-        else:
-            if not answer:
-                earned = 0.0
-            else:
-                rubric = [str(item).lower() for item in question.get("rubric", [])]
-                earned = min(1.0, sum(1 for word in rubric if word in answer) / max(3, len(rubric)))
-        
-        total += earned
-        earned_by_topic.setdefault(topic, []).append(earned)
-        
-    weak_topics = []
-    for topic, scores in earned_by_topic.items():
-        avg = sum(scores) / len(scores)
-        if avg < 0.6:
-            weak_topics.append(topic)
-            
-    percent = round((total / max(1, len(questions))) * 100, 2)
-    return percent, weak_topics
-
-
 # ── Timestamps ────────────────────────────────────────────────────────────────
 # The database stores naive UTC datetimes (datetime.utcnow); the API marks them
 # with "Z" so browsers convert them to local time correctly.
-def to_utc_naive(value: datetime | None) -> datetime | None:
-    if value is None or value.tzinfo is None:
-        return value
-    return value.astimezone(timezone.utc).replace(tzinfo=None)
-
-
 def utc_iso(value: datetime | None) -> str | None:
     if value is None:
         return None
@@ -750,42 +714,6 @@ def video_file_missing(asset: LearningAsset) -> bool:
         url = ""
     from .config import get_settings
     return not url or not (get_settings().generated_dir / Path(url).name).exists()
-
-
-# ── Assessment questions & grading ───────────────────────────────────────────
-def is_mcq(question: dict) -> bool:
-    return question.get("question_type") == "MCQ" or question.get("type") == "MCQ"
-
-
-def assessment_questions_for_user(assessment: Assessment, user_id: int) -> list[dict]:
-    """The exact question list a learner sees. Dynamic tests draw a per-learner
-    subset from the pool with a seeded RNG, so it can be rebuilt for reports."""
-    try:
-        data = json.loads(assessment.questions_json or "[]")
-    except Exception:
-        return []
-    if not (isinstance(data, dict) and data.get("is_dynamic")):
-        return data if isinstance(data, list) else []
-    pool = data.get("pool", [])
-    mcqs = [q for q in pool if is_mcq(q)]
-    scenarios = [q for q in pool if not is_mcq(q)]
-    rng = random.Random(f"{assessment.id}_{user_id}")
-    rng.shuffle(mcqs)
-    rng.shuffle(scenarios)
-    subset = mcqs[:data.get("mcq_count", 10)] + scenarios[:data.get("scenario_count", 4)]
-    rng.shuffle(subset)
-    return subset
-
-
-def is_answer_wrong(question: dict, answer: str) -> bool:
-    answer = str(answer or "").strip()
-    if is_mcq(question):
-        return answer.lower() != str(question.get("answer", "")).strip().lower()
-    rubric = [str(item).lower() for item in question.get("rubric", []) if item]
-    if not rubric:
-        return False
-    matched = sum(1 for token in rubric if token in answer.lower())
-    return (matched / max(3, len(rubric))) < 0.6
 
 
 # ── Question bank IDs ─────────────────────────────────────────────────────────
@@ -1010,7 +938,3 @@ def make_leads() -> list[Lead]:
         ))
     return leads
 
-
-def random_leads(db: Session, count: int = 5) -> list[Lead]:
-    leads = db.query(Lead).all()
-    return random.sample(leads, min(count, len(leads)))

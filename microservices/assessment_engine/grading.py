@@ -117,3 +117,22 @@ def utc_iso(value: Optional[datetime]) -> Optional[str]:
 def row_dict(row: Any) -> dict:
     data = {c.name: getattr(row, c.name) for c in row.__table__.columns}
     return {k: utc_iso(v) if isinstance(v, datetime) else v for k, v in data.items()}
+
+
+def breakdown(questions_json: str, assessment_id: int, user_id: int, answers: Dict[str, str]) -> List[dict]:
+    """Each question of a learner's paper with what they answered and whether it was right.
+    The one place attempts are re-graded for reports (analytics-service reads it from /export/attempts)."""
+    rows = []
+    for idx, q in enumerate(paper_for_user(questions_json, assessment_id, user_id)):
+        given = str(answers.get(str(idx), "") or "").strip()
+        rows.append({
+            "index": idx,
+            "prompt": q.get("prompt", ""),
+            "type": "MCQ" if is_mcq(q) else (q.get("question_type") or q.get("type") or "Scenario"),
+            "topic": q.get("topic") or "General",
+            "answer_given": given,
+            "correct_answer": q.get("answer") or q.get("ideal_answer") or "",
+            "explanation": q.get("explanation", ""),
+            "correct": bool(given) and not is_answer_wrong(q, given),
+        })
+    return rows

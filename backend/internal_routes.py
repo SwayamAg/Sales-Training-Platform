@@ -11,8 +11,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import Attempt, LearningAsset, Policy, User
-from .services import policy_source_file, resolve_target_user_ids
+from .models import Attempt, LearningAsset, Policy, User, UserProgress
+from .services import policy_source_file, resolve_target_user_ids, video_file_missing
 
 router = APIRouter(prefix="/api/internal")
 
@@ -144,3 +144,32 @@ def policy_videos(policy_id: int, db: Session = Depends(get_db)) -> list[dict]:
     assets = db.query(LearningAsset).filter(LearningAsset.policy_id == policy_id,
                                             LearningAsset.asset_type == "video_package").all()
     return [{"id": a.id, "title": a.title, "chapter": a.chapter} for a in assets]
+
+
+# ── For analytics-service ────────────────────────────────────────────────────
+USER_FIELDS = ("id", "name", "email", "role", "channel", "branch", "enrollment_id", "active", "cheat_count",
+               "product_knowledge_score", "persuasion_score", "empathy_score")
+
+
+@router.get("/users")
+def list_users(db: Session = Depends(get_db)) -> list[dict]:
+    """Every user with the fields reports need (no password hashes)."""
+    return [{f: getattr(u, f) for f in USER_FIELDS} for u in db.query(User).all()]
+
+
+@router.get("/users/{user_id}/learning")
+def learning_state(user_id: int, db: Session = Depends(get_db)) -> dict:
+    """The learner's channel, the approved videos they can actually play there, and what they watched."""
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    channel = user.channel or user.branch or "HSBC"
+    policy_ids = [p.id for p in db.query(Policy).all()
+                  if channel in [c.strip() for c in (p.channel or "HSBC").split(",")]]
+    videos = db.query(LearningAsset).filter(LearningAsset.asset_type == "video_package", LearningAsset.status == "Approved",
+                                            LearningAsset.policy_id.in_(policy_ids)).all() if policy_ids else []
+    watched = [row.asset_id for row in db.query(UserProgress).filter(
+        UserProgress.user_id == user_id, UserProgress.progress_type == "video_watched").all() if row.asset_id]
+    return {"user_id": user_id, "channel": channel,
+            "playable_video_ids": [v.id for v in videos if not video_file_missing(v)],  # missing files cannot be watched
+            "watched_asset_ids": watched}

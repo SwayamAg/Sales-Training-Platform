@@ -29,8 +29,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
-from backend.models import Assessment as MonolithAssessment, Attempt, User  # noqa: E402
-from backend.services import assessment_questions_for_user  # noqa: E402
+from backend.models import Attempt, User  # noqa: E402
 from microservices.assessment_engine import monolith  # noqa: E402
 from microservices.assessment_engine.config import settings  # noqa: E402
 from microservices.assessment_engine.main import app  # noqa: E402
@@ -167,30 +166,16 @@ def test_skill_averages_and_cheat_count_reach_the_monolith(ctx):
         db.close()
 
 
-def test_dynamic_papers_match_what_reports_rebuild(ctx):
-    pool = [dict(Q_MCQ, qid=f"m{i}", prompt=f"MCQ {i}") for i in range(6)] + \
-           [dict(Q_SCN, qid=f"s{i}", prompt=f"Scenario {i}") for i in range(3)]
+def test_graded_export_rebuilds_the_paper_the_learner_sat(ctx):
+    """Reports grade from /export/attempts; for a dynamic test it must rebuild that learner's own subset."""
+    pool = [dict(Q_MCQ, qid=f"m{i}", prompt=f"MCQ {i}") for i in range(6)] +            [dict(Q_SCN, qid=f"s{i}", prompt=f"Scenario {i}") for i in range(3)]
     test = compose(ctx, qids=[q["qid"] for q in pool], questions=pool, is_dynamic=True, mcq_count=3, scenario_count=1)
     paper = ctx["c"].get(f"/assessments/{test['id']}/paper", headers=ctx["learner"]).json()["questions"]
-    db = SessionLocal()
-    try:
-        rebuilt = assessment_questions_for_user(db.get(MonolithAssessment, test["id"]), ctx["learner_id"])
-    finally:
-        db.close()
-    assert [q["prompt"] for q in paper] == [q["prompt"] for q in rebuilt] and len(paper) == 4
-
-
-def test_reports_read_engine_attempts(ctx):
-    report = ctx["mono"].get(f"/api/reports/learner/{ctx['learner_id']}",
-                             headers={"Authorization": "Bearer " + _token(ctx["admin_id"], "admin")})
-    assert report.status_code == 200
-    assert "Engine test" in json.dumps(report.json())
-
-
-def _token(user_id, role):
-    import types
-    from backend.auth import create_token
-    return create_token(types.SimpleNamespace(id=user_id, role=role))
+    ctx["c"].post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"], "answers": {"0": "15 days"}})
+    exported = [a for a in ctx["c"].get("/export/attempts", headers=ctx["admin"], params={"user_id": ctx["learner_id"]}).json()
+                if a["assessment_id"] == test["id"]][0]
+    assert [q["prompt"] for q in exported["questions"]] == [q["prompt"] for q in paper] and len(paper) == 4
+    assert exported["questions"][0]["answer_given"] == "15 days"
 
 
 def test_admin_management_routes(ctx):
