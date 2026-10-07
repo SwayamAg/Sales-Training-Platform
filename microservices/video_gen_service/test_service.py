@@ -197,11 +197,20 @@ def _with_fake_model(reply: dict):
     return original
 
 
+def _brochure_on(ctx, word: str, words: int = 140) -> str:
+    """Narration made of the brochure's own text about a topic: what a faithful draft looks like."""
+    chunks = TestClient(pdf_app, headers=internal_headers()).get(f"/documents/{ctx['doc']}/chunks",
+                                                                 params={"limit": 500}).json()
+    text = " ".join(c["content"] for c in chunks if word in c["content"].lower())
+    start = text.lower().index(word)
+    return " ".join(text[start:].split()[:words])
+
+
 def test_llm_script_is_checked_for_invented_figures(ctx):
     client = ctx["client"]
     body = {"document_id": ctx["doc"], "topic": "grace period"}
     grounded = {"title": "Grace Period", "objective": "Explain the grace period.",
-                "script": "The plan allows a grace period of 15 days for monthly mode and 30 days for other modes.",
+                "script": _brochure_on(ctx, "grace period"),
                 "talking_points": ["15 days for monthly mode", "30 days for all other modes"],
                 "key_takeaways": ["Cover continues during the grace period"], "summary_notes": "Pay within the grace period.",
                 "objections": [{"objection": "What if I miss a payment?", "rebuttal": "You have a grace period."}],
@@ -209,13 +218,43 @@ def test_llm_script_is_checked_for_invented_figures(ctx):
     original = _with_fake_model(grounded)
     try:
         ok = client.post("/scripts/generate", json=body).json()
-        invented = _with_fake_model({**grounded, "script": "The grace period is 45 days and the bonus is Rs. 99,999."})
+        invented = _with_fake_model({**grounded, "script": grounded["script"] + " The grace period is 45 days and the bonus is Rs. 99,999."})
         fallback = client.post("/scripts/generate", json=body).json()
     finally:
         grounding_llm.complete, settings.llm_enabled = original, False
     assert ok["engine_used"] == "llm" and ok["module"]["objections"]
     assert fallback["engine_used"] == "template"
     assert any("not in the document" in w for w in fallback["warnings"])
+
+
+def test_llm_script_must_be_a_grounded_module_on_the_topic(ctx):
+    """BUG-31: a small model's drafts were accepted while off-topic, vague or about "the script" itself."""
+    client = ctx["client"]
+    body = {"document_id": ctx["doc"], "topic": "grace period"}
+    good = _brochure_on(ctx, "grace period")
+    base = {"title": "Grace Period", "objective": "Explain the grace period.", "talking_points": [], "key_takeaways": [],
+            "summary_notes": "", "objections": [], "compliance": "", "sources": ["P1"]}
+    vague = ("The grace period is a time when the policyholder feels a sense of comfort and security. It is designed to "
+             "give peace of mind against unexpected worries, so that families can relax and plan happily for tomorrow. ") * 4
+    cases = {
+        "too short": "The grace period lets you pay late without losing cover.",
+        "not about": _brochure_on(ctx, "suicide"),
+        "describes the script": good + " The script includes a detailed explanation of the key points to remember.",
+        "sentences are supported": vague,
+    }
+    original = _with_fake_model({**base, "script": good})
+    try:
+        accepted = client.post("/scripts/generate", json=body).json()
+        results = {}
+        for reason, script in cases.items():
+            _with_fake_model({**base, "script": script})
+            results[reason] = client.post("/scripts/generate", json=body).json()
+    finally:
+        grounding_llm.complete, settings.llm_enabled = original, False
+    assert accepted["engine_used"] == "llm", accepted["warnings"]
+    for reason, result in results.items():
+        assert result["engine_used"] == "template", reason
+        assert any(reason in w for w in result["warnings"]), (reason, result["warnings"])
 
 
 def test_legacy_rerender_restores_missing_videos(ctx):

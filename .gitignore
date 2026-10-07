@@ -94,3 +94,6 @@ README_Skill.md
 
 # First-login passwords of seeded accounts (microservices/core_auth_service/seed.py)
 seed_credentials.txt
+
+# Backups made by scripts/drop_legacy_tables.py and before live-data changes
+*.db.bak-*

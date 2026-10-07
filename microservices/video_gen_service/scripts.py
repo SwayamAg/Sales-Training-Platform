@@ -129,10 +129,36 @@ async def llm_module(req: ScriptRequest, doc_title: str, chunks: List[Dict[str, 
     module["sources"] = [{"page_number": p["page_number"], "chunk_id": p["chunk_id"]} for p in used]
 
     written = " ".join([module["script"], *module["talking_points"], *module["key_takeaways"], module["summary_notes"]])
-    invented = _figures(written) - _figures(" ".join(p["content"] for p in passages))
+    source_text = " ".join(p["content"] for p in passages)
+    invented = _figures(written) - _figures(source_text)
     if invented:
         raise ValueError(f"the AI draft used figures that are not in the document: {', '.join(sorted(invented)[:5])}")
+    problem = draft_problem(req.topic, module["script"], source_text)
+    if problem:
+        raise ValueError(f"the AI draft was rejected: {problem}")
     return module
+
+
+# A real draft is narration about the topic, built from the passages. Small models also return
+# off-topic text, a few vague sentences, or talk about "the script" itself (BUG-31).
+MIN_SCRIPT_WORDS = 100
+META = re.compile(r"\b(?:the|this) (?:script|json|response|passages?|prompt)\b|\bas an ai\b", re.I)
+
+
+def draft_problem(topic: str, script: str, source_text: str) -> str:
+    """Why an AI-written script cannot be used, or "" when it can."""
+    if len(script.split()) < MIN_SCRIPT_WORDS:
+        return f"too short for a module ({len(script.split())} words)"
+    if not _matches(topic, script):
+        return f"it is not about '{topic}'"
+    if META.search(script):
+        return "it describes the script instead of teaching the topic"
+    source = set(tokenize(source_text))
+    sentences = [s for s in split_sentences(script) if len(tokenize(s)) >= 3]
+    supported = [s for s in sentences if sum(t in source for t in tokenize(s)) / len(tokenize(s)) >= 0.6]
+    if not sentences or len(supported) / len(sentences) < 0.7:
+        return f"only {len(supported)} of {len(sentences)} sentences are supported by the document"
+    return ""
 
 
 # ── Package & trainer script ─────────────────────────────────────────────────
