@@ -50,8 +50,8 @@ flowchart LR
     GW -->|reports, phases, leaderboard| AN[analytics-service :8007]
     AN --> AE
     AN --> RP
-    RP --> DB
-    AE --> DB
+    RP --> RPDB[(roleplay.db)]
+    AE --> AEDB[(assessment.db)]
     GW -->|everything else, frontend| MONO[Monolith :8010<br/>backend/]
     MCQ --> PDF[pdf-service :8002<br/>chunks]
     VID --> PDF
@@ -144,7 +144,7 @@ python -m uvicorn backend.main:app --port 8010
 python -m uvicorn microservices.gateway.main:app --port 8000
 ```
 
-On first start the gateway copies the old question banks from `training.db` into mcq-gen-service (safe to repeat). Gateway health: http://127.0.0.1:8000/gateway/health.
+On first start the services copy their data out of `training.db` once (question banks into mcq-gen-service, tests and attempts into assessment-engine, leads and calls into roleplay-service); `training.db` itself is only read for that. A brand-new install gets its first passwords in the git-ignored `seed_credentials.txt`. Gateway health: http://127.0.0.1:8000/gateway/health.
 
 Optional settings go in a `.env` file at the project root, using the `TRAINING_` prefix:
 
