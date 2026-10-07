@@ -269,3 +269,17 @@ def test_video_progress_is_recorded_for_the_caller(ctx):
         assert {r.user_id for r in rows} == {ctx["learner_id"]}
     finally:
         db.close()
+
+
+def test_login_always_needs_the_password(ctx):
+    """BUG-28: email + enrollment ID (sequential, e.g. ADM0001) used to sign in with no password at all."""
+    c = ctx["client"]
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
+        email, enrollment = admin.email, admin.enrollment_id
+    finally:
+        db.close()
+    assert c.post("/api/auth/login", json={"email": email, "enrollment_id": enrollment}).status_code == 401
+    assert c.post("/api/auth/login", json={"email": email, "enrollment_id": "anything"}).status_code == 401
+    assert c.post("/api/auth/login", json={"email": email}).status_code == 401

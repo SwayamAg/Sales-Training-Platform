@@ -105,13 +105,13 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
     from sqlalchemy import func
     user = db.query(User).filter(func.lower(User.email) == payload.email.lower().strip(), User.active == 1).first()
     if not user:
-        raise HTTPException(status_code=401, detail="Invalid email or enrollment ID")
-    if payload.enrollment_id and user.enrollment_id and payload.enrollment_id.strip().upper() != user.enrollment_id.strip().upper():
-        raise HTTPException(status_code=401, detail="Invalid email or enrollment ID")
-    if payload.password and user.password_hash != hash_password(payload.password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
-    if not payload.enrollment_id and not payload.password:
-        raise HTTPException(status_code=401, detail="Provide enrollment ID or password")
+    # A password is always required (BUG-28: email + enrollment ID alone used to sign anyone in).
+    # The enrollment ID, when given, is an extra check, never a substitute.
+    if not payload.password or user.password_hash != hash_password(payload.password):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if payload.enrollment_id and user.enrollment_id and payload.enrollment_id.strip().upper() != user.enrollment_id.strip().upper():
+        raise HTTPException(status_code=401, detail="Invalid credentials")
     return {"token": create_token(user), "user": row_dict(user)}
 
 
