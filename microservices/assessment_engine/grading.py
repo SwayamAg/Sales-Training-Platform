@@ -1,9 +1,14 @@
-"""Papers and grading, ported unchanged from backend/services.py.
+"""Papers and grading. Papers (and the seeded per-learner subset of dynamic tests) are as the
+monolith built them; this is now the only copy, and analytics-service reads its results from
+/export/attempts.
 
-They must stay identical: the monolith's reports rebuild each learner's paper (seeded
-shuffle of dynamic tests) and re-grade answers with its own copy of these functions."""
+Written (scenario / short-answer) answers used to score on rubric words appearing anywhere,
+as substrings, so a bare keyword list or the question pasted back scored full marks (§3.2).
+written_score() credits whole-word matches only, and discounts answers that are a keyword list,
+a restatement of the question, or a fragment."""
 import json
 import random
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -46,8 +51,7 @@ def score_answers(questions: List[dict], answers: Dict[str, str]) -> Tuple[float
         elif not answer:
             earned = 0.0
         else:
-            rubric = [str(item).lower() for item in question.get("rubric", [])]
-            earned = min(1.0, sum(1 for word in rubric if word in answer) / max(3, len(rubric)))
+            earned, _ = written_score(question, answer)
         total += earned
         earned_by_topic.setdefault(topic, []).append(earned)
     weak_topics = [topic for topic, scores in earned_by_topic.items() if sum(scores) / len(scores) < 0.6]
@@ -58,11 +62,59 @@ def is_answer_wrong(question: dict, answer: str) -> bool:
     answer = str(answer or "").strip()
     if is_mcq(question):
         return answer.lower() != str(question.get("answer", "")).strip().lower()
-    rubric = [str(item).lower() for item in question.get("rubric", []) if item]
-    if not rubric:
+    if not [item for item in question.get("rubric", []) if item]:
         return False
-    matched = sum(1 for token in rubric if token in answer.lower())
-    return (matched / max(3, len(rubric))) < 0.6
+    return written_score(question, answer)[0] < PASS_SHARE
+
+
+# ── Written answers ──────────────────────────────────────────────────────────
+PASS_SHARE = 0.6  # a written answer earning less than this share counts as wrong (and its topic as weak)
+FUNCTION_WORDS = set("""a an the and or but so if then than that this these those it its is are was were be been being
+to of in on at for with by from as about into over under after before during until while because
+i you he she we they me him her us them my your his our their who what which when where why how
+do does did can could will would shall should may might must not no yes also only just very more most
+any all each every some such there here have has had get gets got
+hai hain ka ki ke ko se aur toh bhi mein par ya jo""".split())
+WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
+
+
+def _words(text: str) -> List[str]:
+    return WORD.findall(str(text or "").lower())
+
+
+def _has_term(term: str, answer: str) -> bool:
+    """Whole-word match from the start of a word ("cover" in "coverage", not "need" in "kneed");
+    a phrase matches with any spacing."""
+    parts = _words(term)
+    return bool(parts) and re.search(r"\b" + r"\W+".join(map(re.escape, parts)), answer) is not None
+
+
+def written_score(question: dict, answer: str) -> Tuple[float, str]:
+    """(share of the question's marks earned, 0..1; a note on how it was judged)."""
+    answer = str(answer or "").strip().lower()
+    rubric = [str(item).lower() for item in question.get("rubric", []) if str(item).strip()]
+    if not answer:
+        return 0.0, "no answer"
+    if not rubric:
+        return 0.0, "no rubric to grade against"
+    matched = sum(1 for term in dict.fromkeys(rubric) if _has_term(term, answer))
+    coverage = min(1.0, matched / max(3, len(rubric)))
+
+    words = _words(answer)
+    content = [w for w in words if w not in FUNCTION_WORDS]
+    items = [i for i in re.split(r"[,;|/\n]+", answer) if i.strip()]
+    prompt_words = set(_words(question.get("prompt", "")))
+    own_words = {w for w in content if w not in prompt_words}
+    factor, note = 1.0, f"{matched} of {len(rubric)} key points"
+    if len(words) < 4:
+        factor, note = 0.5, note + "; too short to be an explanation"
+    elif len(items) >= 3 and sorted(len(_words(i)) for i in items)[len(items) // 2] <= 2:
+        factor, note = 0.3, note + "; a list of keywords, not an explanation"
+    elif sum(1 for w in words if w in FUNCTION_WORDS) / len(words) < 0.15:
+        factor, note = 0.3, note + "; keywords without sentences"
+    elif len(own_words) < 3 and len(content) >= 3:
+        factor, note = 0.3, note + "; restates the question instead of answering it"
+    return round(coverage * factor, 4), note
 
 
 def normalize_question(question: dict, index: int, assessment: Any, for_learner: bool) -> dict:
@@ -134,5 +186,6 @@ def breakdown(questions_json: str, assessment_id: int, user_id: int, answers: Di
             "correct_answer": q.get("answer") or q.get("ideal_answer") or "",
             "explanation": q.get("explanation", ""),
             "correct": bool(given) and not is_answer_wrong(q, given),
+            **({} if is_mcq(q) else {"grading_note": written_score(q, given)[1]}),
         })
     return rows

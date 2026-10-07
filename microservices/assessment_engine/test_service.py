@@ -34,6 +34,7 @@ from microservices.assessment_engine import models, monolith  # noqa: E402
 from microservices.assessment_engine.models import Assessment, Attempt, ProctorEvent  # noqa: E402
 from microservices.common import skills  # noqa: E402
 from microservices.assessment_engine.config import settings  # noqa: E402
+from microservices.assessment_engine.grading import is_answer_wrong, score_answers, written_score  # noqa: E402
 from microservices.assessment_engine.main import app  # noqa: E402
 from microservices.testkit import SkillRefreshRecorder, ThreadedTransport, auth_db, engine_db, use_temp_databases  # noqa: E402
 
@@ -283,3 +284,43 @@ def test_admin_management_routes(ctx):
     assert {"paper_issued", "submitted", "tab_switch"} <= {e["event_type"] for e in log}
     assert c.delete(f"/assessments/{test['id']}", headers=h).json() == {"ok": True}
     assert c.get(f"/assessments/{test['id']}/paper", headers=h).status_code == 404
+
+
+# ── Written answers (§3.2: keyword stuffing) ─────────────────────────────────
+LEGACY_SHORT = {"prompt": "Explain this brochure point to a customer in simple language: "
+                          "A term plan offers life cover for a defined period.",
+                "rubric": ["offers", "cover", "defined", "period", "customer", "need", "condition"]}
+
+
+@pytest.mark.parametrize("question,answer,passes", [
+    (Q_SCN, "You have 30 days to cancel and get a refund", True),
+    (Q_SCN, "If you change your mind, you can cancel within 30 days and we refund the premium.", True),
+    (LEGACY_SHORT, "Sir, this plan covers your family for a fixed number of years you choose. If something happens to you "
+                   "in that period, they get the money, so it suits a customer whose need is protection, on the condition "
+                   "that premiums are paid.", True),
+    (Q_SCN, "30 days, cancel, refund", False),                      # a keyword list
+    (Q_SCN, "30 days cancel refund free look", False),              # keywords without sentences
+    (LEGACY_SHORT, "offers cover defined period customer need condition", False),
+    (LEGACY_SHORT, "A term plan offers life cover for a defined period. customer need condition", False),  # the question pasted back
+    (Q_SCN, "cancel", False),                                       # a fragment
+    (Q_SCN, "The concealed thing", False),                          # "cancel" is not inside "concealed" any more
+])
+def test_written_answers_need_an_explanation_not_keywords(question, answer, passes):
+    score, note = written_score(question, answer)
+    assert (score >= 0.6) is passes, (score, note)
+    assert is_answer_wrong(question, answer) is not passes
+    percent, weak = score_answers([dict(question, topic="Free-look")], {"0": answer})
+    assert (percent >= 60) is passes and ("Free-look" in weak) is not passes
+
+
+def test_graded_export_explains_written_marks(ctx):
+    c = ctx["c"]
+    test = compose(ctx, title="Stuffing check")
+    c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
+    res = c.post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"],
+                                                            "answers": {"0": "15 days", "1": "30 days, cancel, refund"}})
+    assert res.json()["score_percent"] == 65.0  # MCQ right (1) + stuffed scenario (0.3), out of 2
+    exported = [a for a in c.get("/export/attempts", headers=ctx["admin"], params={"user_id": ctx["learner_id"]}).json()
+                if a["assessment_id"] == test["id"]][0]
+    written = next(q for q in exported["questions"] if q["type"] != "MCQ")
+    assert written["correct"] is False and "keywords" in written["grading_note"]
