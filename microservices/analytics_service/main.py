@@ -102,3 +102,20 @@ async def progress(user_id: int, who: Caller = Depends(caller)):
     return {"watched_asset_ids": learning["watched_asset_ids"],
             "attempts": [{**a, "attempt_type": "assessment"} for a in attempts] +
                         [{**c, "attempt_type": "lead_roleplay"} for c in calls]}
+
+
+@app.post("/users/{user_id}/skills/refresh")
+async def refresh_skills(user_id: int, who: Caller = Depends(caller)):
+    """Average skill scores over all of a learner's tests and calls, stored on their user record
+    (called by assessment-engine and roleplay-service after each attempt)."""
+    _own(who, user_id)
+    tests, calls = await asyncio.gather(sources.test_attempts(who, user_id), sources.call_rows(who))
+    rows = [a for a in tests + calls if a["user_id"] == user_id]
+    averages = {}
+    for field in ("product_knowledge_score", "empathy_score", "persuasion_score"):
+        values = [r[field] for r in rows if r.get(field) is not None]
+        if values:
+            averages[field] = sum(values) / len(values)
+    if averages:
+        await sources.store_skills(user_id, averages)
+    return {"ok": True, "user_id": user_id, **averages}

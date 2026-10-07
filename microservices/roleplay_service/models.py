@@ -1,11 +1,14 @@
-"""The tables this service owns: leads, and attempts of type 'lead_roleplay' (same training.db
-tables and columns as the monolith; assessment-engine writes the 'assessment' attempts)."""
+"""This service's own database: leads, and call attempts ('lead_roleplay', plus the legacy
+'lead_practice' rows). Columns match the monolith's tables they were copied from."""
 from datetime import datetime
 from typing import Iterator, Optional
 
-from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, event
+from pathlib import Path
+
+from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
+from ..common.legacy import import_once
 from .config import settings
 
 
@@ -43,6 +46,7 @@ class Lead(Base):
 
 class Attempt(Base):
     __tablename__ = "attempts"
+    __table_args__ = {"sqlite_autoincrement": True}  # ids keep rising from settings.attempt_id_base
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer)
@@ -67,13 +71,35 @@ _sessions = None
 
 
 def init_db() -> None:
+    """Connect to this service's own database, create its tables, bring over legacy rows once,
+    and give a brand-new install its demo leads."""
     global _sessions
-    connect_args = {"check_same_thread": False, "timeout": 30} if settings.database_url.startswith("sqlite") else {}
-    engine = create_engine(settings.database_url, connect_args=connect_args)
-    if settings.database_url.startswith("sqlite"):
+    sqlite = settings.database_url.startswith("sqlite")
+    if sqlite:
+        Path(settings.database_url.replace("sqlite:///", "", 1)).parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(settings.database_url, connect_args={"check_same_thread": False, "timeout": 30} if sqlite else {})
+    if sqlite:
         event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA busy_timeout = 30000"))
     _sessions = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    Base.metadata.create_all(engine, checkfirst=True)  # normally the monolith made them already
+    Base.metadata.create_all(engine, checkfirst=True)
+    import_once(engine, settings.legacy_db_path, "legacy_import_v1", [
+        (Lead.__table__, None),
+        (Attempt.__table__, "attempt_type IN ('lead_roleplay', 'lead_practice')"),
+    ])
+    if sqlite:
+        with engine.begin() as conn:  # new call ids start at the base, legacy ids stay as they were
+            conn.execute(text("INSERT INTO sqlite_sequence (name, seq) SELECT 'attempts', :b WHERE NOT EXISTS "
+                              "(SELECT 1 FROM sqlite_sequence WHERE name = 'attempts')"), {"b": settings.attempt_id_base})
+            conn.execute(text("UPDATE sqlite_sequence SET seq = :b WHERE name = 'attempts' AND seq < :b"),
+                         {"b": settings.attempt_id_base})
+    db = _sessions()
+    try:
+        if not db.query(Lead).first():
+            from .leads import demo_leads
+            db.add_all(demo_leads())
+            db.commit()
+    finally:
+        db.close()
 
 
 def get_db() -> Iterator[Session]:

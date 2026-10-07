@@ -1,11 +1,13 @@
-"""The tables this service owns. assessments and attempts mirror the monolith's columns
-exactly (same training.db tables); proctor_events is new and only this service writes it."""
+"""This service's own database: tests, test attempts and the proctoring log. assessments and
+attempts keep the monolith's columns (their rows were copied from training.db once)."""
 from datetime import datetime
+from pathlib import Path
 from typing import Iterator, Optional
 
 from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
+from ..common.legacy import import_once
 from .config import settings
 
 
@@ -37,7 +39,7 @@ class Assessment(Base):
 
 
 class Attempt(Base):
-    """Shared with roleplay calls (attempt_type 'lead_roleplay'); this service writes only 'assessment' rows."""
+    """Test attempts only (attempt_type 'assessment'); practice calls live in roleplay-service."""
     __tablename__ = "attempts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -74,15 +76,21 @@ _sessions = None
 
 
 def init_db() -> None:
-    """Connect (again) to settings.database_url and create the tables this service introduces."""
+    """Connect to this service's own database, create its tables and bring over legacy rows once."""
     global _engine, _sessions
-    connect_args = {"check_same_thread": False, "timeout": 30} if settings.database_url.startswith("sqlite") else {}
-    _engine = create_engine(settings.database_url, connect_args=connect_args)
-    if settings.database_url.startswith("sqlite"):
+    sqlite = settings.database_url.startswith("sqlite")
+    if sqlite:
+        Path(settings.database_url.replace("sqlite:///", "", 1)).parent.mkdir(parents=True, exist_ok=True)
+    _engine = create_engine(settings.database_url, connect_args={"check_same_thread": False, "timeout": 30} if sqlite else {})
+    if sqlite:
         event.listen(_engine, "connect", lambda conn, _: conn.execute("PRAGMA busy_timeout = 30000"))
     _sessions = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
-    # Normally the monolith has made assessments/attempts already; on a fresh install the engine may start first
     Base.metadata.create_all(_engine, checkfirst=True)
+    import_once(_engine, settings.legacy_db_path, "legacy_import_v1", [
+        (Assessment.__table__, None),
+        (Attempt.__table__, "attempt_type = 'assessment'"),
+        (ProctorEvent.__table__, None),
+    ])
 
 
 def get_db() -> Iterator[Session]:

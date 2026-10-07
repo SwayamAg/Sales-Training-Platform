@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import Attempt, LearningAsset, Policy, User, UserProgress
+from .models import LearningAsset, Policy, User, UserProgress
 from .services import policy_source_file, resolve_target_user_ids, video_file_missing
 
 router = APIRouter(prefix="/api/internal")
@@ -114,17 +114,20 @@ def resolve_learners(payload: LearnerQuery, db: Session = Depends(get_db)) -> di
                                                 user_ids=payload.user_ids)}
 
 
-@router.post("/users/{user_id}/recompute-scores")
-def recompute_scores(user_id: int, db: Session = Depends(get_db)) -> dict:
-    """Refresh the user's average skill scores from all their attempts (tests and calls)."""
+class SkillScores(BaseModel):
+    product_knowledge_score: Optional[float] = None
+    empathy_score: Optional[float] = None
+    persuasion_score: Optional[float] = None
+
+
+@router.put("/users/{user_id}/skills")
+def store_skills(user_id: int, payload: SkillScores, db: Session = Depends(get_db)) -> dict:
+    """Skill averages computed by analytics-service from the learner's tests and calls."""
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    attempts = db.query(Attempt).filter(Attempt.user_id == user_id).all()
-    for field in ("product_knowledge_score", "empathy_score", "persuasion_score"):
-        scores = [getattr(a, field) for a in attempts if getattr(a, field) is not None]
-        if scores:
-            setattr(user, field, sum(scores) / len(scores))
+    for field, value in payload.model_dump(exclude_none=True).items():
+        setattr(user, field, value)
     db.commit()
     return {"ok": True}
 

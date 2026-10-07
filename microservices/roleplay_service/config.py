@@ -3,6 +3,7 @@ from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+SERVICE_DIR = Path(__file__).resolve().parent
 
 
 class Settings(BaseSettings):
@@ -13,10 +14,13 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     project_root: Path = PROJECT_ROOT
 
-    # Transitional, as for assessment-engine: this service is the only writer of leads and
-    # roleplay attempts, which stay in training.db until analytics-service moves.
-    database_url: str = Field(f"sqlite:///{PROJECT_ROOT / 'training.db'}",
-                              validation_alias=AliasChoices("ROLEPLAY_DATABASE_URL", "TRAINING_DATABASE_URL"))
+    # Own database. On first start, leads and call attempts are copied out of the monolith's
+    # training.db (legacy_db_path), which is only read.
+    database_url: str = f"sqlite:///{(SERVICE_DIR / 'data' / 'roleplay.db').as_posix()}"
+    legacy_db_path: Path = PROJECT_ROOT / "training.db"
+    # Call attempts are listed together with test attempts (bootstrap); ids start here so they never collide
+    attempt_id_base: int = 1_000_000_000
+    analytics_url: str = "http://127.0.0.1:8007"
 
     monolith_url: str = "http://127.0.0.1:8010"
     monolith_timeout: float = 10.0

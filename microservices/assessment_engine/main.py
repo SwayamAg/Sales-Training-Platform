@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ..common import skills
 from ..common.identity import Caller, admin, caller
 from . import monolith
 from .config import settings
@@ -289,7 +290,7 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
             following.is_locked = 0
     _record(db, user_id, assessment.id, "submitted", {"score_percent": percent})
     db.commit()
-    await monolith.recompute_user_scores(user_id)
+    await skills.refresh(settings.analytics_url, user_id, who)
 
     wrong = [{"index": i, "prompt": q.get("prompt"), "expected": q.get("answer"),
               "answer": str(payload.answers.get(str(i), "") or "").strip(),
@@ -323,6 +324,42 @@ def export_assessments(who: Caller = Depends(caller), db: Session = Depends(get_
     """Test settings (no questions) for reports."""
     return [{"id": a.id, "title": a.title, "channel": a.channel, "policy_id": a.policy_id, "pass_percent": a.pass_percent,
              "duration_minutes": a.duration_minutes, "status": a.status} for a in db.query(Assessment).all()]
+
+
+def _questions_of(assessment: Assessment) -> list:
+    try:
+        data = json.loads(assessment.questions_json or "[]")
+    except ValueError:
+        return []
+    return data.get("pool", []) if isinstance(data, dict) else data if isinstance(data, list) else []
+
+
+@app.get("/export/tests")
+def export_tests(who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Tests as the bootstrap lists them: every column except the questions, plus question_count and the
+    policies their questions come from. (The monolith's version crashed on dynamic tests: BUG-27.)"""
+    rows = []
+    for a in db.query(Assessment).all():
+        data = row_dict(a)
+        data.pop("questions_json", None)
+        try:
+            spec = json.loads(a.questions_json or "[]")
+        except ValueError:
+            spec = []
+        dynamic = isinstance(spec, dict)
+        data["question_count"] = (spec.get("mcq_count", 0) + spec.get("scenario_count", 0)) if dynamic else len(_questions_of(a))
+        data["question_policy_ids"] = sorted({q["policy_id"] for q in _questions_of(a) if isinstance(q, dict) and q.get("policy_id")})
+        rows.append(data)
+    return rows
+
+
+@app.get("/export/attempt-rows")
+def export_attempt_rows(who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Test attempts as full rows, newest first (merged into the bootstrap's 'attempts'). Learners: their own."""
+    query = db.query(Attempt)
+    if not who.is_admin:
+        query = query.filter(Attempt.user_id == who.id)
+    return [row_dict(a) for a in query.order_by(Attempt.id.desc()).all()]
 
 
 @app.get("/export/scores")

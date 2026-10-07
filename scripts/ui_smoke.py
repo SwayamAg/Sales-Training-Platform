@@ -47,7 +47,11 @@ def start_stack(tmp: Path) -> list:
            "TRAINING_GENERATED_DIR": str(tmp / "generated"), "UPLOAD_DIR": str(tmp / "pdf"), "DATA_DIR": str(tmp / "pdfdata"),
            "MCQ_DB_PATH": str(tmp / "mcq.db"), "MCQ_LEGACY_DB_PATH": str(tmp / "training.db"),
            "VIDEO_DB_PATH": str(tmp / "video.db"), "VIDEO_GENERATED_DIR": str(tmp / "generated"),
-           "VIDEO_LEGACY_DB_PATH": str(tmp / "training.db"), "GATEWAY_DB_PATH": str(tmp / "gateway.db")}
+           "VIDEO_LEGACY_DB_PATH": str(tmp / "training.db"), "GATEWAY_DB_PATH": str(tmp / "gateway.db"),
+           "ASSESSMENT_DATABASE_URL": f"sqlite:///{(tmp / 'assessment.db').as_posix()}",
+           "ASSESSMENT_LEGACY_DB_PATH": str(tmp / "training.db"),
+           "ROLEPLAY_DATABASE_URL": f"sqlite:///{(tmp / 'roleplay.db').as_posix()}",
+           "ROLEPLAY_LEGACY_DB_PATH": str(tmp / "training.db")}
     procs = []
     for app, port in SERVICES:
         log = open(tmp / f"{port}.log", "w")

@@ -39,7 +39,9 @@ from microservices.assessment_engine.main import app as engine_app  # noqa: E402
 from microservices.roleplay_service import monolith as roleplay_mono  # noqa: E402
 from microservices.roleplay_service.config import settings as roleplay_settings  # noqa: E402
 from microservices.roleplay_service.main import app as roleplay_app  # noqa: E402
-from microservices.testkit import ThreadedTransport  # noqa: E402
+from microservices.common import skills  # noqa: E402
+from microservices.testkit import ThreadedTransport, use_temp_databases  # noqa: E402
+import httpx  # noqa: E402
 
 if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("backend was already imported against the real database", allow_module_level=True)
@@ -52,6 +54,8 @@ MCQ = [{"qid": f"q{i}", "type": "MCQ", "question_type": "MCQ", "prompt": f"Quest
 def ctx():
     settings.llm_enabled = engine_settings.llm_enabled = roleplay_settings.llm_enabled = False
     (TMP / "generated" / "asset-40-preview.mp4").write_bytes(b"x")  # one playable video
+    use_temp_databases(TMP, TMP / "training.db")
+    skills.transport = httpx.ASGITransport(app=app)  # owners ask the real analytics app to refresh averages
     with TestClient(monolith_app) as mono, TestClient(engine_app) as engine, TestClient(roleplay_app) as roleplay:
         engine_mono.transport = roleplay_mono.transport = ThreadedTransport(mono)
         sources.TRANSPORTS.update({"monolith": ThreadedTransport(mono), "assessment": ThreadedTransport(engine),
@@ -82,7 +86,7 @@ def ctx():
 
         yield {"c": TestClient(app), "h": h, "people": people, "test": test}
     sources.TRANSPORTS.clear()
-    engine_mono.transport = roleplay_mono.transport = None
+    engine_mono.transport = roleplay_mono.transport = skills.transport = None
     shutil.rmtree(TMP, ignore_errors=True)
 
 
@@ -143,3 +147,18 @@ def test_learners_never_receive_answer_keys_from_the_engine(ctx):
         own = engine.get("/export/attempts", headers=ctx["h"]["a"], params={"user_id": ctx["people"]["b"][0]}).json()
         assert own and all(r["user_id"] == ctx["people"]["a"][0] and "questions" not in r for r in own)
         assert set(engine.get("/export/scores", headers=ctx["h"]["a"]).json()[0]) == {"user_id", "assessment_id", "score_percent"}
+
+
+def test_skill_averages_span_tests_and_calls(ctx):
+    """After each attempt the owner asks analytics to refresh; the averages land on the user record."""
+    a = ctx["people"]["a"][0]
+    c, h = ctx["c"], ctx["h"]
+    tests = c.get(f"/users/{a}/progress", headers=h["admin"]).json()["attempts"]
+    expected = [r["product_knowledge_score"] for r in tests if r.get("product_knowledge_score") is not None]
+    db = SessionLocal()
+    try:
+        stored = db.get(User, a).product_knowledge_score
+    finally:
+        db.close()
+    assert expected and abs(stored - sum(expected) / len(expected)) < 0.01
+    assert c.post(f"/users/{ctx['people']['b'][0]}/skills/refresh", headers=h["a"]).status_code == 403

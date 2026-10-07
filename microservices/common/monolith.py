@@ -3,14 +3,11 @@
 Authenticates with the service token derived from the shared auth secret (see backend/auth.py)."""
 import hashlib
 import hmac
-import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 import httpx
 from fastapi import HTTPException
-
-log = logging.getLogger(__name__)
 
 
 class MonolithClient:
@@ -52,10 +49,3 @@ class MonolithClient:
         response = await self.call("POST", "/api/internal/users/resolve",
                                    json={"channel": channel, "team_id": team_id, "user_ids": user_ids or []})
         return response.json()["user_ids"]
-
-    async def recompute_user_scores(self, user_id: int) -> None:
-        """Best effort: the attempt is already saved, and the next recompute catches up."""
-        try:
-            await self.call("POST", f"/api/internal/users/{user_id}/recompute-scores")
-        except HTTPException as exc:
-            log.warning("Could not refresh skill averages for user %s: %s", user_id, exc.detail)

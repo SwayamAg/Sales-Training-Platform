@@ -30,10 +30,6 @@ async def videos_for_policy(policy_id: Optional[int]) -> List[dict]:
     return (await _client().call("GET", f"/api/internal/policies/{policy_id}/videos")).json()
 
 
-async def recompute_user_scores(user_id: int) -> None:
-    await _client().recompute_user_scores(user_id)
-
-
 async def count_violation(user_id: int) -> Optional[int]:
     """users.cheat_count, still read by reports. Best effort; the proctor log is the record."""
     try:

@@ -54,7 +54,10 @@ from microservices.pdf_service.config import settings as pdf_settings  # noqa: E
 from microservices.pdf_service.main import app as pdf_app  # noqa: E402
 from microservices.video_gen_service import main as video_main  # noqa: E402
 from microservices.video_gen_service.config import settings as video_settings  # noqa: E402
-from microservices.testkit import ThreadedTransport  # noqa: E402
+from microservices.testkit import ThreadedTransport, engine_db, roleplay_db, use_temp_databases  # noqa: E402
+from microservices.common import skills  # noqa: E402
+from microservices.assessment_engine.models import Assessment as EngineAssessment, Attempt as TestAttempt  # noqa: E402
+from microservices.roleplay_service.models import Attempt as CallAttempt, Lead  # noqa: E402
 
 if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("backend was already imported against the real database", allow_module_level=True)
@@ -88,6 +91,8 @@ def ctx():
     gateway_settings.db_path = TMP / "gateway.db"
     gateway_settings.render_poll_seconds = 0.5
 
+    use_temp_databases(TMP, TMP / "training.db")
+    skills.transport = httpx.ASGITransport(app=analytics_app)
     with TestClient(monolith_app) as monolith, TestClient(video_main.app) as video, TestClient(engine_app) as engine, \
             TestClient(roleplay_app) as roleplay:
         engine_monolith.transport = roleplay_monolith.transport = ThreadedTransport(monolith)
@@ -110,7 +115,7 @@ def ctx():
             finally:
                 db.close()
     upstreams.TRANSPORTS.clear()
-    engine_monolith.transport = roleplay_monolith.transport = None
+    engine_monolith.transport = roleplay_monolith.transport = skills.transport = None
     analytics_sources.TRANSPORTS.clear()
     mcq_retrieval.set_transport(None)
     video_main.pdf_transport = None
@@ -261,10 +266,9 @@ def test_violations_are_logged_server_side(ctx):
                                                                "proctor_warnings": 0})
     log = gw.get("/api/admin/proctor-events", headers=admin, params={"user_id": ctx["learner_id"]}).json()
     assert [e["event_type"] for e in log][:3] == ["submitted", "violation", "paper_issued"]
-    db = SessionLocal()
+    db = engine_db()
     try:
-        from backend.models import Attempt
-        attempt = db.query(Attempt).filter(Attempt.assessment_id == test["id"]).one()
+        attempt = db.query(TestAttempt).filter(TestAttempt.assessment_id == test["id"]).one()
     finally:
         db.close()
     assert attempt.proctor_warnings == 1
@@ -330,9 +334,8 @@ def test_practice_call_through_the_gateway(ctx):
     leads = gw.get("/api/leads/practice", headers=learner, params={"count": 5, "user_id": ctx["learner_id"]}).json()
     assert leads and all(l["assigned_to_id"] == ctx["learner_id"] for l in leads)
     lead = leads[0]["id"]
-    db = SessionLocal()
+    db = roleplay_db()
     try:
-        from backend.models import Lead
         someone_elses = db.query(Lead).filter(Lead.assigned_to_id != ctx["learner_id"], Lead.assigned_to_id.isnot(None)).first()
     finally:
         db.close()
@@ -353,11 +356,10 @@ def test_policy_delete_retires_its_tests_but_keeps_call_records(ctx):
     pid = created["policy_id"]
     test = gw.post("/api/tests/compose", headers=admin, json={"title": "Doomed", "qids": ["52_0"], "policy_id": pid,
                                                                "assigned_users": [ctx["learner_id"]]}).json()
-    db = SessionLocal()
+    db = roleplay_db()
     try:
-        from backend.models import Attempt, Lead
-        # a roleplay record whose lead id equals the test id: the old cascade deleted these (BUG-24)
-        db.add(Attempt(user_id=ctx["learner_id"], assessment_id=test["id"], attempt_type="lead_roleplay", score_percent=50))
+        # a call record whose lead id equals the test id: the old cascade deleted these (BUG-24)
+        db.add(CallAttempt(user_id=ctx["learner_id"], assessment_id=test["id"], attempt_type="lead_roleplay", score_percent=50))
         lead = db.query(Lead).first()
         lead.ai_guidance = '{"cached": true}'
         db.commit()
@@ -365,11 +367,14 @@ def test_policy_delete_retires_its_tests_but_keeps_call_records(ctx):
     finally:
         db.close()
     assert gw.delete(f"/api/policies/{pid}", headers=admin).status_code == 200
-    db = SessionLocal()
+    db = engine_db()
     try:
-        from backend.models import Assessment, Attempt, Lead
-        assert db.get(Assessment, test["id"]) is None
-        assert db.query(Attempt).filter(Attempt.assessment_id == test["id"], Attempt.attempt_type == "lead_roleplay").count() == 1
+        assert db.get(EngineAssessment, test["id"]) is None
+    finally:
+        db.close()
+    db = roleplay_db()
+    try:
+        assert db.query(CallAttempt).filter(CallAttempt.assessment_id == test["id"]).count() == 1
         assert db.get(Lead, lead_id).ai_guidance is None, "policy change must invalidate cached lead guidance"
     finally:
         db.close()
@@ -478,3 +483,39 @@ def test_every_frontend_call_reaches_a_handler(ctx):
         if res.status_code >= 500 or res.status_code == 405 or no_route:
             broken.append(f"{method} {path} -> {res.status_code} {res.text[:120]}")
     assert not broken, "\n".join(broken)
+
+
+# ── Bootstrap, assembled from every owner ────────────────────────────────────
+def test_bootstrap_is_assembled_from_the_owners(ctx):
+    gw, admin, learner, me = ctx["gw"], ctx["admin"], ctx["learner"], ctx["learner_id"]
+    test = gw.post("/api/tests/compose", headers=admin, json={"title": "Bootstrap check", "qids": ["52_0", "52_1"],
+                                                               "assigned_users": [me]}).json()
+    # BUG-27: one dynamic test used to make the monolith's bootstrap fail for everyone
+    gw.post("/api/tests/compose", headers=admin, json={"title": "Dynamic", "qids": ["52_0", "52_1", "52_2"],
+                                                       "is_dynamic": True, "mcq_count": 2, "scenario_count": 0,
+                                                       "assigned_users": [me]})
+    gw.get(f"/api/assessments/{test['id']}/questions", headers=learner)
+    gw.post("/api/assessments/submit", headers=learner, json={"assessment_id": test["id"], "answers": {"0": "x"}})
+
+    full = gw.get("/api/bootstrap", headers=admin)
+    assert full.status_code == 200 and "unavailable" not in full.json(), full.json().get("unavailable")
+    data = full.json()
+    by_title = {a["title"]: a for a in data["assessments"]}
+    assert by_title["Bootstrap check"]["question_count"] == 2 and "questions_json" not in by_title["Bootstrap check"]
+    assert by_title["Bootstrap check"]["policy_names"] == "Promise2Protect"
+    assert by_title["Dynamic"]["question_count"] == 2
+    types = {a["attempt_type"] for a in data["attempts"]}
+    assert {"assessment", "lead_roleplay"} <= types
+    ids = [a["id"] for a in data["attempts"]]
+    assert len(ids) == len(set(ids)), "test and call attempt ids must never collide"
+    stamps = [a["created_at"] for a in data["attempts"]]
+    assert stamps == sorted(stamps, reverse=True), "newest first across both services"
+    assert data["leads"] and data["lead_admin"] and len(data["users"]) > 1
+
+    mine = gw.get("/api/bootstrap", headers=learner).json()
+    assert [u["id"] for u in mine["users"]] == [me]  # BUG-09: no one else's details
+    assert mine["attempts"] and all(a["user_id"] == me for a in mine["attempts"])
+    assert all(l["assigned_to_id"] == me for l in mine["leads"]) and mine["lead_admin"] == []
+    assert all(p["user_id"] == me for p in mine["user_progress"])
+    assert any(a["title"] == "Bootstrap check" for a in mine["assessments"])
+

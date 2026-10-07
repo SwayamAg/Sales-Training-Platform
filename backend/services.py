@@ -1,5 +1,4 @@
 import json
-import random
 import re
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -9,7 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .ai import ai_service
 from .config import ROOT_DIR
-from .models import Document, Lead, LearningAsset, Policy, User
+from .models import Document, LearningAsset, Policy, User
 from .video import build_video_package, render_preview_video
 
 
@@ -804,8 +803,21 @@ def json_id_list(raw: str | None) -> list[int]:
 
 
 # ── Seed Database (clean, minimal) ───────────────────────────────────────────
+def _seed_passwords() -> dict:
+    """Random first passwords, saved to the git-ignored seed_credentials.txt (SEC-11: the old
+    hardcoded ones were public in the repository)."""
+    import secrets
+    emails = ["aarav.sales@example.com", "meera.rm@example.com", "admin@gmail.com"]
+    passwords = {e: secrets.token_urlsafe(12) for e in emails}
+    (ROOT_DIR / "seed_credentials.txt").write_text(
+        "First-login passwords for the seeded accounts. Change them after signing in.\n"
+        + "".join(f"{e}  {p}\n" for e, p in passwords.items()), encoding="utf-8")
+    print("Seeded accounts created; their passwords are in seed_credentials.txt")
+    return passwords
+
+
 def seed_database(db: Session) -> None:
-    """Seed only users and leads. No policies or assessments — admin uploads those."""
+    """Seed the first users of a new install (practice leads are seeded by roleplay-service)."""
     try:
         db.execute(text("ALTER TABLE users ADD COLUMN cheat_count INTEGER DEFAULT 0"))
         db.commit()
@@ -819,14 +831,14 @@ def seed_database(db: Session) -> None:
         db.rollback()
 
     if db.query(User).count():
-        # refresh_observable_leads(db)
         return
+    passwords = _seed_passwords()
     db.add_all([
         User(
             name="Aarav Sharma",
             email="aarav.sales@example.com",
             enrollment_id="EMP1001",
-            password_hash=hash_password("sales123"),
+            password_hash=hash_password(passwords["aarav.sales@example.com"]),
             role="sales",
             branch="HSBC Delhi",
             channel="HSBC",
@@ -835,7 +847,7 @@ def seed_database(db: Session) -> None:
             name="Meera Iyer",
             email="meera.rm@example.com",
             enrollment_id="EMP1002",
-            password_hash=hash_password("sales123"),
+            password_hash=hash_password(passwords["meera.rm@example.com"]),
             role="sales",
             branch="Canara Bangalore",
             channel="Canara",
@@ -844,97 +856,12 @@ def seed_database(db: Session) -> None:
             name="Trainer Admin",
             email="admin@gmail.com",
             enrollment_id="ADM0001",
-            password_hash=hash_password("Hsbc@123"),
+            password_hash=hash_password(passwords["admin@gmail.com"]),
             role="admin",
             branch="Head Office",
             channel="HSBC",
         ),
     ])
-    db.add_all(make_leads())
     db.commit()
 
-
-# ── Leads ─────────────────────────────────────────────────────────────────────
-def refresh_observable_leads(db: Session) -> None:
-    # missing_cibil = db.query(Lead).filter(Lead.cibil_score == 0).first()
-    # valid_lead = db.query(Lead).filter(Lead.vehicle_profile != "Unknown").first()
-    # if missing_cibil is None and valid_lead is not None:
-    #     return
-    db.query(Lead).delete()
-    db.add_all(make_leads())
-    db.commit()
-
-
-def make_leads() -> list[Lead]:
-    first_names = [
-        "Aditi", "Rohan", "Sanjay", "Pooja", "Nikhil",
-        "Farah", "Vikram", "Neha", "Manish", "Tara",
-    ]
-    last_names = [
-        "Rao", "Verma", "Nair", "Singh", "Mehta",
-        "Ali", "Das", "Kapoor", "Jain", "Bose",
-    ]
-    vehicles = ["Entry car owner", "SUV owner", "Sedan owner", "Hatchback owner", "Premium car owner", "Family car owner"]
-    sources = ["Bank branch referral", "Website callback", "WhatsApp campaign", "Partner lead", "Renewal cross-sell", "Call-center enquiry"]
-    needs = ["Family protection", "Loan protection", "Spouse cover conversation", "Return of premium curiosity", "Tax-season protection discussion", "Child-goal protection"]
-    leads = []
-    
-    for index in range(100):
-        first = first_names[index % len(first_names)]
-        last = last_names[(index // len(first_names)) % len(last_names)]
-        name_str = f"{first} {last}"
-        age = 24 + ((index * 7) % 39)
-        urban = index % 3 != 0
-        vehicle = vehicles[index % len(vehicles)]
-        cibil = random.randint(550, 850)
-        segment = f"{'Urban' if urban else 'Rural'} · {vehicle.split(' owner')[0]}"
-        tier = "High" if cibil >= 750 else "Medium" if cibil >= 650 else "Low"
-        income = random.randint(3, 150) * 100000
-        occupation = random.choice(["Salaried Professional", "Business Owner", "Farmer", "Freelancer"])
-        location_type = "Urban tier 1" if urban else "Rural Village"
-        
-        # Categorize by the rule
-        is_rural = "rural" in location_type.lower() or "village" in location_type.lower() or "tier 3" in location_type.lower()
-        has_luxury_car = "luxury" in vehicle.lower() or "premium" in vehicle.lower() or "suv" in vehicle.lower()
-
-        if income >= 10000000 or (has_luxury_car and cibil >= 750):
-            category = "Ultra HNI"
-        elif income >= 5000000 and not is_rural:
-            if "salari" in occupation.lower():
-                category = "Urban HNI Salaries"
-            else:
-                category = "Urban HNI"
-        elif income >= 4000000 and is_rural:
-            category = "Rural HNI"
-        elif income >= 1500000 or cibil >= 780:
-            category = "Affluent"
-        elif income >= 500000 or cibil >= 700:
-            category = "Emerging Affluent"
-        else:
-            category = "Mass Market"
-
-
-        leads.append(Lead(
-            name=f"{first} {last}",
-            masked_phone=f"98*****{10 + (index % 90):02d}",
-            age=age,
-            cibil_score=cibil,
-            annual_income=income,
-            category=category,
-            location=location_type,
-            segment=segment,
-            family_profile=occupation,
-            intent=needs[index % len(needs)],
-            vehicle_profile=vehicle,
-            asset_signal="",
-            lead_source=sources[(index * 3) % len(sources)],
-            digital_signal="",
-            confidence_level=["High", "Medium", "Low"][index % 3],
-            inferred_need=needs[index % len(needs)],
-            epfo_status=["Active", "Inactive", "Unknown"][index % 3],
-            gst_registration="Yes" if index % 4 == 0 else "No",
-            vahan_no=f"MH{12 + (index % 8):02d}AB{1000 + index}",
-            tier=tier,
-        ))
-    return leads
 

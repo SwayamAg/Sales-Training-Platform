@@ -3,6 +3,7 @@ from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+SERVICE_DIR = Path(__file__).resolve().parent
 
 
 class Settings(BaseSettings):
@@ -13,11 +14,11 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     project_root: Path = PROJECT_ROOT
 
-    # Transitional: the engine is the only writer of assessments, assessment attempts and
-    # proctor_events, but they stay in training.db until analytics-service (their last
-    # other reader) is extracted. See TO-Debug.md §6.1 #5.
-    database_url: str = Field(f"sqlite:///{PROJECT_ROOT / 'training.db'}",
-                              validation_alias=AliasChoices("ASSESSMENT_DATABASE_URL", "TRAINING_DATABASE_URL"))
+    # Own database. On first start, tests, test attempts and proctor events are copied out of
+    # the monolith's training.db (legacy_db_path), which is only read.
+    database_url: str = f"sqlite:///{(SERVICE_DIR / 'data' / 'assessment.db').as_posix()}"
+    legacy_db_path: Path = PROJECT_ROOT / "training.db"
+    analytics_url: str = "http://127.0.0.1:8007"
 
     # The monolith still owns users, teams and learning assets (read via /api/internal)
     monolith_url: str = "http://127.0.0.1:8010"

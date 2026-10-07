@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ..common import skills
 from ..common.identity import Caller, admin, caller
 from . import monolith
 from .calls import customer_reply, guidance_from_cache, sales_guidance, score_call
@@ -149,7 +150,7 @@ async def evaluate(lead_id: int, payload: EvaluateRequest, who: Caller = Depends
                    max_marks=100, answers_json=json.dumps(history), ai_feedback=json.dumps(data),
                    created_at=datetime.utcnow()))
     db.commit()
-    await monolith.client().recompute_user_scores(user_id)
+    await skills.refresh(settings.analytics_url, user_id, who)
     return {
         "score_percent": overall, "empathy": emp, "persuasion": pers, "product_knowledge": pk,
         "feedback": data.get("feedback", "Average performance."),
@@ -160,6 +161,55 @@ async def evaluate(lead_id: int, payload: EvaluateRequest, who: Caller = Depends
         "scored_by": data.get("scored_by", "ai"),
         "integrity_flag": data.get("integrity_flag"),
     }
+
+
+def row(obj) -> dict:
+    """All columns, datetimes as UTC ISO with Z: the monolith's row_dict shape the frontend reads."""
+    out = {}
+    for c in obj.__table__.columns:
+        value = getattr(obj, c.name)
+        out[c.name] = value.isoformat() + "Z" if isinstance(value, datetime) else value
+    return out
+
+
+@app.get("/export/leads")
+def export_leads(who: Caller = Depends(caller), db: Session = Depends(get_db)) -> List[dict]:
+    """Leads, newest first (the bootstrap's 'leads'). Learners get only the leads assigned to them."""
+    query = db.query(Lead)
+    if not who.is_admin:
+        query = query.filter(Lead.assigned_to_id == who.id)
+    return [row(l) for l in query.order_by(Lead.id.desc()).limit(5000).all()]
+
+
+@app.get("/export/attempt-rows")
+def export_attempt_rows(who: Caller = Depends(caller), db: Session = Depends(get_db)) -> List[dict]:
+    """Call attempts as full rows, newest first (merged into the bootstrap's 'attempts'). Learners: their own."""
+    query = db.query(Attempt)
+    if not who.is_admin:
+        query = query.filter(Attempt.user_id == who.id)
+    return [row(a) for a in query.order_by(Attempt.id.desc()).all()]
+
+
+@app.get("/admin/leads/summary")
+async def lead_summary(who: Caller = Depends(admin), db: Session = Depends(get_db)) -> List[dict]:
+    """Every lead with its practice-quiz record (the bootstrap's 'lead_admin', moved from the monolith)."""
+    names = {u["id"]: u["name"] for u in (await monolith.client().call("GET", "/api/internal/users")).json()}
+    by_lead: dict = {}
+    for attempt in db.query(Attempt).filter(Attempt.attempt_type == "lead_practice").all():
+        try:
+            answers = json.loads(attempt.answers_json)
+        except ValueError:
+            answers = {}
+        for lead_id in answers if isinstance(answers, dict) else []:
+            by_lead.setdefault(str(lead_id), []).append(attempt)
+    rows = []
+    for lead in db.query(Lead).all():
+        tries = by_lead.get(str(lead.id), [])
+        top = max(tries, key=lambda a: a.score_percent, default=None)
+        rows.append({**row(lead), "attempt_count": len(tries),
+                     "top_scorer": names.get(top.user_id) if top else None,
+                     "top_score": top.score_percent if top else None})
+    return rows
 
 
 @app.get("/export/attempts")

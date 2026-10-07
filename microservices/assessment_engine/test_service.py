@@ -29,13 +29,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
-from backend.models import Attempt, User  # noqa: E402
-from microservices.assessment_engine import monolith  # noqa: E402
+from backend.models import User  # noqa: E402
+from microservices.assessment_engine import models, monolith  # noqa: E402
+from microservices.assessment_engine.models import Assessment, Attempt  # noqa: E402
+from microservices.common import skills  # noqa: E402
 from microservices.assessment_engine.config import settings  # noqa: E402
 from microservices.assessment_engine.main import app  # noqa: E402
-from microservices.testkit import ThreadedTransport  # noqa: E402
+from microservices.testkit import SkillRefreshRecorder, ThreadedTransport, engine_db, use_temp_databases  # noqa: E402
 
-if TMP.as_posix() not in get_settings().database_url or TMP.as_posix() not in settings.database_url:
+if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("a backend module was already imported against the real database", allow_module_level=True)
 
 Q_MCQ = {"qid": "x1", "type": "MCQ", "question_type": "MCQ", "prompt": "Grace period for monthly mode?",
@@ -48,6 +50,8 @@ Q_SCN = {"qid": "x2", "type": "Scenario", "question_type": "Scenario", "prompt":
 @pytest.fixture(scope="module")
 def ctx():
     settings.llm_enabled = False
+    use_temp_databases(TMP, TMP / "training.db")
+    recorder = skills.transport = SkillRefreshRecorder()
     with TestClient(monolith_app) as mono, TestClient(app) as client:
         monolith.transport = ThreadedTransport(mono)
         db = SessionLocal()
@@ -59,10 +63,10 @@ def ctx():
             admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
             as_ = lambda u, role: {"X-User-ID": str(u.id), "X-User-Role": role, "X-User-Channel": u.channel or "HSBC"}
             yield {"c": client, "mono": mono, "admin": as_(admin, "admin"), "learner": as_(learner, "sales"),
-                   "other": as_(other, "sales"), "learner_id": learner.id, "admin_id": admin.id}
+                   "other": as_(other, "sales"), "learner_id": learner.id, "admin_id": admin.id, "skills": recorder}
         finally:
             db.close()
-    monolith.transport = None
+    monolith.transport = skills.transport = None
     shutil.rmtree(TMP, ignore_errors=True)
 
 
@@ -75,7 +79,7 @@ def compose(ctx, **overrides):
 
 
 def attempts(user_id: int, assessment_id: int) -> list:
-    db = SessionLocal()
+    db = engine_db()
     try:
         return db.query(Attempt).filter(Attempt.user_id == user_id, Attempt.assessment_id == assessment_id).all()
     finally:
@@ -148,6 +152,27 @@ def test_submit_grades_binds_identity_and_trusts_server_records(ctx):
     assert admin_for_learner.status_code == 200 and len(attempts(ctx["learner_id"], test["id"])) == 3
 
 
+def test_own_database_with_a_one_time_legacy_import(ctx):
+    db = engine_db()
+    try:
+        legacy_ids = {a.id for a in db.query(Assessment).all()} & {3, 4, 5}
+    finally:
+        db.close()
+    assert legacy_ids == {3, 4, 5}, "the legacy tests were copied from training.db with their ids"
+    before = len(attempts(ctx["learner_id"], 3)) + _count(Assessment)
+    models.init_db()  # a restart must not import twice
+    assert len(attempts(ctx["learner_id"], 3)) + _count(Assessment) == before
+    assert "assessment.db" in settings.database_url and TMP.as_posix() in settings.database_url
+
+
+def _count(model) -> int:
+    db = engine_db()
+    try:
+        return db.query(model).count()
+    finally:
+        db.close()
+
+
 def test_skill_averages_and_cheat_count_reach_the_monolith(ctx):
     db = SessionLocal()
     try:
@@ -156,14 +181,8 @@ def test_skill_averages_and_cheat_count_reach_the_monolith(ctx):
         db.close()
     res = ctx["c"].post("/proctor/events", headers=ctx["learner"], json={"event_type": "fullscreen_exit"}).json()
     assert res["cheat_count"] == before + 1
-    db = SessionLocal()
-    try:
-        user = db.get(User, ctx["learner_id"])
-        scores = [a.product_knowledge_score for a in db.query(Attempt).filter(Attempt.user_id == user.id,
-                                                                               Attempt.product_knowledge_score.isnot(None))]
-        assert abs(user.product_knowledge_score - sum(scores) / len(scores)) < 0.01
-    finally:
-        db.close()
+    # averages span tests and calls, so analytics-service computes them; the engine asks after each attempt
+    assert ctx["learner_id"] in ctx["skills"].users
 
 
 def test_graded_export_rebuilds_the_paper_the_learner_sat(ctx):

@@ -32,7 +32,8 @@ from backend.auth import create_token  # noqa: E402
 from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app  # noqa: E402
-from backend.models import Lead, Policy, User  # noqa: E402
+from backend import models as monolith_models  # noqa: E402
+from backend.models import Policy, User  # noqa: E402
 
 # Settings are cached on first import; if another test module imported the backend
 # first, we would be pointed at the real database. Refuse rather than modify it.
@@ -237,22 +238,24 @@ def test_extracted_routes_are_retired(ctx):
         assert c.request(method, path, headers=h, json={}).status_code in (404, 405), path
 
 
-def test_policy_changes_leave_other_services_data_alone(ctx):
-    """Clearing lead guidance and retiring tests is now the owners' job, triggered by the gateway."""
-    db = SessionLocal()
-    try:
-        lead = db.query(Lead).first()
-        lead.ai_guidance = '{"cached": true}'
-        db.commit()
-        lead_id = lead.id
-    finally:
-        db.close()
+def test_monolith_no_longer_holds_the_moved_data(ctx):
+    """Tests and attempts live in assessment-engine, leads and calls in roleplay-service (own databases);
+    the gateway adds them to the bootstrap."""
+    for name in ("Assessment", "Attempt", "Lead", "TestProgress"):
+        assert not hasattr(monolith_models, name)
+    data = ctx["client"].get("/api/bootstrap", headers=ctx["admin"]).json()
+    assert not {"assessments", "attempts", "leads", "lead_admin"} & set(data)
     assert ctx["client"].put("/api/policies/6", headers=ctx["admin"], json={"summary": "Updated"}).status_code == 200
-    db = SessionLocal()
-    try:
-        assert db.get(Lead, lead_id).ai_guidance == '{"cached": true}'
-    finally:
-        db.close()
+
+
+def test_seed_passwords_are_random_not_in_source(tmp_path, monkeypatch):
+    """SEC-11: a fresh install used to get passwords hardcoded in the (public) source."""
+    from backend import services
+    monkeypatch.setattr(services, "ROOT_DIR", tmp_path)
+    first, second = services._seed_passwords(), services._seed_passwords()
+    assert set(first) == {"aarav.sales@example.com", "meera.rm@example.com", "admin@gmail.com"}
+    assert first != second and "Hsbc@123" not in first.values() and "sales123" not in first.values()
+    assert "admin@gmail.com" in (tmp_path / "seed_credentials.txt").read_text(encoding="utf-8")
 
 
 def test_video_progress_is_recorded_for_the_caller(ctx):

@@ -27,15 +27,17 @@ from fastapi.testclient import TestClient  # noqa: E402
 from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
-from backend.models import Attempt, Lead, User  # noqa: E402
+from backend.models import User  # noqa: E402
 from microservices.grounding import llm  # noqa: E402
-from microservices.roleplay_service import monolith  # noqa: E402
+from microservices.common import skills  # noqa: E402
+from microservices.roleplay_service import models, monolith  # noqa: E402
+from microservices.roleplay_service.models import Attempt, Lead  # noqa: E402
 from microservices.roleplay_service.config import settings  # noqa: E402
 from microservices.roleplay_service.main import app  # noqa: E402
 from microservices.roleplay_service.tts import voice_name  # noqa: E402
-from microservices.testkit import ThreadedTransport  # noqa: E402
+from microservices.testkit import SkillRefreshRecorder, ThreadedTransport, roleplay_db, use_temp_databases  # noqa: E402
 
-if TMP.as_posix() not in get_settings().database_url or TMP.as_posix() not in settings.database_url:
+if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("a backend module was already imported against the real database", allow_module_level=True)
 
 CSV = ("name,age,annual_income,cibil_score,location,family_profile,vehicle_profile,segment,intent\n"
@@ -55,6 +57,8 @@ GOOD_CALL = [
 @pytest.fixture(scope="module")
 def ctx():
     settings.llm_enabled = False
+    use_temp_databases(TMP, TMP / "training.db")
+    recorder = skills.transport = SkillRefreshRecorder()
     with TestClient(monolith_app) as mono, TestClient(app) as client:
         monolith.transport = ThreadedTransport(mono)
         db = SessionLocal()
@@ -62,16 +66,19 @@ def ctx():
             learners = [(u.id, u.channel) for u in db.query(User).filter(User.role == "sales", User.active == 1).limit(2)]
             admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
             admin = (admin.id, admin.channel)
-            # a clean start: the first learner owns no leads, so the pool hand-out can be checked
-            db.query(Lead).filter(Lead.assigned_to_id == learners[0][0]).update({Lead.assigned_to_id: None})
-            db.commit()
         finally:
             db.close()
+        rdb = roleplay_db()
+        try:  # a clean start: the first learner owns no leads, so the pool hand-out can be checked
+            rdb.query(Lead).filter(Lead.assigned_to_id == learners[0][0]).update({Lead.assigned_to_id: None})
+            rdb.commit()
+        finally:
+            rdb.close()
         as_ = lambda u, role: {"X-User-ID": str(u[0]), "X-User-Role": role, "X-User-Channel": u[1] or "HSBC"}
         yield {"c": client, "admin": as_(admin, "admin"), "learner": as_(learners[0], "sales"),
                "other": as_(learners[1], "sales"), "learner_id": learners[0][0], "other_id": learners[1][0],
-               "admin_id": admin[0]}
-    monolith.transport = None
+               "admin_id": admin[0], "skills": recorder}
+    monolith.transport = skills.transport = None
     shutil.rmtree(TMP, ignore_errors=True)
 
 
@@ -80,7 +87,7 @@ def my_lead(ctx) -> int:
 
 
 def roleplay_attempts(user_id: int) -> list:
-    db = SessionLocal()
+    db = roleplay_db()
     try:
         return db.query(Attempt).filter(Attempt.user_id == user_id, Attempt.attempt_type == "lead_roleplay").all()
     finally:
@@ -140,13 +147,39 @@ def test_evaluate_records_the_callers_attempt(ctx):
     assert len(roleplay_attempts(ctx["admin_id"])) == before_admin
     attempt = roleplay_attempts(ctx["learner_id"])[-1]
     assert attempt.assessment_id == lead and attempt.score_percent == card["score_percent"]
-    db = SessionLocal()
+    # call attempt ids start at the base, so they never collide with test attempts in the bootstrap's list
+    assert attempt.id > settings.attempt_id_base
+    assert ctx["learner_id"] in ctx["skills"].users  # analytics-service refreshes the averages
+
+
+def test_own_database_with_a_one_time_legacy_import(ctx):
+    import sqlite3
+    legacy = sqlite3.connect(TMP / "training.db").execute("SELECT COUNT(*) FROM leads").fetchone()[0]
+    db = roleplay_db()
     try:
-        user = db.get(User, ctx["learner_id"])
-        scores = [a.empathy_score for a in db.query(Attempt).filter(Attempt.user_id == user.id, Attempt.empathy_score.isnot(None))]
-        assert abs(user.empathy_score - sum(scores) / len(scores)) < 0.01  # averages refreshed in the monolith
+        imported = db.query(Lead).filter(Lead.id <= 100000).count()
     finally:
         db.close()
+    assert legacy and imported >= legacy, "every legacy lead was copied, ids kept"
+    models.init_db()  # a restart must not import twice
+    db = roleplay_db()
+    try:
+        assert db.query(Lead).filter(Lead.id <= 100000).count() == imported
+    finally:
+        db.close()
+    assert "roleplay.db" in settings.database_url
+
+
+def test_bootstrap_exports(ctx):
+    c = ctx["c"]
+    mine = c.get("/export/leads", headers=ctx["learner"]).json()
+    assert mine and all(l["assigned_to_id"] == ctx["learner_id"] for l in mine)
+    assert len(c.get("/export/leads", headers=ctx["admin"]).json()) > len(mine)
+    rows = c.get("/export/attempt-rows", headers=ctx["learner"]).json()
+    assert rows and all(r["user_id"] == ctx["learner_id"] for r in rows) and rows[0]["created_at"].endswith("Z")
+    summary = c.get("/admin/leads/summary", headers=ctx["admin"]).json()
+    assert summary and {"attempt_count", "top_scorer", "top_score"} <= set(summary[0])
+    assert c.get("/admin/leads/summary", headers=ctx["learner"]).status_code == 403
 
 
 def test_instructions_aimed_at_the_grader_keep_the_ai_out(ctx):
@@ -192,7 +225,7 @@ def test_csv_import_skips_bad_rows_instead_of_failing(ctx):
     data = res.json()
     assert data["leads_added"] == 2
     assert [s["row"] for s in data["skipped"]] == [3, 4]
-    db = SessionLocal()
+    db = roleplay_db()
     try:
         meena = db.query(Lead).filter(Lead.name == "Meena Shah").one()
         assert meena.category == "Ultra HNI" and meena.vehicle_profile == "Luxury SUV"
@@ -202,7 +235,7 @@ def test_csv_import_skips_bad_rows_instead_of_failing(ctx):
 
 def test_assigning_leads(ctx):
     c = ctx["c"]
-    db = SessionLocal()
+    db = roleplay_db()
     try:
         ravi = db.query(Lead).filter(Lead.name == "Ravi Kumar").one().id
     finally:

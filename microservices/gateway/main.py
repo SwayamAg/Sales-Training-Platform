@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import analytics, assessments, questions, roleplay, uploads, videos
+from . import analytics, assessments, bootstrap, questions, roleplay, uploads, videos
 from .config import settings
 from .context import ctx
 from .links import Links
@@ -80,6 +80,7 @@ async def health():
     return {"service": settings.service_name, "status": "healthy" if all(checks) else "degraded", "upstreams": upstreams}
 
 
+app.include_router(bootstrap.router)
 app.include_router(questions.router)
 app.include_router(assessments.router)
 app.include_router(roleplay.router)

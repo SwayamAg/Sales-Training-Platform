@@ -91,3 +91,6 @@ pass.txt
 
 # Local writing guide (not part of the project)
 README_Skill.md
+
+# First-login passwords of seeded accounts (backend/services.py)
+seed_credentials.txt

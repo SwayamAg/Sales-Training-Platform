@@ -1,8 +1,7 @@
 """Question bank routes, now served by mcq-gen-service in the monolith's legacy JSON shapes.
 
-The frontend reads the bank from /api/bootstrap (question_bank assets whose body is a
-JSON list), so bootstrap is aggregated here: the monolith's answer with the bank
-bodies replaced by mcq-gen-service's questions."""
+The frontend reads the bank from /api/bootstrap (question_bank assets whose body is a JSON
+list); bootstrap.py calls fill_question_banks to put mcq-gen-service's questions there."""
 import json
 import logging
 from collections import defaultdict
@@ -13,8 +12,8 @@ from pydantic import BaseModel, Field
 
 from .context import ctx
 from .documents import ensure_document, policy_info
-from .identity import identify, require_admin, user_headers
-from .upstreams import call, check
+from .identity import require_admin, user_headers
+from .upstreams import call
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -85,30 +84,25 @@ async def _all_legacy_questions() -> List[Dict[str, Any]]:
             return items
 
 
-# ── Bootstrap aggregation ────────────────────────────────────────────────────
-@router.get("/api/bootstrap")
-async def bootstrap(request: Request):
-    identity = await identify(request)
-    response = check(await ctx.ups.monolith.get("/api/bootstrap", headers={"Authorization": request.headers.get("authorization", "")}))
-    data = response.json()
+# ── Question banks inside the bootstrap ──────────────────────────────────────
+async def fill_question_banks(data: dict, is_admin: bool) -> None:
+    """The frontend reads the bank from the bootstrap's question_bank assets: fill their bodies
+    from mcq-gen-service. Learners get empty banks (the bank holds every answer, BUG-09)."""
     assets = data.get("assets", [])
     banks = [a for a in assets if a.get("asset_type") == "question_bank"]
-
-    if identity.get("role") != "admin":
-        # Learners never need the bank, and it holds every answer (BUG-09)
+    if not is_admin:
         for bank in banks:
             bank["body"] = "[]"
-        return data
-
+        return
     try:
         questions = await _all_legacy_questions()
     except HTTPException as exc:
         log.error("Question bank unavailable for bootstrap: %s", exc.detail)
         for bank in banks:
             bank["body"] = "[]"
+        data.setdefault("unavailable", {})["question_bank"] = exc.detail
         data["question_bank_unavailable"] = exc.detail
-        return data
-
+        return
     titles = {p["id"]: p.get("title") for p in data.get("policies", [])}
     grouped: Dict[int, List[dict]] = defaultdict(list)
     for q in questions:
@@ -122,7 +116,6 @@ async def bootstrap(request: Request):
         assets.append({"id": -100000 - pid, "policy_id": pid or None, "asset_type": "question_bank",
                        "chapter": "Question Bank", "title": f"{titles.get(pid, 'General')} — Question Bank",
                        "status": "Active", "body": json.dumps(qs)})
-    return data
 
 
 # ── Question bank ────────────────────────────────────────────────────────────

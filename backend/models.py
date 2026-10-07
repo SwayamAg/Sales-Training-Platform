@@ -98,78 +98,6 @@ class LearningAsset(Base):
     policy = relationship("Policy")
 
 
-class Assessment(Base):
-    __tablename__ = "assessments"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    policy_id: Mapped[int | None] = mapped_column(ForeignKey("policies.id"), nullable=True)
-    title: Mapped[str] = mapped_column(String(160))
-    test_type: Mapped[str] = mapped_column(String(40), default="test")  # test, final_exam
-    test_number: Mapped[int] = mapped_column(Integer, default=1)
-    phase: Mapped[int] = mapped_column(Integer, default=2)
-    channel: Mapped[str] = mapped_column(String(80), default="HSBC")  # HSBC, Canara, Direct Distribution, Agency
-    max_marks: Mapped[int] = mapped_column(Integer, default=50)
-    pass_percent: Mapped[float] = mapped_column(Float, default=70.0)
-    duration_minutes: Mapped[int] = mapped_column(Integer, default=60)
-    questions_json: Mapped[str] = mapped_column(Text)
-    order: Mapped[int] = mapped_column(Integer, default=1)
-    is_locked: Mapped[int] = mapped_column(Integer, default=1)  # 1 = locked, 0 = unlocked
-    active_window_start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    active_window_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    status: Mapped[str] = mapped_column(String(40), default="Approved")
-    assigned_to_users: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-
-class Attempt(Base):
-    __tablename__ = "attempts"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    assessment_id: Mapped[int | None] = mapped_column(ForeignKey("assessments.id"), nullable=True)
-    attempt_type: Mapped[str] = mapped_column(String(40), default="assessment")
-    score_percent: Mapped[float] = mapped_column(Float, default=0)
-    product_knowledge_score: Mapped[float | None] = mapped_column(Float, nullable=True)
-    persuasion_score: Mapped[float | None] = mapped_column(Float, nullable=True)
-    empathy_score: Mapped[float | None] = mapped_column(Float, nullable=True)
-    max_marks: Mapped[int] = mapped_column(Integer, default=100)
-    earned_marks: Mapped[float] = mapped_column(Float, default=0)
-    answers_json: Mapped[str] = mapped_column(Text, default="{}")
-    ai_feedback: Mapped[str] = mapped_column(Text, default="")
-    proctor_warnings: Mapped[int] = mapped_column(Integer, default=0)
-    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-
-class Lead(Base):
-    __tablename__ = "leads"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(120))
-    masked_phone: Mapped[str] = mapped_column(String(40))
-    age: Mapped[int] = mapped_column(Integer)
-    cibil_score: Mapped[int] = mapped_column(Integer)
-    annual_income: Mapped[int] = mapped_column(Integer)
-    location: Mapped[str] = mapped_column(String(80))
-    segment: Mapped[str] = mapped_column(String(80), index=True)
-    category: Mapped[str] = mapped_column(String(80), default="Unknown")
-    family_profile: Mapped[str] = mapped_column(String(160))
-
-    intent: Mapped[str] = mapped_column(String(120))
-    vehicle_profile: Mapped[str] = mapped_column(String(160), default="Unknown")
-    asset_signal: Mapped[str] = mapped_column(String(160), default="Unknown")
-    lead_source: Mapped[str] = mapped_column(String(160), default="Unknown")
-    digital_signal: Mapped[str] = mapped_column(String(160), default="Unknown")
-    confidence_level: Mapped[str] = mapped_column(String(60), default="Medium")
-    inferred_need: Mapped[str] = mapped_column(String(180), default="Protection discussion")
-    epfo_status: Mapped[str] = mapped_column(String(80), default="Unknown")
-    gst_registration: Mapped[str] = mapped_column(String(80), default="No")
-    vahan_no: Mapped[str] = mapped_column(String(40), default="")
-    tier: Mapped[str] = mapped_column(String(20), default="Medium")
-    assigned_to_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    ai_guidance: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
 class UserProgress(Base):
     __tablename__ = "user_progress"
 
@@ -180,14 +108,6 @@ class UserProgress(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
-class TestProgress(Base):
-    __tablename__ = "test_progress"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    assessment_id: Mapped[int] = mapped_column(ForeignKey("assessments.id"), index=True)
-    test_number: Mapped[int] = mapped_column(Integer)  # 1, 2, or 3
-    status: Mapped[str] = mapped_column(String(40), default="locked")  # locked, unlocked, attempted, passed
-    best_score: Mapped[float] = mapped_column(Float, default=0)
-    last_attempt_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+# Tests, attempts and proctoring live in microservices/assessment_engine; leads and practice calls in
+# microservices/roleplay_service. Each has its own database and copied its rows out of training.db once;
+# the old tables there are no longer read or written.

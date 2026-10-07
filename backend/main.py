@@ -12,7 +12,7 @@ from .ai import ai_service
 from .auth import auth_middleware, create_token
 from .config import ROOT_DIR, get_settings
 from .database import Base, engine, get_db, SessionLocal
-from .models import Assessment, Attempt, Document, Lead, LearningAsset, Policy, User, UserProgress, SalesChannel, Team
+from .models import Document, LearningAsset, Policy, User, UserProgress, SalesChannel, Team
 from .schemas import (
     BulkApproveRequest, BulkDeleteQuestionsRequest, ChatRequest,
     GenerateRequest, ProductCreate,
@@ -79,7 +79,6 @@ def ensure_database() -> None:
     db = SessionLocal()
     try:
         seed_database(db)
-        clear_demo_content_if_needed(db)
         backfill_question_ids(db)
     finally:
         db.close()
@@ -126,35 +125,8 @@ def whoami(request: Request, db: Session = Depends(get_db)) -> dict:
 # ─── Bootstrap ────────────────────────────────────────────────────────────────
 @app.get("/api/bootstrap")
 def bootstrap(db: Session = Depends(get_db)) -> dict:
-    assessments = [row_dict(item) for item in db.query(Assessment).all()]
-    for a in assessments:
-        try:
-            questions = json.loads(a.get("questions_json") or "[]")
-        except Exception:
-            questions = []
-        
-        a["question_count"] = len(questions)
-        
-        # Determine mixed policies
-        policy_ids = set()
-        for q in questions:
-            if q.get("policy_id"):
-                policy_ids.add(q["policy_id"])
-        
-        if len(policy_ids) > 1:
-            names = []
-            for pid in policy_ids:
-                p = db.get(Policy, pid)
-                if p: names.append(p.title)
-            a["policy_names"] = ", ".join(names) if names else "Multiple Policies"
-        elif a.get("policy_id"):
-            p = db.get(Policy, a["policy_id"])
-            a["policy_names"] = p.title if p else "—"
-        else:
-            a["policy_names"] = "—"
-            
-        a.pop("questions_json", None)
-
+    """This service's part of the frontend's start-up data. The API gateway adds assessments and
+    attempts (assessment-engine), leads, call attempts and lead_admin (roleplay-service)."""
     db_channels = db.query(SalesChannel).all()
     if not db_channels:
         default_channels = ["HSBC", "Canara", "Direct Distribution", "Agency"]
@@ -168,10 +140,6 @@ def bootstrap(db: Session = Depends(get_db)) -> dict:
         "documents": [row_dict(item) for item in db.query(Document).order_by(Document.id.desc()).all()],
         "policies": [row_dict(item) for item in db.query(Policy).all()],
         "assets": [asset_dict(item) for item in db.query(LearningAsset).order_by(LearningAsset.id.desc()).all()],
-        "assessments": assessments,
-        "attempts": [row_dict(item) for item in db.query(Attempt).order_by(Attempt.id.desc()).all()],
-        "leads": [row_dict(item) for item in db.query(Lead).order_by(Lead.id.desc()).limit(5000).all()],
-        "lead_admin": lead_admin_rows(db),
         "user_progress": [row_dict(item) for item in db.query(UserProgress).all()],
         "channels": [c.name for c in db_channels],
         "teams": [row_dict(item) for item in db.query(Team).all()],
@@ -616,46 +584,6 @@ def delete_channel(name: str, db: Session = Depends(get_db)):
 
 
 # ─── Internal helpers ─────────────────────────────────────────────────────────
-def lead_admin_rows(db: Session) -> list[dict]:
-    leads = db.query(Lead).all()
-    attempts = db.query(Attempt).filter(Attempt.attempt_type == "lead_practice").all()
-    users = {user.id: user for user in db.query(User).all()}
-    by_lead: dict[str, list[Attempt]] = {}
-    for attempt in attempts:
-        try:
-            answers = json.loads(attempt.answers_json)
-        except json.JSONDecodeError:
-            answers = {}
-        for lead_id in answers:
-            by_lead.setdefault(str(lead_id), []).append(attempt)
-    rows = []
-    for lead in leads:
-        lead_attempts = by_lead.get(str(lead.id), [])
-        top = max(lead_attempts, key=lambda item: item.score_percent, default=None)
-        rows.append({
-            **row_dict(lead),
-            "attempt_count": len(lead_attempts),
-            "top_scorer": users.get(top.user_id).name if top and users.get(top.user_id) else None,
-            "top_score": top.score_percent if top else None,
-        })
-    return rows
-
-
-def clear_demo_content_if_needed(db: Session) -> None:
-    if db.query(Document).count() > 0:
-        return
-    demo_titles = {"iSelect Smart360 Term Plan", "Guaranteed Savings Plan"}
-    demo_policies = db.query(Policy).filter(Policy.title.in_(demo_titles)).all()
-    if not demo_policies:
-        return
-    demo_policy_ids = [policy.id for policy in demo_policies]
-    db.query(LearningAsset).filter(LearningAsset.policy_id.in_(demo_policy_ids)).delete(synchronize_session=False)
-    db.query(Assessment).filter(Assessment.title.in_(["Assessment 1", "Assessment 2", "Final Assessment"])).delete(synchronize_session=False)
-    for policy in demo_policies:
-        db.delete(policy)
-    db.commit()
-
-
 def migrate_sqlite() -> None:
     if not settings.database_url.startswith("sqlite"):
         return
@@ -668,54 +596,12 @@ def migrate_sqlite() -> None:
             if "ai_notes" not in cols:
                 conn.exec_driver_sql("ALTER TABLE learning_assets ADD COLUMN ai_notes TEXT")
 
-            # assessments
-            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(assessments)").fetchall()}
-            assessment_additions = {
-                "policy_id": "INTEGER",
-                "test_type": "VARCHAR(40) DEFAULT 'test'",
-                "test_number": "INTEGER DEFAULT 1",
-                "duration_minutes": "INTEGER DEFAULT 60",
-                "is_locked": "INTEGER DEFAULT 1",
-                "order": "INTEGER DEFAULT 1",
-                "channel": "VARCHAR(80) DEFAULT 'HSBC'",
-                "active_window_start": "DATETIME",
-                "active_window_end": "DATETIME",
-                "assigned_to_users": "TEXT",
-                "pass_percent": "FLOAT DEFAULT 70",
-            }
-            for name, definition in assessment_additions.items():
-                if name not in cols:
-                    conn.exec_driver_sql(f"ALTER TABLE assessments ADD COLUMN {name} {definition}")
-
-            # attempts
-            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(attempts)").fetchall()}
-            if "duration_seconds" not in cols:
-                conn.exec_driver_sql("ALTER TABLE attempts ADD COLUMN duration_seconds INTEGER")
-
             # policies
             cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(policies)").fetchall()}
             if "channel" not in cols:
                 conn.exec_driver_sql("ALTER TABLE policies ADD COLUMN channel VARCHAR(80) DEFAULT 'HSBC'")
             if "product_type" not in cols:
                 conn.exec_driver_sql("ALTER TABLE policies ADD COLUMN product_type VARCHAR(80) DEFAULT 'Term Insurance'")
-
-            # leads
-            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(leads)").fetchall()}
-            lead_additions = {
-                "vehicle_profile": "VARCHAR(160) DEFAULT 'Unknown'",
-                "asset_signal": "VARCHAR(160) DEFAULT 'Unknown'",
-                "lead_source": "VARCHAR(160) DEFAULT 'Unknown'",
-                "digital_signal": "VARCHAR(160) DEFAULT 'Unknown'",
-                "confidence_level": "VARCHAR(60) DEFAULT 'Medium'",
-                "inferred_need": "VARCHAR(180) DEFAULT 'Protection discussion'",
-                "epfo_status": "VARCHAR(80) DEFAULT 'Unknown'",
-                "gst_registration": "VARCHAR(80) DEFAULT 'No'",
-                "vahan_no": "VARCHAR(40) DEFAULT ''",
-                "tier": "VARCHAR(20) DEFAULT 'Medium'",
-            }
-            for name, definition in lead_additions.items():
-                if name not in cols:
-                    conn.exec_driver_sql(f"ALTER TABLE leads ADD COLUMN {name} {definition}")
 
             # users
             cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}

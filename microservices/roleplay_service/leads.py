@@ -78,3 +78,37 @@ def give_leads(db: Session, leads: List[Lead], user_ids: List[int]) -> int:
                 continue
             added += 1
     return added
+
+
+def demo_leads(count: int = 100) -> List[Lead]:
+    """Practice leads for a brand-new install (moved from the monolith's seed_database)."""
+    import random
+    first_names = ["Aditi", "Rohan", "Sanjay", "Pooja", "Nikhil", "Farah", "Vikram", "Neha", "Manish", "Tara"]
+    last_names = ["Rao", "Verma", "Nair", "Singh", "Mehta", "Ali", "Das", "Kapoor", "Jain", "Bose"]
+    vehicles = ["Entry car owner", "SUV owner", "Sedan owner", "Hatchback owner", "Premium car owner", "Family car owner"]
+    sources = ["Bank branch referral", "Website callback", "WhatsApp campaign", "Partner lead", "Renewal cross-sell",
+               "Call-center enquiry"]
+    needs = ["Family protection", "Loan protection", "Spouse cover conversation", "Return of premium curiosity",
+             "Tax-season protection discussion", "Child-goal protection"]
+    leads = []
+    for index in range(count):
+        first, last = first_names[index % 10], last_names[(index // 10) % 10]
+        urban = index % 3 != 0
+        vehicle = vehicles[index % len(vehicles)]
+        cibil = random.randint(550, 850)
+        income = random.randint(3, 150) * 100000
+        occupation = random.choice(["Salaried Professional", "Business Owner", "Farmer", "Freelancer"])
+        location = "Urban tier 1" if urban else "Rural Village"
+        leads.append(Lead(
+            name=f"{first} {last}", masked_phone=f"98*****{10 + (index % 90):02d}", age=24 + ((index * 7) % 39),
+            cibil_score=cibil, annual_income=income,
+            category=categorize_lead({"annual_income": income, "cibil_score": cibil, "location": location,
+                                      "family_profile": occupation, "vehicle_profile": vehicle}),
+            location=location, segment=f"{'Urban' if urban else 'Rural'} · {vehicle.split(' owner')[0]}",
+            family_profile=occupation, intent=needs[index % len(needs)], vehicle_profile=vehicle, asset_signal="",
+            lead_source=sources[(index * 3) % len(sources)], digital_signal="",
+            confidence_level=["High", "Medium", "Low"][index % 3], inferred_need=needs[index % len(needs)],
+            epfo_status=["Active", "Inactive", "Unknown"][index % 3], gst_registration="Yes" if index % 4 == 0 else "No",
+            vahan_no=f"MH{12 + (index % 8):02d}AB{1000 + index}",
+            tier="High" if cibil >= 750 else "Medium" if cibil >= 650 else "Low"))
+    return leads

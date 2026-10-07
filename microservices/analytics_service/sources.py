@@ -53,6 +53,15 @@ async def calls(who: Caller, user_id: Optional[int] = None) -> List[dict]:
                       {"user_id": user_id} if user_id is not None else None)
 
 
+async def call_rows(who: Caller) -> List[dict]:
+    """Every call attempt row (practice calls and legacy lead-practice quizzes) the caller may see."""
+    return await _get("roleplay", settings.roleplay_service_url, "/export/attempt-rows", who)
+
+
+async def store_skills(user_id: int, averages: dict) -> None:
+    await _monolith().call("PUT", f"/api/internal/users/{user_id}/skills", json=averages)
+
+
 async def users() -> List[dict]:
     return (await _monolith().call("GET", "/api/internal/users")).json()
 
