@@ -7,7 +7,7 @@ Updated 7 Oct 2026. The backend migration and every code fix are done; the full 
 | ID | Priority | What to do |
 |---|---|---|
 | BUG-11 / SEC-05 | Critical | **Rotate the ElevenLabs API key.** It was committed to git history. Revoke it in ElevenLabs and put the new key in `.env` (`TRAINING_ELEVENLABS_API_KEY`). Then scrub history with `git filter-repo` and force-push, after telling anyone who has cloned the repo. |
-| SEC-11 | High | **Change the default passwords** of `admin@gmail.com` (`Hsbc@123`), `aarav.sales@example.com` and `meera.rm@example.com` (`sales123`) in User Management. They are in the public repo. |
+| SEC-11 | High | **Change the seeded default passwords** of `admin@gmail.com`, `aarav.sales@example.com` and `meera.rm@example.com` in User Management. The old seed code that set them is in the repo's history, so treat them as known. |
 | BUG-17 | High | **Replace the wrong brochure PDFs.** `uploads/product-brochure-1.pdf` (policy 4, Promise2Protect) and `uploads/Promise4wealth-3.pdf` (policy 5, Promise4Wealth) are the platform spec, not the brochures. |
 
 ## 2. Data and content corrections
