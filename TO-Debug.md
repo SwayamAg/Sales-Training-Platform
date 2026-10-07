@@ -31,14 +31,7 @@ Updated 7 Oct 2026. The backend migration and every code fix are done; the full 
 | PostgreSQL + pgvector, Redis | Production databases. Redis is needed for login rate limits once core-auth runs as several processes. |
 | Poppler + Tesseract (BUG-10) | Scanned PDFs currently yield no text. |
 
-## 4. Frontend only (out of scope)
-
-- BUG-12: no mic volume meter in practice calls.
-- BUG-13: the Training Videos progress bar counts videos that can't be played.
-- BUG-14: `login-hero.png` is missing.
-- SEC-07: the test page should send heartbeats, so that blocked violation reports can be detected.
-
-## 5. Manual checks on a real device
+## 4. Manual checks on a real device
 
 A real microphone in practice calls, fullscreen proctoring on learner laptops, and ElevenLabs voice under real load (after the key rotation).
 
