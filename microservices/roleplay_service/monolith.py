@@ -1,13 +1,15 @@
-"""Users, teams and policies are still the monolith's; read through its /api/internal routes."""
+"""Users and teams (core-auth-service) and policies (the monolith), read through their internal routes."""
 from typing import List, Optional
 
 import httpx
 
+from ..common.auth_client import AuthClient
 from ..common.monolith import MonolithClient
 from .config import settings
 
-# Tests point this at the monolith in-process
+# Tests point these at the apps in-process
 transport: Optional[httpx.AsyncBaseTransport] = None
+auth_transport: Optional[httpx.AsyncBaseTransport] = None
 
 
 def client() -> MonolithClient:
@@ -17,3 +19,8 @@ def client() -> MonolithClient:
 
 async def policy_titles() -> List[str]:
     return [p["title"] for p in (await client().call("GET", "/api/internal/policies")).json()]
+
+
+def auth() -> AuthClient:
+    return AuthClient(settings.auth_url, settings.monolith_timeout, settings.auth_secret, settings.project_root,
+                      auth_transport)

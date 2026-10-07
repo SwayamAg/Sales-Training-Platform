@@ -73,7 +73,7 @@ async def assign_lead(payload: AssignRequest, who: Caller = Depends(admin), db: 
     lead_ids = payload.lead_ids or ([payload.lead_id] if payload.lead_id else [])
     if not lead_ids:
         raise HTTPException(status_code=400, detail="No lead selected")
-    user_ids = await monolith.client().resolve_learners(
+    user_ids = await monolith.auth().resolve_learners(
         user_ids=([payload.user_id] if payload.user_id else []) + payload.user_ids)
     if len(user_ids) != 1:
         raise HTTPException(status_code=400, detail="Choose exactly one active learner")
@@ -93,7 +93,7 @@ async def bulk_assign(payload: AssignRequest, who: Caller = Depends(admin), db: 
     leads = db.query(Lead).filter(Lead.id.in_(lead_ids)).all() if lead_ids else []
     if not leads:
         raise HTTPException(status_code=404, detail="No leads found")
-    user_ids = await monolith.client().resolve_learners(
+    user_ids = await monolith.auth().resolve_learners(
         payload.channel, payload.team_id, ([payload.user_id] if payload.user_id else []) + payload.user_ids)
     if not user_ids:
         raise HTTPException(status_code=400, detail="No active learners match this assignment")
@@ -193,7 +193,7 @@ def export_attempt_rows(who: Caller = Depends(caller), db: Session = Depends(get
 @app.get("/admin/leads/summary")
 async def lead_summary(who: Caller = Depends(admin), db: Session = Depends(get_db)) -> List[dict]:
     """Every lead with its practice-quiz record (the bootstrap's 'lead_admin', moved from the monolith)."""
-    names = {u["id"]: u["name"] for u in (await monolith.client().call("GET", "/api/internal/users")).json()}
+    names = {u["id"]: u["name"] for u in await monolith.auth().users()}
     by_lead: dict = {}
     for attempt in db.query(Attempt).filter(Attempt.attempt_type == "lead_practice").all():
         try:

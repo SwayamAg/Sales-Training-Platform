@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     # Signing key for login tokens. When unset, a random key is generated once
     # and kept in .auth_secret at the project root (see backend/auth.py).
     auth_secret: str = Field(default_factory=lambda: os.getenv("TRAINING_AUTH_SECRET", ""))
+    core_auth_url: str = Field(default_factory=lambda: os.getenv("TRAINING_CORE_AUTH_URL", "http://127.0.0.1:8001"))
 
 
 @lru_cache

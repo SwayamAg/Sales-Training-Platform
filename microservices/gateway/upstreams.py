@@ -16,6 +16,7 @@ class Upstreams:
     def __init__(self):
         def client(name: str, url: str) -> httpx.AsyncClient:
             return httpx.AsyncClient(base_url=url, timeout=settings.upstream_timeout, transport=TRANSPORTS.get(name))
+        self.auth = client("auth", settings.auth_url)
         self.monolith = client("monolith", settings.monolith_url)
         self.pdf = client("pdf", settings.pdf_service_url)
         self.mcq = client("mcq", settings.mcq_service_url)
@@ -26,7 +27,7 @@ class Upstreams:
         self._internal_token: Optional[str] = None
 
     async def aclose(self) -> None:
-        for c in (self.monolith, self.pdf, self.mcq, self.video, self.assessment, self.roleplay, self.analytics):
+        for c in (self.auth, self.monolith, self.pdf, self.mcq, self.video, self.assessment, self.roleplay, self.analytics):
             await c.aclose()
 
     def internal_headers(self) -> Dict[str, str]:

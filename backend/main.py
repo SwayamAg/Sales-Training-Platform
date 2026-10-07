@@ -9,18 +9,18 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from .ai import ai_service
-from .auth import auth_middleware, create_token
+from .auth import auth_middleware
 from .config import ROOT_DIR, get_settings
 from .database import Base, engine, get_db, SessionLocal
-from .models import Document, LearningAsset, Policy, User, UserProgress, SalesChannel, Team
+from .models import Document, LearningAsset, Policy, UserProgress
 from .schemas import (
     BulkApproveRequest, BulkDeleteQuestionsRequest, ChatRequest,
     GenerateRequest, ProductCreate,
-    UserCreate, UserOut, LoginRequest, StudyNotesRequest, ProgressUpdate,
+    StudyNotesRequest, ProgressUpdate,
     QuestionBankReviewRequest, QuestionBankReviewItem, QuestionGenerateRequest, QuestionAddRequest,
 )
 from .services import (
-    backfill_question_ids, generate_assets_for_policy, hash_password, ingest_policy_pdf,
+    backfill_question_ids, generate_assets_for_policy, ingest_policy_pdf,
     load_question_bank, next_question_id, questions_by_qid,
     policy_source_file, seed_database, utc_iso, video_file_missing,
 )
@@ -61,8 +61,6 @@ def row_dict(row) -> dict:
     for key, value in data.items():
         if isinstance(value, datetime):
             data[key] = utc_iso(value)
-    if row.__class__.__name__ == "User":
-        data["team_ids"] = [t.id for t in getattr(row, "teams", [])]
     return data
 
 
@@ -99,112 +97,21 @@ async def ai_status() -> dict:
     return await ai_service.status()
 
 
-# ─── Auth ─────────────────────────────────────────────────────────────────────
-@app.post("/api/auth/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
-    from sqlalchemy import func
-    user = db.query(User).filter(func.lower(User.email) == payload.email.lower().strip(), User.active == 1).first()
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    # A password is always required (BUG-28: email + enrollment ID alone used to sign anyone in).
-    # The enrollment ID, when given, is an extra check, never a substitute.
-    if not payload.password or user.password_hash != hash_password(payload.password):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    if payload.enrollment_id and user.enrollment_id and payload.enrollment_id.strip().upper() != user.enrollment_id.strip().upper():
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    return {"token": create_token(user), "user": row_dict(user)}
-
-
-@app.get("/api/auth/me")
-def whoami(request: Request, db: Session = Depends(get_db)) -> dict:
-    """The caller's identity; the API gateway uses it to check tokens before routing to services."""
-    user = db.get(User, request.state.user_id)
-    return {"id": user.id, "name": user.name, "role": user.role, "channel": user.channel, "active": user.active}
-
-
 # ─── Bootstrap ────────────────────────────────────────────────────────────────
 @app.get("/api/bootstrap")
 def bootstrap(db: Session = Depends(get_db)) -> dict:
-    """This service's part of the frontend's start-up data. The API gateway adds assessments and
-    attempts (assessment-engine), leads, call attempts and lead_admin (roleplay-service)."""
-    db_channels = db.query(SalesChannel).all()
-    if not db_channels:
-        default_channels = ["HSBC", "Canara", "Direct Distribution", "Agency"]
-        for c in default_channels:
-            db.add(SalesChannel(name=c))
-        db.commit()
-        db_channels = db.query(SalesChannel).all()
-
+    """This service's part of the frontend's start-up data. The API gateway adds users, teams and
+    channels (core-auth-service), assessments and attempts (assessment-engine), and leads, call
+    attempts and lead_admin (roleplay-service)."""
     return {
-        "users": [row_dict(item) for item in db.query(User).all()],
         "documents": [row_dict(item) for item in db.query(Document).order_by(Document.id.desc()).all()],
         "policies": [row_dict(item) for item in db.query(Policy).all()],
         "assets": [asset_dict(item) for item in db.query(LearningAsset).order_by(LearningAsset.id.desc()).all()],
         "user_progress": [row_dict(item) for item in db.query(UserProgress).all()],
-        "channels": [c.name for c in db_channels],
-        "teams": [row_dict(item) for item in db.query(Team).all()],
     }
 
 
-# ─── Users ────────────────────────────────────────────────────────────────────
-@app.get("/api/users", response_model=list[UserOut])
-def list_users(db: Session = Depends(get_db)) -> list[User]:
-    return db.query(User).order_by(User.id.desc()).all()
-
-
-@app.post("/api/users", response_model=UserOut)
-def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
-    existing = db.query(User).filter(User.email == payload.email).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="Email already exists")
-    data = payload.model_dump()
-    password = data.pop("password")
-    user = User(**data, password_hash=hash_password(password))
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    return user
-
-
-@app.put("/api/users/{user_id}")
-def update_user(user_id: int, payload: dict, db: Session = Depends(get_db)) -> dict:
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    for field in ("name", "branch", "role", "channel", "enrollment_id"):
-        if field in payload:
-            setattr(user, field, payload[field])
-    if "email" in payload and payload["email"] != user.email:
-        existing = db.query(User).filter(User.email == payload["email"]).first()
-        if existing:
-            raise HTTPException(status_code=400, detail="Email already exists")
-        user.email = payload["email"]
-    if "password" in payload and payload["password"]:
-        user.password_hash = hash_password(payload["password"])
-    db.commit()
-    return row_dict(user)
-
-
-@app.delete("/api/users/{user_id}")
-def delete_user(user_id: int, db: Session = Depends(get_db)) -> dict:
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.active = 0
-    db.commit()
-    return {"ok": True}
-
-
-@app.post("/api/users/{user_id}/activate")
-def activate_user(user_id: int, db: Session = Depends(get_db)) -> dict:
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.active = 1
-    db.commit()
-    return {"ok": True}
-
-
+# Users, teams, channels and logins moved to microservices/core_auth_service.
 # ─── Documents & Policies ─────────────────────────────────────────────────────
 @app.post("/api/documents/upload")
 async def upload_document(
@@ -559,30 +466,6 @@ async def generate_study_notes(payload: StudyNotesRequest, db: Session = Depends
 
 
 # ─── Reports ──────────────────────────────────────────────────────────────────
-@app.get("/api/policies/channels")
-def get_channels(db: Session = Depends(get_db)):
-    db_channels = db.query(SalesChannel).all()
-    return {"channels": [c.name for c in db_channels]}
-
-@app.post("/api/channels")
-def add_channel(payload: dict, db: Session = Depends(get_db)):
-    name = payload.get("name", "").strip()
-    if name:
-        exists = db.query(SalesChannel).filter(SalesChannel.name == name).first()
-        if not exists:
-            db.add(SalesChannel(name=name))
-            db.commit()
-    return {"success": True}
-
-@app.delete("/api/channels/{name}")
-def delete_channel(name: str, db: Session = Depends(get_db)):
-    ch = db.query(SalesChannel).filter(SalesChannel.name == name).first()
-    if ch:
-        db.delete(ch)
-        db.commit()
-    return {"success": True}
-
-
 # ─── Internal helpers ─────────────────────────────────────────────────────────
 def migrate_sqlite() -> None:
     if not settings.database_url.startswith("sqlite"):
@@ -602,16 +485,6 @@ def migrate_sqlite() -> None:
                 conn.exec_driver_sql("ALTER TABLE policies ADD COLUMN channel VARCHAR(80) DEFAULT 'HSBC'")
             if "product_type" not in cols:
                 conn.exec_driver_sql("ALTER TABLE policies ADD COLUMN product_type VARCHAR(80) DEFAULT 'Term Insurance'")
-
-            # users
-            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
-            user_additions = {
-                "enrollment_id": "VARCHAR(40) DEFAULT ''",
-                "channel": "VARCHAR(80) DEFAULT 'HSBC'",
-            }
-            for name, definition in user_additions.items():
-                if name not in cols:
-                    conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {name} {definition}")
 
     except Exception as e:
         print(f"Migration note: {e}")

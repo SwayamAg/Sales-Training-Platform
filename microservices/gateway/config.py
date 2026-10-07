@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     db_path: Path = SERVICE_DIR / "data" / "gateway.db"
 
     # Upstreams. The monolith moves off :8000, which the gateway now owns.
+    auth_url: str = "http://127.0.0.1:8001"
     monolith_url: str = "http://127.0.0.1:8010"
     pdf_service_url: str = "http://127.0.0.1:8002"
     mcq_service_url: str = "http://127.0.0.1:8003"

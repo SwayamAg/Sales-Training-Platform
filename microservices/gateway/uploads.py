@@ -68,7 +68,7 @@ async def upload(request: Request):
     wants_auto = fields.get("auto_generate", "true").strip().lower() in TRUE
     fields["auto_generate"] = "false"  # the monolith's own generation is ungrounded; see module docstring
     created = (await call(ctx.ups.monolith, "POST", "/api/documents/upload",
-                          headers={"Authorization": request.headers.get("authorization", "")},
+                          headers=user_headers(request, identity),
                           files={"file": (file.filename, await file.read(), file.content_type or "application/octet-stream")},
                           data=fields)).json()
     policy_id = created.get("policy_id")

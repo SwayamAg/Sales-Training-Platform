@@ -8,6 +8,7 @@ echo   CANARA HSBC LIFE — Sales Training Platform v3.0
 echo  ====================================================
 echo.
 echo  Starting services (each in its own window):
+echo    core-auth-service  http://127.0.0.1:8001
 echo    pdf-service        http://127.0.0.1:8002
 echo    mcq-gen-service    http://127.0.0.1:8003
 echo    video-gen-service  http://127.0.0.1:8004
@@ -17,6 +18,7 @@ echo    analytics-service  http://127.0.0.1:8007
 echo    monolith backend   http://127.0.0.1:8010
 echo    API gateway        http://127.0.0.1:8000   ^<-- open this one
 echo.
+start "core-auth-service :8001" cmd /k python -m uvicorn microservices.core_auth_service.main:app --host 127.0.0.1 --port 8001
 start "pdf-service :8002" cmd /k python -m uvicorn microservices.pdf_service.main:app --host 127.0.0.1 --port 8002
 start "mcq-gen-service :8003" cmd /k python -m uvicorn microservices.mcq_gen_service.main:app --host 127.0.0.1 --port 8003
 start "video-gen-service :8004" cmd /k python -m uvicorn microservices.video_gen_service.main:app --host 127.0.0.1 --port 8004

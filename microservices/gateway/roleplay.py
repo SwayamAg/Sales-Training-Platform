@@ -83,7 +83,7 @@ async def _policy_change(request: Request, method: str, policy_id: int, suffix: 
     identity = await require_admin(request)
     body = await request.body()
     response = await ctx.ups.monolith.request(method, f"/api/policies/{policy_id}{suffix}", content=body or None,
-                                              headers={"Authorization": request.headers.get("authorization", ""),
+                                              headers={**user_headers(request, identity),
                                                        "Content-Type": request.headers.get("content-type", "application/json")})
     if response.status_code >= 400:
         return JSONResponse(status_code=response.status_code, content={"detail": detail_of(response)})

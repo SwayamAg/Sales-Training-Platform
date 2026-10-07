@@ -1,5 +1,8 @@
-"""Who is calling. Until core-auth-service exists the monolith answers (GET /api/auth/me);
-results are cached briefly so service routes don't add a round trip per request."""
+"""Who is calling: core-auth-service verifies the token (signature, expiry, revocation, active
+account); results are cached briefly so a page load does not verify the same token many times.
+
+Downstream services never see the user's token: the gateway sends the internal service token
+plus the verified identity (X-User-ID / X-User-Role / X-User-Channel)."""
 import time
 from typing import Dict, Tuple
 
@@ -26,16 +29,25 @@ async def identify(request: Request) -> dict:
     if hit and hit[0] > time.monotonic():
         return hit[1]
     try:
-        response = await ctx.ups.monolith.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        response = await ctx.ups.auth.post("/auth/verify", json={"token": token}, headers=ctx.ups.internal_headers())
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Cannot verify the login: monolith unreachable ({exc})")
+        raise HTTPException(status_code=502, detail=f"Cannot verify the login: core-auth-service unreachable ({exc})")
     if response.status_code in (401, 403):
         raise HTTPException(status_code=401, detail="Not authenticated")
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail="Cannot verify the login right now")
     identity = response.json()
-    _cache[token] = (time.monotonic() + settings.identity_cache_seconds, identity)
+    # never cache past the token's own expiry
+    ttl = min(settings.identity_cache_seconds, max(0, identity.get("seconds_left", 0)))
+    _cache[token] = (time.monotonic() + ttl, identity)
     return identity
+
+
+def forget_user(user_id: int) -> None:
+    """After an admin changes a user (deactivated, new password or role), stop trusting cached checks."""
+    for token, (_, identity) in list(_cache.items()):
+        if identity.get("id") == user_id:
+            _cache.pop(token, None)
 
 
 async def require_admin(request: Request) -> dict:
@@ -46,6 +58,6 @@ async def require_admin(request: Request) -> dict:
 
 
 def user_headers(request: Request, identity: dict) -> Dict[str, str]:
-    """Caller's token for the monolith, verified identity for the services (they never read ids from bodies)."""
-    return {"Authorization": f"Bearer {bearer_token(request)}", "X-User-ID": str(identity["id"]),
-            "X-User-Role": identity["role"], "X-User-Channel": identity.get("channel") or ""}
+    """Service token and the verified identity, for every service (they never read ids from bodies)."""
+    return {**ctx.ups.internal_headers(), "X-User-ID": str(identity["id"]), "X-User-Role": identity["role"],
+            "X-User-Channel": identity.get("channel") or ""}

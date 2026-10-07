@@ -1,7 +1,7 @@
 """GET /api/bootstrap: the frontend's start-up data, assembled from every owner.
 
-The monolith returns users, documents, policies, assets, video progress, channels and teams;
-assessment-engine adds tests and test attempts; roleplay-service adds leads, call attempts and
+The monolith returns documents, policies, assets and video progress; core-auth-service adds
+users, teams and channels; assessment-engine adds tests and test attempts; roleplay-service adds leads, call attempts and
 the admin lead table; mcq-gen-service fills the question banks. Shapes are unchanged.
 Learners get only their own records (BUG-09), and a service that is down empties its own
 section instead of failing the whole start-up."""
@@ -43,9 +43,10 @@ async def bootstrap(request: Request):
     identity = await identify(request)
     is_admin = identity.get("role") == "admin"
     headers = user_headers(request, identity)
-    data = check(await ctx.ups.monolith.get("/api/bootstrap", headers={"Authorization": request.headers.get("authorization", "")})).json()
+    data = check(await ctx.ups.monolith.get("/api/bootstrap", headers=headers)).json()
 
     parts = {
+        "people": (ctx.ups.auth, "/export/bootstrap"),
         "tests": (ctx.ups.assessment, "/export/tests"),
         "test_attempts": (ctx.ups.assessment, "/export/attempt-rows"),
         "call_attempts": (ctx.ups.roleplay, "/export/attempt-rows"),
@@ -60,9 +61,11 @@ async def bootstrap(request: Request):
             detail = getattr(result, "detail", None) or str(result) or result.__class__.__name__
             log.error("Bootstrap: %s unavailable: %s", name, detail)
             data.setdefault("unavailable", {})[name] = detail
-            result = []
+            result = {} if name == "people" else []
         got[name] = result
 
+    people = got["people"]
+    data["users"], data["teams"], data["channels"] = people.get("users", []), people.get("teams", []), people.get("channels", [])
     titles = {p["id"]: p.get("title") for p in data.get("policies", [])}
     for test in got["tests"]:
         test["policy_names"] = policy_names(test, titles)
@@ -73,9 +76,8 @@ async def bootstrap(request: Request):
     data["leads"] = got["leads"]
     data["lead_admin"] = got.get("lead_admin", [])
 
-    if not is_admin:
+    if not is_admin:  # core-auth-service already returns only the learner themselves
         me = identity["id"]
-        data["users"] = [u for u in data.get("users", []) if u.get("id") == me]
         data["user_progress"] = [p for p in data.get("user_progress", []) if p.get("user_id") == me]
     await fill_question_banks(data, is_admin)
     return data

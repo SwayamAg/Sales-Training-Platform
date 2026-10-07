@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     # The monolith still owns users, teams and learning assets (read via /api/internal)
     monolith_url: str = "http://127.0.0.1:8010"
+    auth_url: str = "http://127.0.0.1:8001"  # core-auth-service: users and teams
     monolith_timeout: float = 10.0
     auth_secret: str = Field("", validation_alias=AliasChoices("ASSESSMENT_AUTH_SECRET", "TRAINING_AUTH_SECRET"))
 

@@ -1,4 +1,4 @@
-"""Client for the monolith's service-only /api/internal routes (users, teams, policies, assets).
+"""Client for service-only internal routes (the monolith's /api/internal, core-auth-service's /internal).
 
 Authenticates with the service token derived from the shared auth secret (see backend/auth.py)."""
 import hashlib
@@ -42,10 +42,3 @@ class MonolithClient:
                 detail = response.text[:200]
             raise HTTPException(status_code=response.status_code, detail=detail)
         return response
-
-    async def resolve_learners(self, channel: Optional[str] = None, team_id: Optional[int] = None,
-                               user_ids: Optional[list] = None) -> list:
-        """Active learners addressed by any mix of channel, team and explicit ids."""
-        response = await self.call("POST", "/api/internal/users/resolve",
-                                   json={"channel": channel, "team_id": team_id, "user_ids": user_ids or []})
-        return response.json()["user_ids"]

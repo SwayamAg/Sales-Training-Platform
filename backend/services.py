@@ -1,14 +1,13 @@
 import json
 import re
 from datetime import datetime, timezone
-from hashlib import sha256
 from pathlib import Path
 from pypdf import PdfReader
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .ai import ai_service
 from .config import ROOT_DIR
-from .models import Document, LearningAsset, Policy, User
+from .models import Document, LearningAsset, Policy
 from .video import build_video_package, render_preview_video
 
 
@@ -54,10 +53,6 @@ PRODUCT_TYPES = [
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
-def hash_password(password: str) -> str:
-    return sha256(f"canara-training::{password}".encode("utf-8")).hexdigest()
-
-
 def policy_source_file(db: Session, policy_id: int) -> tuple[Path, Document]:
     """The policy's uploaded document on disk, wherever it was stored (old absolute paths included)."""
     from fastapi import HTTPException
@@ -777,23 +772,6 @@ def questions_by_qid(db: Session, qids: list[str]) -> dict[str, tuple[LearningAs
     return found
 
 
-def resolve_target_user_ids(db: Session, channel: str | None = None, team_id: int | None = None,
-                            user_id: int | None = None, user_ids: list[int] | None = None) -> list[int]:
-    """Active sales users addressed by any mix of channel, team and explicit ids."""
-    from .models import Team
-    ids: list[int] = list(user_ids or [])
-    if user_id:
-        ids.append(user_id)
-    if team_id:
-        team = db.get(Team, team_id)
-        if team:
-            ids.extend(u.id for u in team.members)
-    if channel:
-        ids.extend(u.id for u in db.query(User).filter(User.channel == channel, User.role == "sales").all())
-    active = {u.id for u in db.query(User).filter(User.id.in_(ids), User.active == 1).all()} if ids else set()
-    return [uid for uid in dict.fromkeys(ids) if uid in active]
-
-
 def json_id_list(raw: str | None) -> list[int]:
     try:
         value = json.loads(raw or "[]")
@@ -803,65 +781,17 @@ def json_id_list(raw: str | None) -> list[int]:
 
 
 # ── Seed Database (clean, minimal) ───────────────────────────────────────────
-def _seed_passwords() -> dict:
-    """Random first passwords, saved to the git-ignored seed_credentials.txt (SEC-11: the old
-    hardcoded ones were public in the repository)."""
-    import secrets
-    emails = ["aarav.sales@example.com", "meera.rm@example.com", "admin@gmail.com"]
-    passwords = {e: secrets.token_urlsafe(12) for e in emails}
-    (ROOT_DIR / "seed_credentials.txt").write_text(
-        "First-login passwords for the seeded accounts. Change them after signing in.\n"
-        + "".join(f"{e}  {p}\n" for e, p in passwords.items()), encoding="utf-8")
-    print("Seeded accounts created; their passwords are in seed_credentials.txt")
-    return passwords
-
-
 def seed_database(db: Session) -> None:
-    """Seed the first users of a new install (practice leads are seeded by roleplay-service)."""
-    try:
-        db.execute(text("ALTER TABLE users ADD COLUMN cheat_count INTEGER DEFAULT 0"))
-        db.commit()
-    except Exception:
-        db.rollback()
-
+    """Column additions for databases created by older versions (users are core-auth-service's now)."""
     try:
         db.execute(text("ALTER TABLE policies ADD COLUMN is_archived INTEGER DEFAULT 0"))
         db.commit()
     except Exception:
         db.rollback()
 
-    if db.query(User).count():
-        return
-    passwords = _seed_passwords()
-    db.add_all([
-        User(
-            name="Aarav Sharma",
-            email="aarav.sales@example.com",
-            enrollment_id="EMP1001",
-            password_hash=hash_password(passwords["aarav.sales@example.com"]),
-            role="sales",
-            branch="HSBC Delhi",
-            channel="HSBC",
-        ),
-        User(
-            name="Meera Iyer",
-            email="meera.rm@example.com",
-            enrollment_id="EMP1002",
-            password_hash=hash_password(passwords["meera.rm@example.com"]),
-            role="sales",
-            branch="Canara Bangalore",
-            channel="Canara",
-        ),
-        User(
-            name="Trainer Admin",
-            email="admin@gmail.com",
-            enrollment_id="ADM0001",
-            password_hash=hash_password(passwords["admin@gmail.com"]),
-            role="admin",
-            branch="Head Office",
-            channel="HSBC",
-        ),
-    ])
-    db.commit()
 
-
+def resolve_target_user_ids(channel: str | None = None, team_id: int | None = None,
+                            user_id: int | None = None, user_ids: list[int] | None = None) -> list[int]:
+    """Active users addressed by any mix of channel, team and explicit ids (answered by core-auth-service)."""
+    from .auth_client import resolve_learners
+    return resolve_learners(channel, team_id, list(user_ids or []) + ([user_id] if user_id else []))

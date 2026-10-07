@@ -1,55 +1,7 @@
 from datetime import datetime
-from sqlalchemy import Table, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
-
-team_members = Table(
-    "team_members",
-    Base.metadata,
-    Column("user_id", Integer, ForeignKey("users.id"), primary_key=True),
-    Column("team_id", Integer, ForeignKey("teams.id"), primary_key=True)
-)
-
-
-class User(Base):
-    __tablename__ = "users"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(120))
-    email: Mapped[str] = mapped_column(String(160), unique=True, index=True)
-    enrollment_id: Mapped[str] = mapped_column(String(40), default="", index=True)
-    password_hash: Mapped[str] = mapped_column(String(180), default="")
-    role: Mapped[str] = mapped_column(String(40), default="sales")
-    branch: Mapped[str] = mapped_column(String(80), default="Unassigned")
-    channel: Mapped[str] = mapped_column(String(80), default="HSBC")
-    active: Mapped[int] = mapped_column(Integer, default=1)
-    product_knowledge_score: Mapped[float] = mapped_column(Float, default=0.0)
-    persuasion_score: Mapped[float] = mapped_column(Float, default=0.0)
-    empathy_score: Mapped[float] = mapped_column(Float, default=0.0)
-    cheat_count: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-    teams = relationship("Team", secondary=team_members, back_populates="members")
-
-
-class Team(Base):
-    __tablename__ = "teams"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), unique=True)
-    channel: Mapped[str] = mapped_column(String(255), default="HSBC")
-    description: Mapped[str] = mapped_column(String(255), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-    members = relationship("User", secondary=team_members, back_populates="teams")
-
-
-class SalesChannel(Base):
-    __tablename__ = "sales_channels"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(80), unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 class Policy(Base):
@@ -102,7 +54,7 @@ class UserProgress(Base):
     __tablename__ = "user_progress"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)  # a core-auth-service user
     asset_id: Mapped[int | None] = mapped_column(ForeignKey("learning_assets.id"), nullable=True)
     progress_type: Mapped[str] = mapped_column(String(40), default="video_watched")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -111,3 +63,4 @@ class UserProgress(Base):
 # Tests, attempts and proctoring live in microservices/assessment_engine; leads and practice calls in
 # microservices/roleplay_service. Each has its own database and copied its rows out of training.db once;
 # the old tables there are no longer read or written.
+# Users, teams and channels live in microservices/core_auth_service (own database).

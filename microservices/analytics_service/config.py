@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     assessment_service_url: str = "http://127.0.0.1:8005"
     roleplay_service_url: str = "http://127.0.0.1:8006"
     monolith_url: str = "http://127.0.0.1:8010"
+    auth_url: str = "http://127.0.0.1:8001"  # core-auth-service: users and teams
     upstream_timeout: float = 30.0
     auth_secret: str = Field("", validation_alias=AliasChoices("ANALYTICS_AUTH_SECRET", "TRAINING_AUTH_SECRET"))
 

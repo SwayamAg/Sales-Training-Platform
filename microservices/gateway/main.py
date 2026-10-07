@@ -10,7 +10,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import analytics, assessments, bootstrap, questions, roleplay, uploads, videos
+from . import analytics, assessments, auth, bootstrap, questions, roleplay, uploads, videos
+from .identity import identify, user_headers
 from .config import settings
 from .context import ctx
 from .links import Links
@@ -70,16 +71,17 @@ async def health():
             return (await client.get(path, timeout=3.0)).status_code == 200
         except Exception:
             return False
-    checks = await asyncio.gather(up(ctx.ups.monolith, "/api/health"), up(ctx.ups.pdf, "/health"),
+    checks = await asyncio.gather(up(ctx.ups.auth, "/health"), up(ctx.ups.monolith, "/api/health"), up(ctx.ups.pdf, "/health"),
                                   up(ctx.ups.mcq, "/health"), up(ctx.ups.video, "/health"),
                                   up(ctx.ups.assessment, "/health"), up(ctx.ups.roleplay, "/health"),
                                   up(ctx.ups.analytics, "/health"))
-    names = ("monolith", "pdf-service", "mcq-gen-service", "video-gen-service", "assessment-engine", "roleplay-service",
+    names = ("core-auth-service", "monolith", "pdf-service", "mcq-gen-service", "video-gen-service", "assessment-engine", "roleplay-service",
              "analytics-service")
     upstreams = dict(zip(names, checks))
     return {"service": settings.service_name, "status": "healthy" if all(checks) else "degraded", "upstreams": upstreams}
 
 
+app.include_router(auth.router)
 app.include_router(bootstrap.router)
 app.include_router(questions.router)
 app.include_router(assessments.router)
@@ -89,9 +91,12 @@ app.include_router(videos.router)
 app.include_router(uploads.router)
 
 
-# Everything else (auth, users, teams, policies, content, video progress, the frontend itself) is still the monolith's.
+# Everything else (policies, content, video progress, the frontend itself) is still the monolith's.
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"], include_in_schema=False)
 async def to_monolith(path: str, request: Request):
     if path.startswith("api/internal/"):  # service-only routes are never reachable from outside
         raise HTTPException(status_code=404, detail="Not found")
+    if path.startswith("api/") and path != "api/health":
+        identity = await identify(request)
+        return await forward(request, ctx.ups.monolith, identity_headers=user_headers(request, identity))
     return await forward(request, ctx.ups.monolith)

@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 SERVICES = [
-    ("microservices.pdf_service.main:app", 8002), ("microservices.mcq_gen_service.main:app", 8003),
+    ("microservices.core_auth_service.main:app", 8001), ("microservices.pdf_service.main:app", 8002), ("microservices.mcq_gen_service.main:app", 8003),
     ("microservices.video_gen_service.main:app", 8004), ("microservices.assessment_engine.main:app", 8005),
     ("microservices.roleplay_service.main:app", 8006), ("microservices.analytics_service.main:app", 8007),
     ("backend.main:app", 8010), ("microservices.gateway.main:app", 8000),
@@ -51,7 +51,10 @@ def start_stack(tmp: Path) -> list:
            "ASSESSMENT_DATABASE_URL": f"sqlite:///{(tmp / 'assessment.db').as_posix()}",
            "ASSESSMENT_LEGACY_DB_PATH": str(tmp / "training.db"),
            "ROLEPLAY_DATABASE_URL": f"sqlite:///{(tmp / 'roleplay.db').as_posix()}",
-           "ROLEPLAY_LEGACY_DB_PATH": str(tmp / "training.db")}
+           "ROLEPLAY_LEGACY_DB_PATH": str(tmp / "training.db"),
+           "AUTH_DATABASE_URL": f"sqlite:///{(tmp / 'auth.db').as_posix()}",
+           "AUTH_LEGACY_DB_PATH": str(tmp / "training.db"),
+           "AUTH_SEED_CREDENTIALS_PATH": str(tmp / "seed_credentials.txt")}
     procs = []
     for app, port in SERVICES:
         log = open(tmp / f"{port}.log", "w")
@@ -82,13 +85,14 @@ def stop_stack(procs: list) -> None:
 def seed(tmp: Path) -> dict:
     """A known admin and learner, and a test assigned to the learner."""
     import sqlite3
-    os.environ.setdefault("TRAINING_DATABASE_URL", f"sqlite:///{(tmp / 'training.db').as_posix()}")
-    from backend.auth import create_token
-    con = sqlite3.connect(tmp / "training.db")
-    admin_id = con.execute("SELECT id FROM users WHERE role = 'admin' AND active = 1").fetchone()[0]
+    from microservices.core_auth_service import tokens  # signs with the same shared secret as the stack
+    con = sqlite3.connect(tmp / "auth.db")
+    admin_id, channel, version = con.execute(
+        "SELECT id, channel, token_version FROM users WHERE role = 'admin' AND active = 1").fetchone()
     con.close()
+    admin = types.SimpleNamespace(id=admin_id, role="admin", channel=channel, token_version=version)
     gw = httpx.Client(base_url="http://127.0.0.1:8000", timeout=120,
-                      headers={"Authorization": "Bearer " + create_token(types.SimpleNamespace(id=admin_id, role="admin"))})
+                      headers={"Authorization": "Bearer " + tokens.issue(admin)})
     users = {}
     for role in ("admin", "sales"):
         email = f"ui.{role}@example.com"

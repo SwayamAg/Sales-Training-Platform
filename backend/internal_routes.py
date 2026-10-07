@@ -11,8 +11,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import LearningAsset, Policy, User, UserProgress
-from .services import policy_source_file, resolve_target_user_ids, video_file_missing
+from .models import LearningAsset, Policy, UserProgress
+from .services import policy_source_file, video_file_missing
 
 router = APIRouter(prefix="/api/internal")
 
@@ -27,12 +27,6 @@ class ModuleAssetsCreate(BaseModel):
 
 class PackageUpdate(BaseModel):
     fields: dict[str, Any]
-
-
-class LearnerQuery(BaseModel):
-    channel: Optional[str] = None
-    team_id: Optional[int] = None
-    user_ids: list[int] = []
 
 
 def _json(text: Optional[str]) -> Any:
@@ -106,40 +100,7 @@ def update_package(asset_id: int, payload: PackageUpdate, db: Session = Depends(
     return {"ok": True}
 
 
-# ── For assessment-engine (users, teams and assets are still the monolith's) ──
-@router.post("/users/resolve")
-def resolve_learners(payload: LearnerQuery, db: Session = Depends(get_db)) -> dict:
-    """Active learners addressed by any mix of channel, team and explicit ids."""
-    return {"user_ids": resolve_target_user_ids(db, channel=payload.channel, team_id=payload.team_id,
-                                                user_ids=payload.user_ids)}
-
-
-class SkillScores(BaseModel):
-    product_knowledge_score: Optional[float] = None
-    empathy_score: Optional[float] = None
-    persuasion_score: Optional[float] = None
-
-
-@router.put("/users/{user_id}/skills")
-def store_skills(user_id: int, payload: SkillScores, db: Session = Depends(get_db)) -> dict:
-    """Skill averages computed by analytics-service from the learner's tests and calls."""
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    for field, value in payload.model_dump(exclude_none=True).items():
-        setattr(user, field, value)
-    db.commit()
-    return {"ok": True}
-
-
-@router.post("/users/{user_id}/violation")
-def add_violation(user_id: int, db: Session = Depends(get_db)) -> dict:
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.cheat_count = (user.cheat_count or 0) + 1
-    db.commit()
-    return {"cheat_count": user.cheat_count}
+# ── For assessment-engine (learning assets are still the monolith's) ──
 
 
 @router.get("/policies/{policy_id}/videos")
@@ -150,23 +111,12 @@ def policy_videos(policy_id: int, db: Session = Depends(get_db)) -> list[dict]:
 
 
 # ── For analytics-service ────────────────────────────────────────────────────
-USER_FIELDS = ("id", "name", "email", "role", "channel", "branch", "enrollment_id", "active", "cheat_count",
-               "product_knowledge_score", "persuasion_score", "empathy_score")
-
-
-@router.get("/users")
-def list_users(db: Session = Depends(get_db)) -> list[dict]:
-    """Every user with the fields reports need (no password hashes)."""
-    return [{f: getattr(u, f) for f in USER_FIELDS} for u in db.query(User).all()]
 
 
 @router.get("/users/{user_id}/learning")
-def learning_state(user_id: int, db: Session = Depends(get_db)) -> dict:
-    """The learner's channel, the approved videos they can actually play there, and what they watched."""
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    channel = user.channel or user.branch or "HSBC"
+def learning_state(user_id: int, channel: str = "HSBC", db: Session = Depends(get_db)) -> dict:
+    """The approved videos a learner can actually play in their channel (given by the caller,
+    from core-auth-service), and the videos they watched."""
     policy_ids = [p.id for p in db.query(Policy).all()
                   if channel in [c.strip() for c in (p.channel or "HSBC").split(",")]]
     videos = db.query(LearningAsset).filter(LearningAsset.asset_type == "video_package", LearningAsset.status == "Approved",

@@ -8,10 +8,11 @@ import httpx
 from fastapi import HTTPException
 
 from ..common.identity import Caller
+from ..common.auth_client import AuthClient
 from ..common.monolith import MonolithClient
 from .config import settings
 
-# Tests replace the network with in-process apps: {"assessment": ..., "roleplay": ..., "monolith": ...}
+# Tests replace the network with in-process apps: {"assessment": ..., "roleplay": ..., "monolith": ..., "auth": ...}
 TRANSPORTS: Dict[str, httpx.AsyncBaseTransport] = {}
 
 
@@ -58,13 +59,21 @@ async def call_rows(who: Caller) -> List[dict]:
     return await _get("roleplay", settings.roleplay_service_url, "/export/attempt-rows", who)
 
 
+def _auth() -> AuthClient:
+    return AuthClient(settings.auth_url, settings.upstream_timeout, settings.auth_secret, settings.project_root,
+                      TRANSPORTS.get("auth"))
+
+
 async def store_skills(user_id: int, averages: dict) -> None:
-    await _monolith().call("PUT", f"/api/internal/users/{user_id}/skills", json=averages)
+    await _auth().store_skills(user_id, averages)
 
 
 async def users() -> List[dict]:
-    return (await _monolith().call("GET", "/api/internal/users")).json()
+    return await _auth().users()
 
 
 async def learning(user_id: int) -> dict:
-    return (await _monolith().call("GET", f"/api/internal/users/{user_id}/learning")).json()
+    """Videos the learner can play in their channel, and what they watched (the monolith's content)."""
+    user = await _auth().user(user_id)
+    channel = user.get("channel") or user.get("branch") or "HSBC"
+    return (await _monolith().call("GET", f"/api/internal/users/{user_id}/learning", params={"channel": channel})).json()

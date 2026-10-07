@@ -1,6 +1,7 @@
 @echo off
 echo Starting the Sales Training stack with auto-reload (gateway on http://127.0.0.1:8000)...
 cd /d "%~dp0"
+start "core-auth-service :8001" cmd /k python -m uvicorn microservices.core_auth_service.main:app --reload --host 127.0.0.1 --port 8001
 start "pdf-service :8002" cmd /k python -m uvicorn microservices.pdf_service.main:app --reload --host 127.0.0.1 --port 8002
 start "mcq-gen-service :8003" cmd /k python -m uvicorn microservices.mcq_gen_service.main:app --reload --host 127.0.0.1 --port 8003
 start "video-gen-service :8004" cmd /k python -m uvicorn microservices.video_gen_service.main:app --reload --host 127.0.0.1 --port 8004

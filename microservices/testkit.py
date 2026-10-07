@@ -21,14 +21,54 @@ class ThreadedTransport(httpx.AsyncBaseTransport):
 
 
 def use_temp_databases(tmp, legacy_db) -> None:
-    """Point assessment-engine and roleplay-service at their own databases in `tmp`; on start-up they
-    import from `legacy_db` (a copy of training.db), just as they do from the real one."""
+    """Point core-auth-service, assessment-engine and roleplay-service at their own databases in `tmp`;
+    on start-up they import from `legacy_db` (a copy of training.db), just as they do from the real one."""
     from .assessment_engine.config import settings as engine
+    from .core_auth_service.config import settings as auth
     from .roleplay_service.config import settings as roleplay
+    auth.database_url = f"sqlite:///{(tmp / 'auth.db').as_posix()}"
+    auth.legacy_db_path = legacy_db
+    auth.seed_credentials_path = tmp / "seed_credentials.txt"
+    auth.scrypt_n = 2 ** 10  # cheap hashes: the format and checks are the same
     engine.database_url = f"sqlite:///{(tmp / 'assessment.db').as_posix()}"
     engine.legacy_db_path = legacy_db
     roleplay.database_url = f"sqlite:///{(tmp / 'roleplay.db').as_posix()}"
     roleplay.legacy_db_path = legacy_db
+
+
+def auth_db():
+    """A session on core-auth-service's own database (after its start-up ran)."""
+    from .core_auth_service import models
+    return models._sessions()
+
+
+def people(learners: int = 2):
+    """(id, channel) of an active admin and of the first active learners, from core-auth-service."""
+    from .core_auth_service.models import User
+    db = auth_db()
+    try:
+        admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
+        found = db.query(User).filter(User.role == "sales", User.active == 1).limit(learners).all()
+        assert admin and len(found) == learners, "the database copy needs an active admin and learners"
+        return (admin.id, admin.channel), [(u.id, u.channel) for u in found]
+    finally:
+        db.close()
+
+
+def as_user(user, role: str) -> dict:
+    """The identity headers the gateway sends for a verified (id, channel) user."""
+    return {"X-User-ID": str(user[0]), "X-User-Role": role, "X-User-Channel": user[1] or "HSBC"}
+
+
+def token_for(user_id: int) -> str:
+    """A real login token, as core-auth-service issues at sign-in."""
+    from .core_auth_service import tokens
+    from .core_auth_service.models import User
+    db = auth_db()
+    try:
+        return tokens.issue(db.get(User, user_id))
+    finally:
+        db.close()
 
 
 def engine_db():

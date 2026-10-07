@@ -27,15 +27,15 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from backend.config import get_settings  # noqa: E402
-from backend.database import SessionLocal  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
-from backend.models import User  # noqa: E402
+from microservices.core_auth_service.main import app as auth_app  # noqa: E402
+from microservices.core_auth_service.models import User  # noqa: E402
 from microservices.assessment_engine import models, monolith  # noqa: E402
 from microservices.assessment_engine.models import Assessment, Attempt  # noqa: E402
 from microservices.common import skills  # noqa: E402
 from microservices.assessment_engine.config import settings  # noqa: E402
 from microservices.assessment_engine.main import app  # noqa: E402
-from microservices.testkit import SkillRefreshRecorder, ThreadedTransport, engine_db, use_temp_databases  # noqa: E402
+from microservices.testkit import SkillRefreshRecorder, ThreadedTransport, auth_db, engine_db, use_temp_databases  # noqa: E402
 
 if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("a backend module was already imported against the real database", allow_module_level=True)
@@ -52,9 +52,10 @@ def ctx():
     settings.llm_enabled = False
     use_temp_databases(TMP, TMP / "training.db")
     recorder = skills.transport = SkillRefreshRecorder()
-    with TestClient(monolith_app) as mono, TestClient(app) as client:
+    with TestClient(auth_app) as auth, TestClient(monolith_app) as mono, TestClient(app) as client:
         monolith.transport = ThreadedTransport(mono)
-        db = SessionLocal()
+        monolith.auth_transport = ThreadedTransport(auth)
+        db = auth_db()
         try:
             learner = db.query(User).filter(User.role == "sales", User.active == 1).first()
             other = db.query(User).filter(User.role == "sales", User.active == 1, User.id != learner.id,
@@ -66,7 +67,7 @@ def ctx():
                    "other": as_(other, "sales"), "learner_id": learner.id, "admin_id": admin.id, "skills": recorder}
         finally:
             db.close()
-    monolith.transport = skills.transport = None
+    monolith.transport = monolith.auth_transport = skills.transport = None
     shutil.rmtree(TMP, ignore_errors=True)
 
 
@@ -173,8 +174,8 @@ def _count(model) -> int:
         db.close()
 
 
-def test_skill_averages_and_cheat_count_reach_the_monolith(ctx):
-    db = SessionLocal()
+def test_skill_averages_and_cheat_count_reach_core_auth(ctx):
+    db = auth_db()
     try:
         before = db.get(User, ctx["learner_id"]).cheat_count or 0
     finally:

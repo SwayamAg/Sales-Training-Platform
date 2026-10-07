@@ -1,8 +1,9 @@
 """End-to-end gateway suite: the frontend's calls through the gateway to every service.
 
-Everything runs in this process on temporary storage: the monolith (on a copy of
-training.db), pdf-service, mcq-gen-service, video-gen-service (real render workers,
-silent narration) and the gateway in front. No LLM, no network.
+Everything runs in this process on temporary storage: core-auth-service (real sign-in and
+tokens), the monolith (on a copy of training.db), pdf-service, mcq-gen-service,
+video-gen-service (real render workers, silent narration) and the gateway in front.
+No LLM, no network.
 
     python -m pytest microservices/gateway/test_gateway.py
 """
@@ -29,18 +30,20 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend.auth import create_token  # noqa: E402
+from backend import auth_client as monolith_auth_client  # noqa: E402
 from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
-from backend.models import LearningAsset, User  # noqa: E402
+from backend.models import LearningAsset  # noqa: E402
+from microservices.core_auth_service.config import settings as auth_settings  # noqa: E402
+from microservices.core_auth_service.main import app as auth_app, limiter as login_limiter  # noqa: E402
 from microservices.analytics_service import sources as analytics_sources  # noqa: E402
 from microservices.analytics_service.config import settings as analytics_settings  # noqa: E402
 from microservices.analytics_service.main import app as analytics_app  # noqa: E402
 from microservices.assessment_engine import monolith as engine_monolith  # noqa: E402
 from microservices.assessment_engine.config import settings as engine_settings  # noqa: E402
 from microservices.assessment_engine.main import app as engine_app  # noqa: E402
-from microservices.gateway import upstreams  # noqa: E402
+from microservices.gateway import identity as gateway_identity, upstreams  # noqa: E402
 from microservices.gateway.config import settings as gateway_settings  # noqa: E402
 from microservices.gateway.main import app as gateway_app  # noqa: E402
 from microservices.mcq_gen_service import retrieval as mcq_retrieval, storage as mcq_storage  # noqa: E402
@@ -54,7 +57,7 @@ from microservices.pdf_service.config import settings as pdf_settings  # noqa: E
 from microservices.pdf_service.main import app as pdf_app  # noqa: E402
 from microservices.video_gen_service import main as video_main  # noqa: E402
 from microservices.video_gen_service.config import settings as video_settings  # noqa: E402
-from microservices.testkit import ThreadedTransport, engine_db, roleplay_db, use_temp_databases  # noqa: E402
+from microservices.testkit import ThreadedTransport, engine_db, people, roleplay_db, token_for, use_temp_databases  # noqa: E402
 from microservices.common import skills  # noqa: E402
 from microservices.assessment_engine.models import Assessment as EngineAssessment, Attempt as TestAttempt  # noqa: E402
 from microservices.roleplay_service.models import Attempt as CallAttempt, Lead  # noqa: E402
@@ -93,29 +96,29 @@ def ctx():
 
     use_temp_databases(TMP, TMP / "training.db")
     skills.transport = httpx.ASGITransport(app=analytics_app)
-    with TestClient(monolith_app) as monolith, TestClient(video_main.app) as video, TestClient(engine_app) as engine, \
-            TestClient(roleplay_app) as roleplay:
+    with TestClient(auth_app) as auth, TestClient(monolith_app) as monolith, TestClient(video_main.app) as video, \
+            TestClient(engine_app) as engine, TestClient(roleplay_app) as roleplay:
+        monolith_auth_client.transport = auth._transport
         engine_monolith.transport = roleplay_monolith.transport = ThreadedTransport(monolith)
-        analytics_sources.TRANSPORTS.update({"monolith": ThreadedTransport(monolith), "assessment": ThreadedTransport(engine),
-                                             "roleplay": ThreadedTransport(roleplay)})
+        engine_monolith.auth_transport = roleplay_monolith.auth_transport = ThreadedTransport(auth)
+        analytics_sources.TRANSPORTS.update({"auth": ThreadedTransport(auth), "monolith": ThreadedTransport(monolith),
+                                             "assessment": ThreadedTransport(engine), "roleplay": ThreadedTransport(roleplay)})
         upstreams.TRANSPORTS.update({
-            "monolith": ThreadedTransport(monolith), "video": ThreadedTransport(video),
+            "auth": ThreadedTransport(auth), "monolith": ThreadedTransport(monolith), "video": ThreadedTransport(video),
             "assessment": ThreadedTransport(engine), "roleplay": ThreadedTransport(roleplay),
             "analytics": httpx.ASGITransport(app=analytics_app),
             "pdf": httpx.ASGITransport(app=pdf_app), "mcq": httpx.ASGITransport(app=mcq_app)})
         with TestClient(gateway_app) as gateway:
-            db = SessionLocal()
-            try:
-                admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
-                learner = db.query(User).filter(User.role == "sales", User.active == 1).first()
-                yield {"gw": gateway, "monolith": monolith,
-                       "admin": {"Authorization": f"Bearer {create_token(admin)}"},
-                       "learner": {"Authorization": f"Bearer {create_token(learner)}"},
-                       "admin_token": create_token(admin), "learner_id": learner.id}
-            finally:
-                db.close()
+            admin, (learner,) = people(1)
+            admin_token, learner_token = token_for(admin[0]), token_for(learner[0])
+            yield {"gw": gateway, "monolith": monolith, "auth": auth,
+                   "admin": {"Authorization": f"Bearer {admin_token}"},
+                   "learner": {"Authorization": f"Bearer {learner_token}"},
+                   "admin_token": admin_token, "learner_id": learner[0]}
     upstreams.TRANSPORTS.clear()
+    monolith_auth_client.transport = None
     engine_monolith.transport = roleplay_monolith.transport = skills.transport = None
+    engine_monolith.auth_transport = roleplay_monolith.auth_transport = None
     analytics_sources.TRANSPORTS.clear()
     mcq_retrieval.set_transport(None)
     video_main.pdf_transport = None
@@ -167,8 +170,53 @@ def test_access_control(ctx):
     assert gw.post("/api/content/module", json={"policy_id": 6, "topic": "loan"}, headers=ctx["learner"]).status_code == 403
     # internal routes are unreachable through the gateway, even with a guessed token
     assert gw.get("/api/internal/policies/6", headers={"X-Internal-Token": "guess"}).status_code == 404
-    # and the monolith refuses user tokens on them
-    assert ctx["monolith"].get("/api/internal/policies/6", headers=ctx["admin"]).status_code == 403
+    # and services refuse user tokens: only the gateway's service token plus the verified identity
+    assert ctx["monolith"].get("/api/internal/policies/6", headers=ctx["admin"]).status_code == 401
+    assert ctx["monolith"].get("/api/bootstrap", headers=ctx["admin"]).status_code == 401
+    # identity headers from a client are dropped, never passed on
+    forged = {"X-User-ID": "1", "X-User-Role": "admin", "X-Internal-Token": "guess"}
+    assert gw.get("/api/bootstrap", headers=forged).status_code == 401
+    assert gw.get("/api/question-bank", headers={**ctx["learner"], **forged}).status_code == 403
+
+
+# ── Sign-in (core-auth-service) ──────────────────────────────────────────────
+def test_sign_in_and_user_changes_through_the_gateway(ctx):
+    gw, admin = ctx["gw"], ctx["admin"]
+    created = gw.post("/api/users", headers=admin, json={"name": "Gateway Rep", "email": "gateway.rep@example.com",
+                                                         "password": "Secret-123", "channel": "HSBC"})
+    assert created.status_code == 200, created.text
+    user_id = created.json()["id"]
+    assert gw.post("/api/auth/login", json={"email": "gateway.rep@example.com", "password": "wrong"}).status_code == 401
+    login = gw.post("/api/auth/login", json={"email": "gateway.rep@example.com", "password": "Secret-123"})
+    assert login.status_code == 200 and login.json()["user"]["id"] == user_id and "password_hash" not in login.json()["user"]
+    me = {"Authorization": f"Bearer {login.json()['token']}"}
+    assert gw.get("/api/bootstrap", headers=me).status_code == 200  # cached as verified now
+
+    assert gw.put(f"/api/users/{user_id}", json={"branch": "Pune"}, headers=admin).status_code == 200
+    assert gw.get("/api/bootstrap", headers=me).status_code == 200
+    # deactivation ends the session at once, even though the gateway had cached the check
+    assert gw.delete(f"/api/users/{user_id}", headers=admin).status_code == 200
+    assert gw.get("/api/bootstrap", headers=me).status_code == 401
+    assert gw.post("/api/auth/login", json={"email": "gateway.rep@example.com", "password": "Secret-123"}).status_code == 401
+
+
+def test_login_limits_reach_the_client(ctx):
+    gw = ctx["gw"]
+    login_limiter.reset()
+    try:
+        for _ in range(auth_settings.login_email_failures):
+            gw.post("/api/auth/login", json={"email": "limited.rep@example.com", "password": "guess"})
+        res = gw.post("/api/auth/login", json={"email": "limited.rep@example.com", "password": "guess"})
+        assert res.status_code == 429 and int(res.headers["retry-after"]) > 0 and "Try again" in res.json()["detail"]
+    finally:
+        login_limiter.reset()
+
+
+def test_old_and_forged_tokens_are_refused(ctx):
+    gw = ctx["gw"]
+    for token in ("forged", f"{ctx['learner_id']}:admin.0123abcd", ctx["admin_token"][:-3] + "abc"):
+        assert gw.get("/api/bootstrap", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    gateway_identity._cache.clear()
 
 
 # ── Question bank ────────────────────────────────────────────────────────────
@@ -511,9 +559,12 @@ def test_bootstrap_is_assembled_from_the_owners(ctx):
     stamps = [a["created_at"] for a in data["attempts"]]
     assert stamps == sorted(stamps, reverse=True), "newest first across both services"
     assert data["leads"] and data["lead_admin"] and len(data["users"]) > 1
+    assert data["channels"] and isinstance(data["teams"], list)  # from core-auth-service
+    assert not any("password_hash" in u for u in data["users"])
 
     mine = gw.get("/api/bootstrap", headers=learner).json()
     assert [u["id"] for u in mine["users"]] == [me]  # BUG-09: no one else's details
+    assert mine["channels"]
     assert mine["attempts"] and all(a["user_id"] == me for a in mine["attempts"])
     assert all(l["assigned_to_id"] == me for l in mine["leads"]) and mine["lead_admin"] == []
     assert all(p["user_id"] == me for p in mine["user_progress"])

@@ -4,9 +4,14 @@ Runs against a temporary copy of training.db (plus temporary upload / generated
 folders), so the real data is never modified. Needs no LLM: the AI-backed routes
 are checked for their documented offline behaviour.
 
+The monolith sits behind the gateway: it trusts only the internal service token plus the
+verified X-User-* headers. Users, teams, channels and sign-in belong to core-auth-service
+(its own suite); it runs in-process here because assignments ask it who the learners are.
+
     python -m pytest backend/tests/test_api_regression.py
 """
 import io
+import json
 import os
 import shutil
 import sys
@@ -28,12 +33,15 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend.auth import create_token  # noqa: E402
+from backend import auth_client  # noqa: E402
+from backend.auth import INTERNAL_TOKEN  # noqa: E402
 from backend.config import get_settings  # noqa: E402
 from backend.database import SessionLocal  # noqa: E402
 from backend.main import app  # noqa: E402
 from backend import models as monolith_models  # noqa: E402
-from backend.models import Policy, User  # noqa: E402
+from backend.models import Policy  # noqa: E402
+from microservices.core_auth_service.main import app as auth_app  # noqa: E402
+from microservices.testkit import as_user, people, use_temp_databases  # noqa: E402
 
 # Settings are cached on first import; if another test module imported the backend
 # first, we would be pointed at the real database. Refuse rather than modify it.
@@ -43,22 +51,20 @@ if str(TMP.as_posix()) not in get_settings().database_url:
 
 @pytest.fixture(scope="module")
 def ctx():
-    with TestClient(app) as client:  # runs startup (migrations, seeding, qid backfill)
-        db = SessionLocal()
-        try:
-            admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
-            learner = db.query(User).filter(User.role == "sales", User.active == 1).first()
-            assert admin and learner, "the database copy needs an active admin and learner"
-            yield {
-                "client": client,
-                "admin": {"Authorization": f"Bearer {create_token(admin)}"},
-                "learner": {"Authorization": f"Bearer {create_token(learner)}"},
-                "admin_id": admin.id,
-                "learner_id": learner.id,
-                "learner_channel": learner.channel,
-            }
-        finally:
-            db.close()
+    use_temp_databases(TMP, TMP / "training.db")
+    # runs startup (migrations, seeding, qid backfill)
+    with TestClient(auth_app) as auth, TestClient(app) as client:
+        auth_client.transport = auth._transport
+        admin, (learner,) = people(1)
+        yield {
+            "client": client,
+            "admin": {"X-Internal-Token": INTERNAL_TOKEN, **as_user(admin, "admin")},
+            "learner": {"X-Internal-Token": INTERNAL_TOKEN, **as_user(learner, "sales")},
+            "admin_id": admin[0],
+            "learner_id": learner[0],
+            "learner_channel": learner[1],
+        }
+    auth_client.transport = None
     shutil.rmtree(TMP, ignore_errors=True)
 
 
@@ -67,34 +73,22 @@ def test_health_is_public(ctx):
     assert ctx["client"].get("/api/health").status_code == 200
 
 
-def test_routes_need_a_token(ctx):
-    assert ctx["client"].get("/api/bootstrap").status_code == 401
-    assert ctx["client"].get("/api/bootstrap", headers={"Authorization": "Bearer forged"}).status_code == 401
+def test_routes_need_the_service_token(ctx):
+    """Only the gateway (holding the service token) may call; identity headers alone are not trusted."""
+    c, me = ctx["client"], as_user((ctx["admin_id"], "HSBC"), "admin")
+    assert c.get("/api/bootstrap").status_code == 401
+    assert c.get("/api/bootstrap", headers=me).status_code == 401
+    assert c.get("/api/bootstrap", headers={**me, "X-Internal-Token": "forged"}).status_code == 401
+    assert c.get("/api/bootstrap", headers={"X-Internal-Token": INTERNAL_TOKEN}).status_code == 401  # no identity
+    assert c.get("/api/bootstrap", headers={"Authorization": "Bearer anything"}).status_code == 401
 
 
 def test_learner_cannot_call_admin_routes(ctx):
     c, h = ctx["client"], ctx["learner"]
-    assert c.get("/api/users", headers=h).status_code == 403
-    assert c.post("/api/admin/teams", json={"name": "x"}, headers=h).status_code == 403
     assert c.get("/api/question-bank", headers=h).status_code == 403
+    assert c.post("/api/admin/assets/assign", json={"asset_id": 40, "user_ids": [ctx["learner_id"]]},
+                  headers=h).status_code == 403
     assert c.get("/api/reports/executive", headers=h).status_code == 403
-
-
-def test_create_user_then_login(ctx):
-    c, h = ctx["client"], ctx["admin"]
-    res = c.post("/api/users", json={"name": "Regression Rep", "email": "regression.rep@example.com",
-                                     "password": "Secret-123", "channel": "HSBC"}, headers=h)
-    assert res.status_code == 200, res.text
-    user_id = res.json()["id"]
-    assert c.post("/api/auth/login", json={"email": "regression.rep@example.com", "password": "wrong"}).status_code == 401
-    login = c.post("/api/auth/login", json={"email": "regression.rep@example.com", "password": "Secret-123"})
-    assert login.status_code == 200, login.text
-    token = login.json()["token"]
-    assert c.get("/api/bootstrap", headers={"Authorization": f"Bearer {token}"}).status_code == 200
-
-    assert c.put(f"/api/users/{user_id}", json={"branch": "Pune"}, headers=h).status_code == 200
-    assert c.delete(f"/api/users/{user_id}", headers=h).status_code == 200
-    assert c.get("/api/bootstrap", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
 def test_bootstrap_for_both_roles(ctx):
@@ -119,9 +113,8 @@ def test_policy_pdfs_resolve(ctx):
         assert res.content[:4] == b"%PDF"
 
 
-def test_policy_channels_and_update(ctx):
+def test_policy_update(ctx):
     c = ctx["client"]
-    assert c.get("/api/policies/channels", headers=ctx["learner"]).status_code == 200
     db = SessionLocal()
     try:
         policy = db.query(Policy).first()
@@ -197,31 +190,32 @@ def test_ai_question_generation_without_llm(ctx):
     assert len(_bank(ctx)) == before
 
 
-# ── Teams ────────────────────────────────────────────────────────────────────
-def test_team_lifecycle(ctx):
-    c, h = ctx["client"], ctx["admin"]
-    res = c.post("/api/admin/teams", json={"name": "Regression Team", "channel": "HSBC"}, headers=h)
-    assert res.status_code == 200, res.text
-    team_id = res.json()["id"]
-    assert any(t["id"] == team_id for t in c.get("/api/admin/teams", headers=h).json())
-    members = c.put(f"/api/admin/teams/{team_id}/members", json=[ctx["learner_id"]], headers=h)  # bare list, as app.js sends
-    assert members.status_code == 200, members.text
-    assert c.delete(f"/api/admin/teams/{team_id}", headers=h).status_code == 200
-
-
 # ── Gateway support routes ───────────────────────────────────────────────────
-def test_whoami_and_internal_routes(ctx):
+def test_internal_routes(ctx):
     c = ctx["client"]
-    me = c.get("/api/auth/me", headers=ctx["learner"])
-    assert me.status_code == 200 and me.json()["id"] == ctx["learner_id"] and me.json()["role"] == "sales"
-    assert c.get("/api/auth/me").status_code == 401
-    # internal routes take only the service token, never a user's (even an admin's)
-    assert c.get("/api/internal/policies/6", headers=ctx["admin"]).status_code == 403
-    from backend.auth import INTERNAL_TOKEN
+    assert c.get("/api/internal/policies/6", headers=as_user((ctx["admin_id"], "HSBC"), "admin")).status_code == 401
     info = c.get("/api/internal/policies/6", headers={"X-Internal-Token": INTERNAL_TOKEN})
     assert info.status_code == 200 and info.json()["id"] == 6
+    state = c.get(f"/api/internal/users/{ctx['learner_id']}/learning", params={"channel": ctx["learner_channel"]},
+                  headers={"X-Internal-Token": INTERNAL_TOKEN})
+    assert state.status_code == 200, state.text
 
 
+def test_assignments_ask_core_auth_for_the_learners(ctx):
+    """Users and teams live in core-auth-service; the monolith asks it who an assignment reaches."""
+    c, h = ctx["client"], ctx["admin"]
+    res = c.post("/api/admin/assets/assign", headers=h, json={"asset_id": 40, "user_ids": [ctx["learner_id"]]})
+    assert res.status_code == 200, res.text
+    db = SessionLocal()
+    try:
+        from backend.models import LearningAsset
+        assert ctx["learner_id"] in json.loads(db.get(LearningAsset, 40).assigned_to_users or "[]")
+    finally:
+        db.close()
+    res = c.put("/api/admin/policies/6/assign", headers=h, json={"channel": ctx["learner_channel"]})
+    assert res.status_code == 200 and res.json()["assigned_count"] >= 1
+    nobody = c.post("/api/admin/assets/assign", headers=h, json={"asset_id": 40, "user_ids": [999999]})
+    assert nobody.status_code == 400
 
 
 def test_extracted_routes_are_retired(ctx):
@@ -234,28 +228,23 @@ def test_extracted_routes_are_retired(ctx):
                          ("POST", "/api/tts"), ("POST", "/api/admin/leads/bulk-assign"), ("POST", "/api/leads/practice/submit"),
                          # reports, phases, progress and the leaderboard belong to analytics-service
                          ("GET", "/api/reports/executive"), ("GET", f"/api/reports/learner/{ctx['learner_id']}"),
-                         ("GET", f"/api/users/{ctx['learner_id']}/phases"), ("GET", "/api/reports/leaderboard")):
+                         ("GET", f"/api/users/{ctx['learner_id']}/phases"), ("GET", "/api/reports/leaderboard"),
+                         # sign-in, users, teams and channels belong to core-auth-service
+                         ("POST", "/api/auth/login"), ("GET", "/api/auth/me"), ("GET", "/api/users"),
+                         ("POST", "/api/users"), ("PUT", f"/api/users/{ctx['learner_id']}"),
+                         ("GET", "/api/admin/teams"), ("POST", "/api/admin/teams"), ("GET", "/api/policies/channels"),
+                         ("POST", "/api/channels"), ("DELETE", "/api/channels/HSBC")):
         assert c.request(method, path, headers=h, json={}).status_code in (404, 405), path
 
 
 def test_monolith_no_longer_holds_the_moved_data(ctx):
     """Tests and attempts live in assessment-engine, leads and calls in roleplay-service (own databases);
     the gateway adds them to the bootstrap."""
-    for name in ("Assessment", "Attempt", "Lead", "TestProgress"):
+    for name in ("Assessment", "Attempt", "Lead", "TestProgress", "User", "Team", "SalesChannel"):
         assert not hasattr(monolith_models, name)
     data = ctx["client"].get("/api/bootstrap", headers=ctx["admin"]).json()
-    assert not {"assessments", "attempts", "leads", "lead_admin"} & set(data)
+    assert not {"assessments", "attempts", "leads", "lead_admin", "users", "teams", "channels"} & set(data)
     assert ctx["client"].put("/api/policies/6", headers=ctx["admin"], json={"summary": "Updated"}).status_code == 200
-
-
-def test_seed_passwords_are_random_not_in_source(tmp_path, monkeypatch):
-    """SEC-11: a fresh install used to get passwords hardcoded in the (public) source."""
-    from backend import services
-    monkeypatch.setattr(services, "ROOT_DIR", tmp_path)
-    first, second = services._seed_passwords(), services._seed_passwords()
-    assert set(first) == {"aarav.sales@example.com", "meera.rm@example.com", "admin@gmail.com"}
-    assert first != second and "Hsbc@123" not in first.values() and "sales123" not in first.values()
-    assert "admin@gmail.com" in (tmp_path / "seed_credentials.txt").read_text(encoding="utf-8")
 
 
 def test_video_progress_is_recorded_for_the_caller(ctx):
@@ -269,17 +258,3 @@ def test_video_progress_is_recorded_for_the_caller(ctx):
         assert {r.user_id for r in rows} == {ctx["learner_id"]}
     finally:
         db.close()
-
-
-def test_login_always_needs_the_password(ctx):
-    """BUG-28: email + enrollment ID (sequential, e.g. ADM0001) used to sign in with no password at all."""
-    c = ctx["client"]
-    db = SessionLocal()
-    try:
-        admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
-        email, enrollment = admin.email, admin.enrollment_id
-    finally:
-        db.close()
-    assert c.post("/api/auth/login", json={"email": email, "enrollment_id": enrollment}).status_code == 401
-    assert c.post("/api/auth/login", json={"email": email, "enrollment_id": "anything"}).status_code == 401
-    assert c.post("/api/auth/login", json={"email": email}).status_code == 401

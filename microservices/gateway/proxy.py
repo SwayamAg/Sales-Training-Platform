@@ -10,8 +10,12 @@ HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authoriza
 STRIPPED_REQUEST = HOP_BY_HOP | {"x-internal-token", "x-user-id", "x-user-role", "x-user-channel"}
 
 
-async def forward(request: Request, client: httpx.AsyncClient, path: str = None) -> StreamingResponse:
+async def forward(request: Request, client: httpx.AsyncClient, path: str = None,
+                  identity_headers: dict = None) -> StreamingResponse:
     headers = {k: v for k, v in request.headers.items() if k.lower() not in STRIPPED_REQUEST}
+    if identity_headers:  # the service gets the verified identity instead of the user's token
+        headers.pop("authorization", None)
+        headers.update(identity_headers)
     if request.client:
         headers["x-forwarded-for"] = request.client.host
     url = path or request.url.path

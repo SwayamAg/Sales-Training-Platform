@@ -1,7 +1,7 @@
 """roleplay-service verification suite.
 
-Runs on a temporary copy of training.db with the monolith in-process (users, teams,
-policies). No network: the LLM is off, or a scripted fake, and edge-tts is not called.
+Runs on a temporary copy of training.db with the monolith (policies) and core-auth-service
+(users, teams) in-process. No network: the LLM is off, or a scripted fake, and edge-tts is not called.
 
     python -m pytest microservices/roleplay_service/test_service.py
 """
@@ -25,9 +25,8 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from backend.config import get_settings  # noqa: E402
-from backend.database import SessionLocal  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
-from backend.models import User  # noqa: E402
+from microservices.core_auth_service.main import app as auth_app  # noqa: E402
 from microservices.grounding import llm  # noqa: E402
 from microservices.common import skills  # noqa: E402
 from microservices.roleplay_service import models, monolith  # noqa: E402
@@ -35,7 +34,8 @@ from microservices.roleplay_service.models import Attempt, Lead  # noqa: E402
 from microservices.roleplay_service.config import settings  # noqa: E402
 from microservices.roleplay_service.main import app  # noqa: E402
 from microservices.roleplay_service.tts import voice_name  # noqa: E402
-from microservices.testkit import SkillRefreshRecorder, ThreadedTransport, roleplay_db, use_temp_databases  # noqa: E402
+from microservices.testkit import (SkillRefreshRecorder, ThreadedTransport, as_user, people, roleplay_db,  # noqa: E402
+                                   use_temp_databases)
 
 if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("a backend module was already imported against the real database", allow_module_level=True)
@@ -59,26 +59,21 @@ def ctx():
     settings.llm_enabled = False
     use_temp_databases(TMP, TMP / "training.db")
     recorder = skills.transport = SkillRefreshRecorder()
-    with TestClient(monolith_app) as mono, TestClient(app) as client:
+    with TestClient(auth_app) as auth, TestClient(monolith_app) as mono, TestClient(app) as client:
         monolith.transport = ThreadedTransport(mono)
-        db = SessionLocal()
-        try:
-            learners = [(u.id, u.channel) for u in db.query(User).filter(User.role == "sales", User.active == 1).limit(2)]
-            admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
-            admin = (admin.id, admin.channel)
-        finally:
-            db.close()
+        monolith.auth_transport = ThreadedTransport(auth)
+        admin, learners = people(2)
         rdb = roleplay_db()
         try:  # a clean start: the first learner owns no leads, so the pool hand-out can be checked
             rdb.query(Lead).filter(Lead.assigned_to_id == learners[0][0]).update({Lead.assigned_to_id: None})
             rdb.commit()
         finally:
             rdb.close()
-        as_ = lambda u, role: {"X-User-ID": str(u[0]), "X-User-Role": role, "X-User-Channel": u[1] or "HSBC"}
+        as_ = as_user
         yield {"c": client, "admin": as_(admin, "admin"), "learner": as_(learners[0], "sales"),
                "other": as_(learners[1], "sales"), "learner_id": learners[0][0], "other_id": learners[1][0],
                "admin_id": admin[0], "skills": recorder}
-    monolith.transport = skills.transport = None
+    monolith.transport = monolith.auth_transport = skills.transport = None
     shutil.rmtree(TMP, ignore_errors=True)
 
 

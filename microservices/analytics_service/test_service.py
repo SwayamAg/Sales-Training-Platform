@@ -1,7 +1,7 @@
 """analytics-service verification suite.
 
-Everything runs in-process on a temporary copy of training.db: the monolith (users, video
-progress), assessment-engine and roleplay-service (the data owners), and analytics on top.
+Everything runs in-process on a temporary copy of training.db: core-auth-service (users), the
+monolith (video progress), assessment-engine and roleplay-service (the data owners), and analytics on top.
 Activity is created through the owners' APIs, then the reports are checked.
 
     python -m pytest microservices/analytics_service/test_service.py
@@ -25,11 +25,11 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend.auth import create_token  # noqa: E402
 from backend.config import get_settings  # noqa: E402
-from backend.database import SessionLocal  # noqa: E402
+from backend.auth import INTERNAL_TOKEN  # noqa: E402
 from backend.main import app as monolith_app  # noqa: E402
-from backend.models import User  # noqa: E402
+from microservices.core_auth_service.main import app as auth_app  # noqa: E402
+from microservices.core_auth_service.models import User  # noqa: E402
 from microservices.analytics_service import sources  # noqa: E402
 from microservices.analytics_service.config import settings  # noqa: E402
 from microservices.analytics_service.main import app  # noqa: E402
@@ -40,7 +40,7 @@ from microservices.roleplay_service import monolith as roleplay_mono  # noqa: E4
 from microservices.roleplay_service.config import settings as roleplay_settings  # noqa: E402
 from microservices.roleplay_service.main import app as roleplay_app  # noqa: E402
 from microservices.common import skills  # noqa: E402
-from microservices.testkit import ThreadedTransport, use_temp_databases  # noqa: E402
+from microservices.testkit import ThreadedTransport, auth_db, people as find_people, use_temp_databases  # noqa: E402
 import httpx  # noqa: E402
 
 if TMP.as_posix() not in get_settings().database_url:
@@ -56,19 +56,15 @@ def ctx():
     (TMP / "generated" / "asset-40-preview.mp4").write_bytes(b"x")  # one playable video
     use_temp_databases(TMP, TMP / "training.db")
     skills.transport = httpx.ASGITransport(app=app)  # owners ask the real analytics app to refresh averages
-    with TestClient(monolith_app) as mono, TestClient(engine_app) as engine, TestClient(roleplay_app) as roleplay:
+    with TestClient(auth_app) as auth, TestClient(monolith_app) as mono, TestClient(engine_app) as engine, \
+            TestClient(roleplay_app) as roleplay:
         engine_mono.transport = roleplay_mono.transport = ThreadedTransport(mono)
-        sources.TRANSPORTS.update({"monolith": ThreadedTransport(mono), "assessment": ThreadedTransport(engine),
+        engine_mono.auth_transport = roleplay_mono.auth_transport = ThreadedTransport(auth)
+        sources.TRANSPORTS.update({"auth": ThreadedTransport(auth), "monolith": ThreadedTransport(mono),
+                                   "assessment": ThreadedTransport(engine),
                                    "roleplay": ThreadedTransport(roleplay)})
-        db = SessionLocal()
-        try:
-            admin = db.query(User).filter(User.role == "admin", User.active == 1).first()
-            learners = db.query(User).filter(User.role == "sales", User.active == 1).limit(2).all()
-            people = {"admin": (admin.id, admin.channel), "a": (learners[0].id, learners[0].channel),
-                      "b": (learners[1].id, learners[1].channel)}
-            tokens = {k: create_token(u) for k, u in (("a", learners[0]),)}
-        finally:
-            db.close()
+        admin, learners = find_people(2)
+        people = {"admin": admin, "a": learners[0], "b": learners[1]}
         h = {k: {"X-User-ID": str(v[0]), "X-User-Role": "admin" if k == "admin" else "sales", "X-User-Channel": v[1] or "HSBC"}
              for k, v in people.items()}
 
@@ -82,11 +78,12 @@ def ctx():
         lead = roleplay.get("/leads/practice", headers=h["a"]).json()[0]
         roleplay.post(f"/leads/{lead['id']}/evaluate", headers=h["a"], json={"message_history": [
             {"role": "agent", "content": "I understand. Who depends on your income? A term plan protects your family."}]})
-        mono.post("/api/progress", headers={"Authorization": f"Bearer {tokens['a']}"}, json={"user_id": 0, "asset_id": 40})
+        mono.post("/api/progress", headers={"X-Internal-Token": INTERNAL_TOKEN, **h["a"]}, json={"user_id": 0, "asset_id": 40})
 
         yield {"c": TestClient(app), "h": h, "people": people, "test": test}
     sources.TRANSPORTS.clear()
     engine_mono.transport = roleplay_mono.transport = skills.transport = None
+    engine_mono.auth_transport = roleplay_mono.auth_transport = None
     shutil.rmtree(TMP, ignore_errors=True)
 
 
@@ -155,7 +152,7 @@ def test_skill_averages_span_tests_and_calls(ctx):
     c, h = ctx["c"], ctx["h"]
     tests = c.get(f"/users/{a}/progress", headers=h["admin"]).json()["attempts"]
     expected = [r["product_knowledge_score"] for r in tests if r.get("product_knowledge_score") is not None]
-    db = SessionLocal()
+    db = auth_db()
     try:
         stored = db.get(User, a).product_knowledge_score
     finally:
