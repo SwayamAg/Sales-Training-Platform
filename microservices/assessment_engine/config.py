@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     monolith_url: str = "http://127.0.0.1:8010"
     auth_url: str = "http://127.0.0.1:8001"  # core-auth-service: users and teams
     monolith_timeout: float = 10.0
+    # A submission this long after the time limit is flagged "overtime" (the countdown runs in the browser)
+    overtime_grace_seconds: int = 120
     auth_secret: str = Field("", validation_alias=AliasChoices("ASSESSMENT_AUTH_SECRET", "TRAINING_AUTH_SECRET"))
 
     # Soft-skill feedback on written answers

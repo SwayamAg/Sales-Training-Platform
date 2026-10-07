@@ -56,7 +56,7 @@ app = FastAPI(title="Sales Training Platform - API Gateway", version="1.0.0", li
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
+    allow_origins=[o for o in settings.cors_origins if o != "*"],  # SEC-08: a whitelist, never everyone
     allow_credentials=False,  # auth uses a Bearer header, not cookies
     allow_methods=["*"],
     allow_headers=["*"],

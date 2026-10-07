@@ -4,8 +4,8 @@ from typing import List, Optional
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query, status
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.middleware.cors import CORSMiddleware
 
+from ..common.service_auth import require_service_token
 from .config import settings
 from .schemas import (
     DocumentChunk,
@@ -14,7 +14,7 @@ from .schemas import (
     ChunkSearchResponse,
     HealthResponse
 )
-from .storage import DocumentStorage
+from .storage import DocumentStorage, resolve_file
 from .extractor import (
     check_ocr_dependencies,
     extract_pdf_by_pages,
@@ -28,14 +28,8 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Behind the gateway: no browser calls this service, so no CORS; callers need the service token (SEC-13)
+require_service_token(app)
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -172,7 +166,7 @@ async def get_document_file(document_id: str):
     if not rel_path:
         raise HTTPException(status_code=404, detail="File path not configured for this document.")
 
-    full_path = settings.project_root / rel_path
+    full_path = resolve_file(rel_path)
     if not full_path.exists():
         raise HTTPException(
             status_code=404,

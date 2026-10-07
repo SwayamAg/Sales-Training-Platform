@@ -39,22 +39,75 @@ async def auto_generate(policy_id: int, channel: str, voice: str, headers: Dict[
         except HTTPException as exc:
             detail["errors"].append(f"questions: {exc.detail}")
 
-        topics = (await call(ctx.ups.mcq, "GET", f"/documents/{document_id}/topics")).json()
-        concepts = sorted(topics["concepts"], key=lambda c: c["fact_count"], reverse=True)
-        for concept in concepts[:settings.auto_video_modules]:
-            try:
-                module = await create_module(policy_id, concept["topic"], "", channel, voice, render=True)
-                detail["modules"].append({"topic": concept["topic"], "video_asset_id": module["video_asset_id"],
-                                          "job_id": module["job_id"], "engine_used": module["engine_used"]})
-            except HTTPException as exc:
-                detail["errors"].append(f"module '{concept['topic']}': {exc.detail}")
-        if not concepts:
-            detail["errors"].append("no policy topics with facts were found, so no video modules were made")
+        await _modules_for_topics(policy_id, document_id, channel, voice, settings.auto_video_modules, detail)
         ctx.links.set_auto_run(policy_id, "done", detail)
     except Exception as exc:
         detail["errors"].append(str(getattr(exc, "detail", exc)))
         log.exception("Auto-generation failed for policy %s", policy_id)
         ctx.links.set_auto_run(policy_id, "failed", detail)
+
+
+async def _modules_for_topics(policy_id: int, document_id: str, channel: str, voice: str, count: int,
+                              detail: Dict[str, Any]) -> None:
+    """Video modules for the document's richest topics (most facts first)."""
+    topics = (await call(ctx.ups.mcq, "GET", f"/documents/{document_id}/topics")).json()
+    concepts = sorted(topics["concepts"], key=lambda c: c["fact_count"], reverse=True)
+    for concept in concepts[:count]:
+        try:
+            module = await create_module(policy_id, concept["topic"], "", channel, voice, render=True)
+            detail["modules"].append({"topic": concept["topic"], "video_asset_id": module["video_asset_id"],
+                                      "job_id": module["job_id"], "engine_used": module["engine_used"]})
+        except HTTPException as exc:
+            detail["errors"].append(f"module '{concept['topic']}': {exc.detail}")
+    if not concepts:
+        detail["errors"].append("no policy topics with facts were found, so no video modules were made")
+
+
+# The six chapters the monolith gave every upload, whatever the document said (BUG-21, §2.2)
+HARDCODED_CHAPTERS = {
+    "Life Insurance Need and Product Positioning", "Why Buying Early Matters",
+    "Plan Options: Life Secure vs Return of Premium", "Coverage Options and Life Stage Enhancement",
+    "Spouse Cover and Family Protection", "Death Benefit, Maturity Benefit and Compliance Disclosure",
+}
+
+
+def is_hardcoded(asset: Dict[str, Any]) -> bool:
+    title = (asset.get("title") or "").split(":", 1)[-1].strip()
+    return asset.get("asset_type") == "video_package" and title in HARDCODED_CHAPTERS
+
+
+async def regenerate(policy_id: int, channel: str, voice: str, count: int, replaces: list) -> None:
+    detail: Dict[str, Any] = {"questions": None, "modules": [], "errors": [], "replaces": replaces}
+    ctx.links.set_auto_run(policy_id, "running", detail)
+    try:
+        document_id, _ = await ensure_document(policy_id)
+        await _modules_for_topics(policy_id, document_id, channel, voice, count, detail)
+        ctx.links.set_auto_run(policy_id, "done" if detail["modules"] else "failed", detail)
+    except Exception as exc:
+        detail["errors"].append(str(getattr(exc, "detail", exc)))
+        log.exception("Module regeneration failed for policy %s", policy_id)
+        ctx.links.set_auto_run(policy_id, "failed", detail)
+
+
+@router.post("/api/admin/policies/{policy_id}/regenerate-modules")
+async def regenerate_modules(policy_id: int, request: Request):
+    """BUG-21: replace a policy's hardcoded-chapter videos with modules grounded in its own document.
+
+    Non-destructive: the new modules arrive as "Needs Review" next to the old ones, and the answer
+    lists the old assets they replace. An admin approves the new ones and deletes the old ones in
+    the Training Videos page, so learners never lose a video in between."""
+    await require_admin(request)
+    body = await request.json() if await request.body() else {}
+    info = (await call(ctx.ups.monolith, "GET", f"/api/internal/policies/{policy_id}", headers=ctx.ups.internal_headers())).json()
+    replaces = [a["id"] for a in info.get("assets", []) if is_hardcoded(a)]
+    count = int(body.get("modules") or len(replaces) or settings.auto_video_modules)
+    channel = (body.get("channel") or info.get("channel") or "HSBC").split(",")[0].strip()
+    ctx.links.set_auto_run(policy_id, "queued", {"replaces": replaces})
+    task = asyncio.create_task(regenerate(policy_id, channel, body.get("voice") or "indian", min(count, 10), replaces))
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    return {"status": "queued", "modules": min(count, 10), "replaces": replaces,
+            "status_url": f"/api/admin/auto-generation/{policy_id}"}
 
 
 @router.post("/api/documents/upload")

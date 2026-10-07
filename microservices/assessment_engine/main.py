@@ -240,20 +240,27 @@ def paper(assessment_id: int, user_id: int = 0, who: Caller = Depends(caller), d
             "questions": [normalize_question(q, i, assessment, for_learner=not who.is_admin) for i, q in enumerate(questions)]}
 
 
-def _since_paper(db: Session, user_id: int, assessment: Assessment):
-    """When this learner was last given this paper, and how many violations they had since (server-side record)."""
-    issued = (db.query(ProctorEvent)
-              .filter(ProctorEvent.user_id == user_id, ProctorEvent.assessment_id == assessment.id,
-                      ProctorEvent.event_type == "paper_issued")
-              .order_by(ProctorEvent.occurred_at.desc()).first())
-    if not issued:
+def _sitting(db: Session, user_id: int, assessment: Assessment):
+    """When this sitting began (the first time the paper was issued since the learner's last submission
+    of this test) and how many violations they had since, from the server's own record.
+
+    BUG-29: this used to start at the latest issue, so re-opening the paper just before submitting
+    reset the clock and dropped every earlier violation."""
+    mine = (ProctorEvent.user_id == user_id, ProctorEvent.assessment_id == assessment.id)
+    last_submit = (db.query(ProctorEvent).filter(*mine, ProctorEvent.event_type == "submitted")
+                   .order_by(ProctorEvent.occurred_at.desc(), ProctorEvent.id.desc()).first())
+    issued = db.query(ProctorEvent).filter(*mine, ProctorEvent.event_type == "paper_issued")
+    if last_submit:
+        issued = issued.filter(ProctorEvent.id > last_submit.id)
+    first = issued.order_by(ProctorEvent.occurred_at.asc(), ProctorEvent.id.asc()).first()
+    if not first:
         return None, 0
     violations = (db.query(ProctorEvent)
                   .filter(ProctorEvent.user_id == user_id, ProctorEvent.event_type.in_(VIOLATIONS),
-                          ProctorEvent.occurred_at >= issued.occurred_at,
+                          ProctorEvent.occurred_at >= first.occurred_at,
                           (ProctorEvent.assessment_id == assessment.id) | (ProctorEvent.assessment_id.is_(None)))
                   .count())
-    return issued.occurred_at, violations
+    return first.occurred_at, violations
 
 
 @app.post("/attempts")
@@ -275,13 +282,24 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
         percent, assessment.policy_id, weak, strong, questions, payload.answers, summary)
 
     # Server-side record beats what the browser reports (SEC-07): the client cannot under-report
-    # violations it already sent, and the time taken runs from when the paper was issued.
-    started, server_violations = _since_paper(db, user_id, assessment)
+    # violations it already sent, and the time taken runs from when the paper was first issued.
+    started, server_violations = _sitting(db, user_id, assessment)
     duration = int((datetime.utcnow() - started).total_seconds()) if started else payload.duration_seconds
+    # What the server can see without the browser's help: answers sent for a paper this learner was
+    # never given, and a sitting longer than the time limit (the countdown runs only in the browser)
+    flags = []
+    if not who.is_admin:
+        limit = (assessment.duration_minutes or 0) * 60
+        if not started:
+            flags.append(("no_paper_issued", {}))
+        elif limit and duration > limit + settings.overtime_grace_seconds:
+            flags.append(("overtime", {"duration_seconds": duration, "limit_seconds": limit}))
+    for flag, details in flags:
+        _record(db, user_id, assessment.id, flag, details)
     db.add(Attempt(user_id=user_id, assessment_id=assessment.id, attempt_type="assessment", score_percent=percent,
                    product_knowledge_score=percent, empathy_score=empathy, persuasion_score=persuasion,
                    max_marks=assessment.max_marks, earned_marks=earned, answers_json=json.dumps(payload.answers),
-                   ai_feedback=stored_feedback, proctor_warnings=max(payload.proctor_warnings, server_violations),
+                   ai_feedback=stored_feedback, proctor_warnings=max(payload.proctor_warnings, server_violations) + len(flags),
                    duration_seconds=duration, created_at=datetime.utcnow()))
     if percent >= pass_mark:  # unlock the next test in the sequence
         following = db.query(Assessment).filter(Assessment.policy_id == assessment.policy_id,

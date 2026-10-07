@@ -3,9 +3,9 @@ from contextlib import asynccontextmanager
 from typing import List, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request, status
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from ..common.service_auth import require_service_token
 from ..grounding import llm
 from ..grounding.retrieval import PdfServiceClient, UpstreamError
 from .config import settings
@@ -56,14 +56,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Behind the gateway: no browser calls this service, so no CORS; callers need the service token (SEC-13)
+require_service_token(app)
 
 
 def _accepted(job: dict, reused: bool = False) -> RenderAccepted:

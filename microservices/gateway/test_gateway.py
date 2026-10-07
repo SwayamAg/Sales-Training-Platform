@@ -57,7 +57,8 @@ from microservices.pdf_service.config import settings as pdf_settings  # noqa: E
 from microservices.pdf_service.main import app as pdf_app  # noqa: E402
 from microservices.video_gen_service import main as video_main  # noqa: E402
 from microservices.video_gen_service.config import settings as video_settings  # noqa: E402
-from microservices.testkit import ThreadedTransport, engine_db, people, roleplay_db, token_for, use_temp_databases  # noqa: E402
+from microservices.testkit import (ThreadedTransport, engine_db, monolith_llm_off, people, roleplay_db,  # noqa: E402
+                                   token_for, use_temp_databases)
 from microservices.common import skills  # noqa: E402
 from microservices.assessment_engine.models import Assessment as EngineAssessment, Attempt as TestAttempt  # noqa: E402
 from microservices.roleplay_service.models import Attempt as CallAttempt, Lead  # noqa: E402
@@ -91,6 +92,7 @@ def ctx():
     engine_settings.llm_enabled = False
     roleplay_settings.llm_enabled = False
     analytics_settings.llm_enabled = False
+    monolith_llm_off()
     gateway_settings.db_path = TMP / "gateway.db"
     gateway_settings.render_poll_seconds = 0.5
 
@@ -570,3 +572,37 @@ def test_bootstrap_is_assembled_from_the_owners(ctx):
     assert all(p["user_id"] == me for p in mine["user_progress"])
     assert any(a["title"] == "Bootstrap check" for a in mine["assessments"])
 
+
+
+# ── CORS (SEC-08) ────────────────────────────────────────────────────────────
+def test_cors_allows_only_the_whitelist(ctx):
+    gw = ctx["gw"]
+    preflight = {"Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"}
+    evil = gw.options("/api/bootstrap", headers={"Origin": "https://evil.example", **preflight})
+    assert "access-control-allow-origin" not in evil.headers
+    served_alone = gw.options("/api/bootstrap", headers={"Origin": "http://127.0.0.1:5500", **preflight})
+    assert served_alone.headers.get("access-control-allow-origin") == "http://127.0.0.1:5500"
+    assert "access-control-allow-credentials" not in served_alone.headers
+    assert "access-control-allow-origin" not in ctx["monolith"].get("/api/health", headers={"Origin": "https://evil.example"}).headers
+
+
+# ── Regenerating the hardcoded-chapter videos (BUG-21) ───────────────────────
+def test_regenerate_modules_from_the_policys_own_document(ctx):
+    gw, h = ctx["gw"], ctx["admin"]
+    url = f"/api/admin/policies/{REAL_BROCHURE_POLICY}/regenerate-modules"
+    assert gw.post(url, headers=ctx["learner"], json={}).status_code == 403
+    res = gw.post(url, headers=h, json={"modules": 2})
+    assert res.status_code == 200, res.text
+    queued = res.json()
+    assert queued["replaces"] == [67, 69, 71, 73, 75, 77]  # the six hardcoded Promise2Protect chapters
+    run = wait_until(lambda: (r := gw.get(queued["status_url"], headers=h).json())["status"] in ("done", "failed") and r,
+                     timeout=240)
+    assert run["status"] == "done" and not run["detail"]["errors"], run
+    db = SessionLocal()
+    try:
+        made = [db.get(LearningAsset, m["video_asset_id"]) for m in run["detail"]["modules"]]
+        assert len(made) == 2 and all(a.status == "Needs Review" and a.policy_id == REAL_BROCHURE_POLICY for a in made)
+        assert not any(t in a.title for a in made for t in ("Why Buying Early Matters", "Spouse Cover"))
+        assert all(db.get(LearningAsset, old) is not None for old in queued["replaces"]), "old videos stay until an admin swaps them"
+    finally:
+        db.close()

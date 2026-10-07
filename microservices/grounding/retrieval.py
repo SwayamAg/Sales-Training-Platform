@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from ..common.service_auth import internal_headers
+
 STOPWORDS = set("""a an the and or of to in on for with by as at from is are be will shall this that these those
 it its your you we our any all if not no can may per under such than then there their them which who whom
 policy plan""".split())
@@ -29,7 +31,8 @@ class PdfServiceClient:
         self.transport = transport
 
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout, transport=self.transport)
+        return httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout, transport=self.transport,
+                                 headers=internal_headers())  # pdf-service needs the service token (SEC-13)
 
     async def fetch_document(self, document_id: str) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         """Return (metadata, chunks) for a document, de-duplicated by content."""

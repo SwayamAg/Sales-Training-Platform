@@ -31,7 +31,7 @@ from backend.main import app as monolith_app  # noqa: E402
 from microservices.core_auth_service.main import app as auth_app  # noqa: E402
 from microservices.core_auth_service.models import User  # noqa: E402
 from microservices.assessment_engine import models, monolith  # noqa: E402
-from microservices.assessment_engine.models import Assessment, Attempt  # noqa: E402
+from microservices.assessment_engine.models import Assessment, Attempt, ProctorEvent  # noqa: E402
 from microservices.common import skills  # noqa: E402
 from microservices.assessment_engine.config import settings  # noqa: E402
 from microservices.assessment_engine.main import app  # noqa: E402
@@ -151,6 +151,75 @@ def test_submit_grades_binds_identity_and_trusts_server_records(ctx):
     admin_for_learner = c.post("/attempts", headers=ctx["admin"], json={
         "user_id": ctx["learner_id"], "assessment_id": test["id"], "answers": {"0": "15 days"}})
     assert admin_for_learner.status_code == 200 and len(attempts(ctx["learner_id"], test["id"])) == 3
+
+
+def age_history(user_id: int) -> None:
+    """Move this learner's earlier proctoring events a day back, so a test sees only its own."""
+    db = engine_db()
+    try:
+        for event in db.query(ProctorEvent).filter(ProctorEvent.user_id == user_id):
+            event.occurred_at -= timedelta(days=1)
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_reopening_the_paper_does_not_reset_the_record(ctx):
+    """BUG-29: the clock and the violation count used to restart at the latest paper issue."""
+    c = ctx["c"]
+    age_history(ctx["learner_id"])
+    test = compose(ctx, title="Reopen check")
+    c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
+    c.post("/proctor/events", headers=ctx["learner"], json={"event_type": "tab_switch", "assessment_id": test["id"]})
+    db = engine_db()
+    try:  # the first issue was 20 minutes ago
+        first = db.query(ProctorEvent).filter(ProctorEvent.user_id == ctx["learner_id"], ProctorEvent.assessment_id == test["id"],
+                                              ProctorEvent.event_type.in_(["paper_issued", "tab_switch"])).all()
+        for event in first:
+            event.occurred_at -= timedelta(minutes=20)
+        db.commit()
+    finally:
+        db.close()
+    c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])  # re-opened just before submitting
+    c.post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"], "answers": {"0": "15 days"}})
+    [attempt] = attempts(ctx["learner_id"], test["id"])
+    assert attempt.duration_seconds >= 20 * 60 and attempt.proctor_warnings == 1
+
+    # the next sitting starts fresh after a submission
+    c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
+    c.post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"], "answers": {"0": "15 days"}})
+    latest = max(attempts(ctx["learner_id"], test["id"]), key=lambda a: a.id)
+    assert latest.duration_seconds < 60 and latest.proctor_warnings == 0
+
+
+def test_server_flags_overtime_and_answers_without_a_paper(ctx):
+    c = ctx["c"]
+    age_history(ctx["learner_id"])
+    test = compose(ctx, title="Overtime check", duration_minutes=1)
+    c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
+    db = engine_db()
+    try:
+        issued = db.query(ProctorEvent).filter(ProctorEvent.user_id == ctx["learner_id"], ProctorEvent.assessment_id == test["id"],
+                                               ProctorEvent.event_type == "paper_issued").one()
+        issued.occurred_at -= timedelta(seconds=60 + settings.overtime_grace_seconds + 30)
+        db.commit()
+    finally:
+        db.close()
+    c.post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"], "answers": {"0": "15 days"},
+                                                      "proctor_warnings": 0})
+    [late] = attempts(ctx["learner_id"], test["id"])
+    assert late.proctor_warnings == 1  # the countdown is the browser's; the server still sees the overrun
+
+    # answers for a paper that was never fetched in this sitting
+    c.post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"], "answers": {"0": "15 days"}})
+    blind = max(attempts(ctx["learner_id"], test["id"]), key=lambda a: a.id)
+    assert blind.proctor_warnings == 1
+    log = {e["event_type"] for e in c.get("/proctor/events", headers=ctx["admin"],
+                                          params={"user_id": ctx["learner_id"], "assessment_id": test["id"]}).json()}
+    assert {"overtime", "no_paper_issued"} <= log
+    # an admin entering a result for a learner is not flagged
+    c.post("/attempts", headers=ctx["admin"], json={"user_id": ctx["learner_id"], "assessment_id": test["id"], "answers": {}})
+    assert max(attempts(ctx["learner_id"], test["id"]), key=lambda a: a.id).proctor_warnings == 0
 
 
 def test_own_database_with_a_one_time_legacy_import(ctx):

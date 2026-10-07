@@ -22,6 +22,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from microservices.pdf_service import storage as pdf_storage
 from microservices.pdf_service.config import settings as pdf_settings
 from microservices.pdf_service.main import app as pdf_app
+from microservices.common.service_auth import internal_headers  # noqa: E402
 from microservices.mcq_gen_service import llm, retrieval, storage
 from microservices.mcq_gen_service.config import settings
 from microservices.mcq_gen_service.legacy_import import import_legacy
@@ -42,14 +43,14 @@ def setup_context(tmp: Path) -> dict:
     storage.init_db()
     retrieval.set_transport(httpx.ASGITransport(app=pdf_app))
 
-    pdf_client = TestClient(pdf_app)
+    pdf_client = TestClient(pdf_app, headers=internal_headers())
     ids = {}
     for name, path in (("brochure", BROCHURE), ("spec", SPEC_PDF)):
         assert path.exists(), f"Sample PDF not found at {path}"
         res = pdf_client.post("/documents/upload", files={"file": (path.name, path.read_bytes(), "application/pdf")})
         assert res.status_code == 201, res.text
         ids[name] = res.json()["document_id"]
-    return {"client": TestClient(app), "tmp": tmp, **ids}
+    return {"client": TestClient(app, headers=internal_headers()), "tmp": tmp, **ids}
 
 
 try:
@@ -277,3 +278,12 @@ if __name__ == "__main__":
             print(f"[PASS] {name}")
         retrieval.set_transport(None)
     print(f"\nALL {len(tests)} MCQ-GEN-SERVICE TESTS PASSED\n" + "=" * 60)
+
+
+def test_only_the_gateway_may_call(ctx):
+    """SEC-13: this service used to answer anyone on the machine, with CORS open to every origin."""
+    bare = TestClient(app)
+    assert bare.get("/health").status_code == 200
+    assert bare.get("/questions").status_code == 401
+    assert bare.get("/questions", headers={"X-Internal-Token": "guess"}).status_code == 401
+    assert "access-control-allow-origin" not in bare.get("/health", headers={"Origin": "https://evil.example"}).headers

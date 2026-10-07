@@ -24,6 +24,7 @@ from microservices.grounding import llm as grounding_llm
 from microservices.pdf_service import storage as pdf_storage
 from microservices.pdf_service.config import settings as pdf_settings
 from microservices.pdf_service.main import app as pdf_app
+from microservices.common.service_auth import internal_headers  # noqa: E402
 from microservices.video_gen_service import main as video_main
 from microservices.video_gen_service.config import settings
 from microservices.video_gen_service.jobs import JobStore
@@ -68,11 +69,11 @@ def ctx(tmp_path_factory):
     pdf_storage.DB_FILE = tmp / "pdf_service.db"
     pdf_storage.init_db()
     video_main.pdf_transport = httpx.ASGITransport(app=pdf_app)
-    upload = TestClient(pdf_app).post("/documents/upload", files={
+    upload = TestClient(pdf_app, headers=internal_headers()).post("/documents/upload", files={
         "file": (BROCHURE.name, BROCHURE.read_bytes(), "application/pdf")})
     assert upload.status_code == 201, upload.text
 
-    with TestClient(video_main.app) as client:
+    with TestClient(video_main.app, headers=internal_headers()) as client:
         yield {"client": client, "tmp": tmp, "doc": upload.json()["document_id"]}
     video_main.pdf_transport = None
 
@@ -242,3 +243,12 @@ def test_windows_speech_does_not_execute_narration(ctx):
     audio, engine, _ = synthesize(text, ctx["tmp"] / "sapi", "indian", ["sapi", "silent"], 60)
     assert not marker.exists()
     assert engine in ("sapi", "silent")
+
+
+def test_only_the_gateway_may_call(ctx):
+    """SEC-13: this service used to answer anyone on the machine, with CORS open to every origin."""
+    bare = TestClient(video_main.app)
+    assert bare.get("/health").status_code == 200
+    assert bare.get("/jobs").status_code == 401
+    assert bare.get("/jobs", headers={"X-Internal-Token": "guess"}).status_code == 401
+    assert "access-control-allow-origin" not in bare.get("/health", headers={"Origin": "https://evil.example"}).headers

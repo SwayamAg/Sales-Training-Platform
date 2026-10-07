@@ -12,15 +12,26 @@ from .config import settings
 TRANSPORTS: Dict[str, httpx.AsyncBaseTransport] = {}
 
 
+class _ServiceToken(httpx.Auth):
+    """Adds the service token to every request (pdf, mcq-gen and video-gen accept nothing else, SEC-13)."""
+
+    def __init__(self, upstreams: "Upstreams"):
+        self.upstreams = upstreams
+
+    def auth_flow(self, request: httpx.Request):
+        request.headers.update(self.upstreams.internal_headers())
+        yield request
+
+
 class Upstreams:
     def __init__(self):
-        def client(name: str, url: str) -> httpx.AsyncClient:
-            return httpx.AsyncClient(base_url=url, timeout=settings.upstream_timeout, transport=TRANSPORTS.get(name))
+        def client(name: str, url: str, auth: Optional[httpx.Auth] = None) -> httpx.AsyncClient:
+            return httpx.AsyncClient(base_url=url, timeout=settings.upstream_timeout, transport=TRANSPORTS.get(name), auth=auth)
         self.auth = client("auth", settings.auth_url)
         self.monolith = client("monolith", settings.monolith_url)
-        self.pdf = client("pdf", settings.pdf_service_url)
-        self.mcq = client("mcq", settings.mcq_service_url)
-        self.video = client("video", settings.video_service_url)
+        self.pdf = client("pdf", settings.pdf_service_url, _ServiceToken(self))
+        self.mcq = client("mcq", settings.mcq_service_url, _ServiceToken(self))
+        self.video = client("video", settings.video_service_url, _ServiceToken(self))
         self.assessment = client("assessment", settings.assessment_service_url)
         self.roleplay = client("roleplay", settings.roleplay_service_url)
         self.analytics = client("analytics", settings.analytics_service_url)
@@ -31,7 +42,7 @@ class Upstreams:
             await c.aclose()
 
     def internal_headers(self) -> Dict[str, str]:
-        """Service credential for the monolith's /api/internal routes (see backend/auth.py)."""
+        """The service credential every service checks (see backend/auth.py, common/service_auth.py)."""
         if self._internal_token is None:
             secret = settings.auth_secret
             secret_file = settings.project_root / ".auth_secret"

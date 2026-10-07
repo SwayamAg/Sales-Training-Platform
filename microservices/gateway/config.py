@@ -32,7 +32,10 @@ class Settings(BaseSettings):
     auth_secret: str = Field("", validation_alias=AliasChoices("GATEWAY_AUTH_SECRET", "TRAINING_AUTH_SECRET"))
     identity_cache_seconds: float = 30.0
 
-    cors_origins: List[str] = ["*"]
+    # SEC-08: the gateway serves the frontend itself (same origin, no CORS needed). Cross-origin
+    # access only for the stand-alone frontend (frontend/serve.bat on :5500). Set
+    # GATEWAY_CORS_ORIGINS='["https://training.example.com"]' for another host; never "*".
+    cors_origins: List[str] = ["http://127.0.0.1:5500", "http://localhost:5500"]
     render_poll_seconds: float = 5.0
     import_legacy_questions_on_start: bool = True
     # Grounded content made when an upload asks for "generate now"

@@ -1,8 +1,8 @@
 from typing import Literal, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Query, status
-from fastapi.middleware.cors import CORSMiddleware
 
+from ..common.service_auth import require_service_token
 from . import llm
 from .config import settings
 from ..grounding.facts import extract_facts
@@ -35,14 +35,8 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Behind the gateway: no browser calls this service, so no CORS; callers need the service token (SEC-13)
+require_service_token(app)
 
 
 def _not_found(question_id: str) -> HTTPException:

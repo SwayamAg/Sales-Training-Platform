@@ -47,8 +47,11 @@ def policy_info(policy_id: int, db: Session = Depends(get_db)) -> dict:
     policy = db.get(Policy, policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
+    videos = db.query(LearningAsset).filter(LearningAsset.policy_id == policy_id,
+                                            LearningAsset.asset_type == "video_package").order_by(LearningAsset.id).all()
     return {"id": policy.id, "title": policy.title, "channel": policy.channel, "summary": policy.summary,
-            "target_customer": _json(policy.target_customer), "source_document_id": policy.source_document_id}
+            "target_customer": _json(policy.target_customer), "source_document_id": policy.source_document_id,
+            "assets": [{"id": a.id, "title": a.title, "asset_type": a.asset_type, "status": a.status} for a in videos]}
 
 
 @router.get("/policies/{policy_id}/file")

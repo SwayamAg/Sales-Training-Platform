@@ -2,7 +2,7 @@ import os
 import json
 import sqlite3
 import hashlib
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Optional, List, Dict, Any
 from .config import settings
 
@@ -51,6 +51,13 @@ def init_db():
 
 # Initialize DB on module import
 init_db()
+
+def resolve_file(relative_path: str) -> Path:
+    """Where a stored document lives. Records say 'uploads/<name>' (either separator); the file is in
+    settings.upload_dir, which may be configured elsewhere (BUG-19). Other paths stay project-relative."""
+    in_upload_dir = settings.upload_dir / PureWindowsPath(relative_path).name
+    return in_upload_dir if in_upload_dir.exists() else settings.project_root / relative_path
+
 
 class DocumentStorage:
     @staticmethod
@@ -190,7 +197,7 @@ class DocumentStorage:
         # Remove file from disk
         rel_path = doc.get("relative_path")
         if rel_path:
-            full_path = settings.project_root / rel_path
+            full_path = resolve_file(rel_path)
             if full_path.exists():
                 try:
                     full_path.unlink()

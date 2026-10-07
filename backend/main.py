@@ -6,7 +6,6 @@ from datetime import datetime
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from .ai import ai_service
 from .auth import auth_middleware
@@ -39,15 +38,8 @@ app.include_router(internal_router)
 ROOT_DIR = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
-# Auth runs inside CORS so that 401/403 responses still carry CORS headers
+# Only the API gateway calls this service (browsers talk to the gateway), so no CORS here (SEC-08)
 app.middleware("http")(auth_middleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,  # auth uses a Bearer header, not cookies
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 # Mount generated media directory
 app.mount("/generated", StaticFiles(directory=str(settings.generated_dir)), name="generated")

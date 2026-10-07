@@ -92,3 +92,12 @@ class SkillRefreshRecorder(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         self.users.append(int(request.url.path.split("/")[2]))
         return httpx.Response(200, json={"ok": True})
+
+
+def monolith_llm_off() -> None:
+    """The monolith has no on/off switch for its model; point it at a closed port so its AI routes
+    take their documented offline paths whatever models are installed on this machine."""
+    from backend.config import get_settings
+    settings = get_settings()
+    settings.ollama_mode = "local"
+    settings.local_ollama_endpoint = "http://127.0.0.1:9/api/chat"

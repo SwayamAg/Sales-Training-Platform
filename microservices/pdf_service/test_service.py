@@ -1,81 +1,98 @@
-import sys
-from pathlib import Path
-from fastapi.testclient import TestClient
+"""pdf-service verification suite.
 
-# Add project root to path
+Runs on temporary storage (upload folder and database), so the real uploads/ and the
+service's own database are never written. Uses the sample brochure in the project root.
+
+    python -m pytest microservices/pdf_service/test_service.py
+"""
+import shutil
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+import pytest
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+TMP = Path(tempfile.mkdtemp(prefix="pdf_service_test_"))
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from microservices.pdf_service.main import app
+from fastapi.testclient import TestClient  # noqa: E402
 
-client = TestClient(app)
+from microservices.common.service_auth import internal_headers  # noqa: E402
+from microservices.pdf_service import storage  # noqa: E402
+from microservices.pdf_service.config import settings  # noqa: E402
+from microservices.pdf_service.main import app  # noqa: E402
 
-def run_tests():
-    print("=" * 60)
-    print("RUNNING PDF-SERVICE VERIFICATION SUITE")
-    print("=" * 60)
+SAMPLE = PROJECT_ROOT / "SUN_7_JUNE.pdf"
 
-    # 1. Health check
-    res = client.get("/health")
-    assert res.status_code == 200, f"Health check failed: {res.text}"
-    health_data = res.json()
-    print(f"[PASS] 1. /health -> {health_data}")
 
-    # 2. Upload document
-    pdf_path = PROJECT_ROOT / "SUN_7_JUNE.pdf"
-    assert pdf_path.exists(), f"Sample PDF not found at {pdf_path}"
+@pytest.fixture(scope="module")
+def ctx():
+    # a non-default upload folder on purpose: BUG-19 broke serving files from one
+    settings.upload_dir = TMP / "elsewhere" / "pdf_uploads"
+    settings.upload_dir.mkdir(parents=True)
+    storage.DB_FILE = TMP / "pdf_service.db"
+    storage.init_db()
+    client = TestClient(app, headers=internal_headers())
+    pdf_bytes = SAMPLE.read_bytes()
+    res = client.post("/documents/upload", files={"file": ("SUN_7_JUNE.pdf", pdf_bytes, "application/pdf")},
+                      data={"content_name": "Canara HSBC Promise2Protect", "category": "Product Training",
+                            "channel": "HSBC", "product_type": "Term Insurance"})
+    assert res.status_code == 201, res.text
+    yield {"c": client, "doc": res.json(), "bytes": pdf_bytes}
+    shutil.rmtree(TMP, ignore_errors=True)
 
-    with open(pdf_path, "rb") as f:
-        pdf_bytes = f.read()
 
-    files = {"file": ("SUN_7_JUNE.pdf", pdf_bytes, "application/pdf")}
-    data = {
-        "content_name": "Canara HSBC Promise2Protect",
-        "category": "Product Training",
-        "channel": "HSBC",
-        "product_type": "Term Insurance"
-    }
+def test_health(ctx):
+    assert ctx["c"].get("/health").status_code == 200
 
-    res = client.post("/documents/upload", files=files, data=data)
-    assert res.status_code == 201, f"Upload failed: {res.text}"
-    upload_res = res.json()
-    doc_id = upload_res["document_id"]
-    print(f"[PASS] 2. /documents/upload -> ID: {doc_id}, Title: {upload_res['title']}, Pages: {upload_res['page_count']}, Chunks: {upload_res['chunk_count']}")
 
-    # 3. List documents
-    res = client.get("/documents")
-    assert res.status_code == 200
-    docs = res.json()
-    assert any(d["document_id"] == doc_id for d in docs)
-    print(f"[PASS] 3. /documents -> Total documents found: {len(docs)}")
+def test_upload_is_extracted_and_chunked(ctx):
+    doc = ctx["doc"]
+    assert doc["page_count"] > 0 and doc["chunk_count"] > 0
+    assert list(settings.upload_dir.iterdir()), "the upload lands in the configured folder"
 
-    # 4. Get document metadata
-    res = client.get(f"/documents/{doc_id}")
-    assert res.status_code == 200
-    doc_meta = res.json()
-    print(f"[PASS] 4. /documents/{doc_id} -> Title: {doc_meta['title']}, Sections: {len(doc_meta['sections'])}, Rules: {len(doc_meta['suitability_rules'])}")
 
-    # 5. Stream document file
-    res = client.get(f"/documents/{doc_id}/file")
-    assert res.status_code == 200
-    assert len(res.content) == len(pdf_bytes), "Streamed file size does not match original"
-    print(f"[PASS] 5. /documents/{doc_id}/file -> Streamed {len(res.content)} bytes correctly")
+def test_listing_and_metadata(ctx):
+    c, doc_id = ctx["c"], ctx["doc"]["document_id"]
+    assert any(d["document_id"] == doc_id for d in c.get("/documents").json())
+    meta = c.get(f"/documents/{doc_id}")
+    assert meta.status_code == 200 and meta.json()["title"]
+    assert c.get("/documents/nope").status_code == 404
 
-    # 6. Retrieve chunks
-    res = client.get(f"/documents/{doc_id}/chunks?limit=5")
-    assert res.status_code == 200
-    chunks = res.json()
-    assert len(chunks) > 0
-    print(f"[PASS] 6. /documents/{doc_id}/chunks -> Sample chunk: P.{chunks[0]['page_number']} [{chunks[0]['section_heading']}]: {chunks[0]['content'][:80]}...")
 
-    # 7. Search chunks
-    res = client.get(f"/documents/{doc_id}/search?q=benefit&limit=3")
-    assert res.status_code == 200
-    search_data = res.json()
-    print(f"[PASS] 7. /documents/{doc_id}/search?q=benefit -> Matched {search_data['total_matched']} chunks")
+def test_file_is_served_from_a_non_default_upload_dir(ctx):
+    """BUG-19: files were saved to UPLOAD_DIR but served from <project>/uploads."""
+    unique = f"Grace period note {uuid.uuid4()}. The grace period is 30 days for annual premiums. ".encode() * 5
+    up = ctx["c"].post("/documents/upload", files={"file": ("note.txt", unique, "text/plain")},
+                       data={"content_name": "Unique note", "channel": "HSBC"})
+    assert up.status_code == 201, up.text
+    res = ctx["c"].get(f"/documents/{up.json()['document_id']}/file")
+    assert res.status_code == 200 and res.content == unique
+    pdf = ctx["c"].get(f"/documents/{ctx['doc']['document_id']}/file")
+    assert pdf.status_code == 200 and pdf.content == ctx["bytes"]
 
-    print("\nALL PDF-SERVICE TESTS PASSED SUCCESSFULLY!")
-    print("=" * 60)
 
-if __name__ == "__main__":
-    run_tests()
+def test_records_with_either_separator_resolve(ctx):
+    name = next(settings.upload_dir.iterdir()).name
+    assert storage.resolve_file(f"uploads/{name}") == settings.upload_dir / name
+    assert storage.resolve_file(f"uploads\\{name}") == settings.upload_dir / name
+    assert storage.resolve_file("SUN_7_JUNE.pdf") == PROJECT_ROOT / "SUN_7_JUNE.pdf"  # anything else: project-relative
+
+
+def test_chunks_and_search(ctx):
+    c, doc_id = ctx["c"], ctx["doc"]["document_id"]
+    chunks = c.get(f"/documents/{doc_id}/chunks", params={"limit": 5}).json()
+    assert chunks and all(ch["content"] and ch["page_number"] for ch in chunks)
+    found = c.get(f"/documents/{doc_id}/search", params={"q": "benefit", "limit": 3})
+    assert found.status_code == 200 and found.json()["total_matched"] >= 1
+
+
+def test_only_the_gateway_may_call(ctx):
+    """SEC-13: this service used to answer anyone on the machine, with CORS open to every origin."""
+    bare = TestClient(app)
+    assert bare.get("/health").status_code == 200
+    assert bare.get("/documents").status_code == 401
+    assert bare.get("/documents", headers={"X-Internal-Token": "guess"}).status_code == 401
+    assert "access-control-allow-origin" not in bare.get("/health", headers={"Origin": "https://evil.example"}).headers
