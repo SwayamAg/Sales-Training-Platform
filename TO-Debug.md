@@ -1,7 +1,7 @@
 # Backend Architecture & Debugging Survey (TO-Debug)
 
 > **Document Purpose**: Complete architectural survey, API audit, bug catalog, and microservices decomposition blueprint for the Canara HSBC Life Sales Training Platform backend.  
-> **Status**: Survey complete. Implementation in progress, see [§7 Roadmap](#7-next-steps--implementation-roadmap): step 1 fixes are in the monolith; `pdf-service`, `mcq-gen-service`, `video-gen-service`, `assessment-engine` (own DB), `roleplay-service` (own DB) and `analytics-service` are built and tested in `microservices/`, and the API gateway on :8000 routes the frontend to them; a regression suite guards the monolith (`backend/tests/test_api_regression.py`).
+> **Status** (7 Oct 2026): survey complete, migration done. All seven services are built, tested and behind the API gateway on :8000: `core-auth-service`, `pdf-service`, `mcq-gen-service`, `video-gen-service`, `assessment-engine`, `roleplay-service` and `analytics-service`, those that own data each on its own database. The frontend is unchanged. The monolith keeps only policies, documents, learning assets and video progress. What is left needs the owner, new infrastructure or the frontend; see [Status at a glance](#status-at-a-glance-updated-7-oct-2026).
 
 
 ## Status at a glance (updated 7 Oct 2026)
@@ -876,6 +876,8 @@ Each decoupled service operates in its own container or process space with isola
 * **Tech Stack**: FastAPI, PyPDF, pdf2image + pytesseract, SQLite (prototype) -> PostgreSQL (`document_schema`), S3/Relative object storage.
 * **Chunking Strategy**: Sentence-boundary preservation with 50-token overlaps, tagging each chunk with `page_number`, `section_heading`, and `document_id` for exact RAG citations.
 * **Inter-Service Protocol**: REST endpoints (`/documents/upload`, `/documents/{id}/chunks`, `/documents/{id}/file`, `/documents/{id}/search`).
+* **Access** (7 Oct, SEC-13): every route except `/health` needs the internal service token; only the gateway, mcq-gen-service and video-gen-service call it.
+* **Tests**: `python -m pytest microservices/pdf_service/test_service.py` (7 tests on temporary storage with a non-default upload folder, covering BUG-19 and the service token).
 
 #### 3. `mcq-gen-service` (Port 8003) — *[Implemented & Tested, 6 Oct 2026]*
 * **Domain Responsibility**: Grounded question authoring, question bank storage, and moderation. Topic discovery from the document itself (`/documents/{id}/topics`) replaces the hardcoded Promise2Protect curriculum as the seed for questions.
@@ -888,7 +890,7 @@ Each decoupled service operates in its own container or process space with isola
 * **Endpoints**: `POST /questions/generate`, `GET /questions` (filters + paging, `format=legacy` returns the monolith's JSON shape), `POST /questions`, `GET|PATCH|DELETE /questions/{id}`, `PATCH /questions/{id}/status`, `POST /questions/bulk-update`, `POST /questions/delete-bulk`, `GET /documents/{id}/topics`, `POST /admin/import-legacy`, `GET /health`. `{id}` accepts the new UUID or the old monolith qid (`"52_0"`).
 * **Vocabulary**: keeps the monolith's `Needs Review` / `Approved` / `Rejected` and `Easy` / `Medium` / `Hard` so the gateway can pass responses through; `Pending` is accepted as an alias for `Needs Review`.
 * **Legacy migration**: `POST /admin/import-legacy` reads `training.db` read-only and is safe to re-run. Against the live DB: 340 scanned, **328 imported**, 12 "Option A is correct" placeholders skipped, 0 invalid.
-* **Tests**: `python -m pytest microservices/mcq_gen_service/test_service.py` (13 tests, fully offline; drives the real `pdf-service` in-process on temp storage, and fakes the model to check that ungrounded LLM answers are rejected).
+* **Tests**: `python -m pytest microservices/mcq_gen_service/test_service.py` (15 tests, fully offline; drives the real `pdf-service` in-process on temp storage, and fakes the model to check that ungrounded LLM answers are rejected).
 * **Not yet done**: the monolith still serves `/api/question-bank*` and `/api/questions*` from `learning_assets.body`; switching those routes to this service is the API-gateway step. No auth is enforced in-service (by design, the gateway injects `X-User-ID`, recorded as `created_by`).
 * **Inter-Service Protocol**: Fetches chunks from `pdf-service` via REST (`MCQ_PDF_SERVICE_URL`); serves questions to `assessment-engine`.
 
@@ -905,7 +907,7 @@ Each decoupled service operates in its own container or process space with isola
 * **Grounded module scripts** (BUG-06, second half): `POST /scripts/generate {document_id, topic}` drafts title, objective, script, talking points, takeaways and compliance from the topic's passages in `pdf-service`. The LLM draft is **rejected** if it contains any figure (2+ digits) not in those passages. Offline, the template engine builds the module from the brochure's own sentences on that topic and never invents objections. A topic the document doesn't cover gets `422`. Returns the video package (`training_video_package_v1`), the trainer-script markdown with page sources, and with `render: true` the render job.
 * **Legacy repair** (BUG-03): `POST /admin/rerender-legacy` reads `training.db` read-only and queues each video asset whose MP4 is missing, writing to `generated/asset-{id}-preview.mp4`, the URL the asset already stores, so the current player works with no DB change. **Run on 6 Oct against the live DB: all 18 assets re-rendered in 2 minutes (2 workers), every scene narrated by edge-tts; the monolith now reports 0 of 18 videos missing.** `training.db` was not modified.
 * **Endpoints**: `POST /videos/render`, `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, `GET /videos/{name}`, `POST /scripts/generate`, `POST /admin/rerender-legacy`, `GET /health`.
-* **Tests**: `python -m pytest microservices/video_gen_service/test_service.py` (13 tests, offline: silent narration, scripted fake LLM; real worker processes and ffmpeg on temp storage). Also verified over HTTP with live edge-tts: 7-scene "policy loan" module fully narrated, rendered in 18 s.
+* **Tests**: `python -m pytest microservices/video_gen_service/test_service.py` (15 tests, including the BUG-31 draft checks, offline: silent narration, scripted fake LLM; real worker processes and ffmpeg on temp storage). Also verified over HTTP with live edge-tts: 7-scene "policy loan" module fully narrated, rendered in 18 s.
 * **Not yet done**: the monolith still renders in-request at `/api/assets/{id}/render-video` and drafts at `/api/content/module`; switching them is the gateway step. The rendered result is not written back to `learning_assets.body` (the gateway or monolith should copy `audio_status` / `duration_seconds` from the job result). ElevenLabs is not wired in (the monolith had already dropped it from scene narration).
 * **Shared code**: fact extraction, passage ranking, the pdf-service client and the Ollama client live in `microservices/grounding/`, used by both `mcq-gen-service` and `video-gen-service`.
 
@@ -913,7 +915,7 @@ Each decoupled service operates in its own container or process space with isola
 * **Domain Responsibility**: Assessment composition, assignment, scheduling windows and locks, learner papers, grading, and proctoring.
 * **Tech Stack**: FastAPI, SQLAlchemy. Target: PostgreSQL (`assessment_schema`).
 * **Data**: own database `microservices/assessment_engine/data/assessment.db` (since 7 Oct). On first start it copies `assessments`, the `assessment` rows of `attempts` and `proctor_events` out of `training.db` once (ids kept; `service_meta` records it, so restarts never copy twice). Nothing in the monolith reads or writes these any more: the gateway builds the bootstrap from `/export/tests` and `/export/attempt-rows`, reports come from analytics-service, and skill averages are refreshed through analytics-service.
-* **Cross-domain needs** go through monolith internal routes, not its tables: resolve learners for an assignment (`/api/internal/users/resolve`), refresh a user's skill averages after an attempt, bump `users.cheat_count`, and list a policy's videos for remedial recommendations.
+* **Cross-domain needs** go through other services' routes, not their tables. core-auth-service: which learners an assignment reaches (`/internal/users/resolve`), and the violation count (`/internal/users/{id}/violation`). analytics-service: refreshing a learner's skill averages after an attempt. Monolith: a policy's videos, for remedial recommendations.
 * **Identity**: only from the gateway's `X-User-ID` / `X-User-Role` / `X-User-Channel`; a learner's `user_id` in a body is ignored (admins may submit for a learner, as before).
 * **Fixed on the way** (BUG-22, BUG-23, SEC-07 partly):
   - Learner papers no longer contain `answer`, `correct_answer`, `rubric`, `ideal_answer` or `explanation` (they used to, for every question).
@@ -921,7 +923,7 @@ Each decoupled service operates in its own container or process space with isola
   - A server-side proctor log records `paper_issued`, each violation and `submitted`. An attempt's `proctor_warnings` is the larger of the browser's count and the server's count since the paper was issued, so a learner cannot edit the submit body to hide violations already reported. `duration_seconds` is measured from paper issue. Admins read the log at `GET /api/admin/proctor-events`.
 * **Grading**: papers (including the seeded per-learner subset of dynamic tests) are built as the monolith built them. This is the only copy (analytics-service grades from `/export/attempts`). Written answers (§3.2, fixed 7 Oct) are scored by `written_score`: rubric terms count only as whole words ("cover" matches "coverage", "need" no longer matches "kneed"). Three kinds of answer earn at most 30% of what their keywords would: a list of keywords, keywords without sentences, and the question pasted back. Answers under 4 words earn at most 50%. A genuine explanation scores as before. The admin export gives a `grading_note` for each written answer, e.g. "3 of 3 key points; a list of keywords, not an explanation". It is a heuristic: a good rubric still matters, and a capable model (BUG-30) could grade written answers better.
 * **Endpoints**: `POST /tests`, `PUT /assessments/{id}/window`, `PUT /assessments/{id}/assign`, `POST /assessments/{id}/approve`, `POST /assessments/approve-bulk`, `DELETE /assessments/{id}`, `GET /assessments/{id}/paper`, `POST /attempts`, `POST|GET /proctor/events`, `GET /questions`, `POST /questions/review`, `GET /health`. The gateway maps the frontend's existing routes onto them unchanged.
-* **Tests**: `python -m pytest microservices/assessment_engine/test_service.py` (8 tests on a copy of `training.db`). Also run through the real six-process stack: a learner took a test with no answers in their paper, a spoofed `user_id` was ignored, a violation the browser did not report was recorded, and the report and phases saw the attempt.
+* **Tests**: `python -m pytest microservices/assessment_engine/test_service.py` (20 tests on a copy of `training.db`, including BUG-29, the overtime and no-paper flags, and written-answer grading). Also run through the real stack: a learner took a test with no answers in their paper, a spoofed `user_id` was ignored, a violation the browser did not report was recorded, and the report and phases saw the attempt.
 
 #### 6. `roleplay-service` (Port 8006) — *[Implemented & Tested, 6 Oct 2026]*
 * **Domain Responsibility**: The lead pool (CSV import, assignment), the live practice call (AI customer), its scorecard, per-lead sales guidance, and the customer's voice (`/api/tts`).
@@ -937,25 +939,25 @@ Each decoupled service operates in its own container or process space with isola
   - TTS checks the voice name and caps one line at 600 characters.
   - Retired `POST /api/leads/practice(/submit)`: an old lead-practice quiz the frontend never calls, which took `user_id` from the body.
 * **Endpoints**: `GET /leads/practice`, `POST /leads/assign`, `POST /leads/bulk-assign`, `POST /leads/bulk-upload`, `GET /leads/{id}/guidance`, `POST /leads/{id}/chat`, `POST /leads/{id}/evaluate`, `POST /guidance/invalidate`, `POST /tts`, `GET /health`, mapped from the frontend's existing routes by the gateway.
-* **Tests**: `python -m pytest microservices/roleplay_service/test_service.py` (9 tests on a copy of `training.db`, including a scripted model returning 100s to prove the guard keeps it out of grading). Also run on the real seven-process stack with live edge-tts.
+* **Tests**: `python -m pytest microservices/roleplay_service/test_service.py` (11 tests on a copy of `training.db`, including a scripted model returning 100s to prove the guard keeps it out of grading). Also run on the real stack with live edge-tts. A live-model check of the customer's replies is opt-in: `RUN_LIVE_LLM_TESTS=1 python -m pytest microservices/roleplay_service/test_live_model.py` (BUG-16).
 * **Shared code**: `microservices/common/` holds the monolith internal-route client and the gateway-header identity dependency, used by assessment-engine and roleplay-service.
 
 #### 7. `analytics-service` (Port 8007) — *[Implemented & Tested, 6 Oct 2026]*
 * **Domain Responsibility**: Executive report and AI summary, learner deep dive and coaching, the learner's three-phase progress, progress summary, and the leaderboard.
-* **Reads only through the owners' APIs**, never their tables: assessment-engine `/export/assessments`, `/export/attempts`, `/export/scores`; roleplay-service `/export/attempts`; monolith `/api/internal/users` and `/api/internal/users/{id}/learning` (channel, playable videos, watched videos). Calls to the engine and roleplay carry the original caller's identity, so a learner's phases request can only read that learner's own data.
+* **Reads only through the owners' APIs**, never their tables: assessment-engine `/export/assessments`, `/export/attempts`, `/export/scores`; roleplay-service `/export/attempts`; core-auth-service `/internal/users` (who the learners are, their channel); monolith `/api/internal/users/{id}/learning?channel=` (playable videos, watched videos). Skill averages are stored through core-auth `PUT /internal/users/{id}/skills`. Calls to the engine and roleplay carry the original caller's identity, so a learner's phases request can only read that learner's own data.
 * **One grading implementation**: the engine's `/export/attempts` returns each attempt graded question by question (admins only; learners get no answer keys). The monolith's duplicate copy of the grading code is deleted, so the scenario-scoring weakness (§3.2) can now be fixed in one place.
 * **Parity**: before the monolith's reports were removed, both implementations ran on a copy of the live data with seeded activity (4 learners, a static and a dynamic test, wrong and blank answers, calls, a violation, watched videos). The executive report, every learner report and every phase result were **identical**.
 * **Fixed**: the leaderboard's "passed" used a hardcoded 70% (§1.4 "70% relic"); it now uses each test's own pass mark. In the parity run, 3 learners who passed a 50% test were shown as failed before.
 * **Computation**: on each request from the exports (small data). The materialised snapshots in §4.3 (`analytics_schema`) are the next step if reports get slow.
 * **Endpoints**: `GET /reports/executive`, `POST /reports/executive/ai-summary`, `GET /reports/learner/{id}`, `POST /reports/learner/{id}/coaching`, `GET /reports/leaderboard`, `GET /users/{id}/phases`, `GET /users/{id}/progress`; the gateway maps the frontend's routes onto them (reports admin-only, phases/progress own-only, leaderboard for everyone).
-* **Tests**: `python -m pytest microservices/analytics_service/test_service.py` (6 tests; owners and monolith in-process on a copy of `training.db`). Also run on the real eight-process stack.
+* **Tests**: `python -m pytest microservices/analytics_service/test_service.py` (7 tests; core-auth, the owners and the monolith in-process on a copy of `training.db`). Also run on the real stack.
 
 ---
 
 ### 6.8 Unified API Gateway Specification & Reverse Proxy Routing Table
 
 > **Status (6 Oct 2026): implemented** in `microservices/gateway/` for the services that exist so far. How it differs from the target design below:
-> - **Strangler setup**: the gateway owns `:8000` and proxies every route not yet extracted (auth, users, tests, leads, reports, the frontend itself) to the monolith, now on `:8010`. `run.bat` / `dev.bat` start all five processes.
+> - **Strangler setup**: the gateway owns `:8000` and proxies every route not extracted (policies, documents, assets, video progress, the frontend itself) to the monolith on `:8010`. `run.bat` / `dev.bat` start all nine processes (gateway, seven services, monolith).
 > - **Identity** (7 Oct): the gateway checks every token with core-auth-service's `POST /auth/verify`. The result is cached for 30 s, never past the token's expiry, and dropped when an admin changes that user. The gateway then passes the service token plus `X-User-ID` / `X-User-Role` / `X-User-Channel` to every service, the monolith included; no service sees the user's token. Clients cannot send those headers, or `X-Internal-Token`, through it. `/api/auth/login` and the user, team and channel routes go to core-auth-service.
 > - **Monolith internal routes**: `/api/internal/*` (policy info and file, read asset, create module assets, merge render results), accepted only with a service token derived from the auth secret. The gateway never forwards these paths from outside.
 > - **Bootstrap aggregation**: the monolith's response with each `question_bank` asset's body replaced by mcq-gen-service's questions (legacy JSON shape, grouped by policy). Learners get empty banks (BUG-09).
@@ -964,7 +966,7 @@ Each decoupled service operates in its own container or process space with isola
 > - **Video routes**: `/api/content/module` (grounded script, then assets created in the monolith, then render queued), `/api/assets/{id}/render-video` (returns at once), `/generated/*.mp4` from video-gen-service. A background loop copies each finished render's status, duration and URL into the monolith's asset.
 > - **Upload**: the monolith's own auto-generation (hardcoded chapters, §2.2) is switched off. When "generate now" is ticked the gateway makes 10 grounded questions and video modules for the document's 3 richest topics; progress at `GET /api/admin/auto-generation/{policy_id}`.
 > - **Since done (7 Oct)**: JWTs and login rate limiting (core-auth-service), the CORS whitelist (SEC-08), and the service token on every service (SEC-13). Every planned service now has its routes.
-> - **Verified**: `microservices/gateway/test_gateway.py` (10 tests, whole stack in-process). Also the five real processes over HTTP with live edge-tts: frontend served, 328 questions in the bank, grounded questions and a narrated module produced, render result written back.
+> - **Verified**: `microservices/gateway/test_gateway.py` (22 tests, whole stack in-process, including the contract test of every frontend API call, sign-in, CORS and BUG-21 regeneration); `scripts/ui_smoke.py` drives the real frontend on all nine processes. Earlier, the first real processes over HTTP with live edge-tts: frontend served, 328 questions in the bank, grounded questions and a narrated module produced, render result written back.
 
 To guarantee **100% backward compatibility** with the existing Vanilla JavaScript frontend ([`frontend/app.js`](file:///c:/SWAYAMs/PROJ/Sales/frontend/app.js)), the system exposes a **Unified API Gateway** on **Port 8000**.
 
@@ -1041,14 +1043,30 @@ The migration runs step by step:
    - `pdf-service` — *done*; chunker / text-cleaning fixes applied 6 Oct (BUG-18).
    - `mcq-gen-service` — *done* (§6.1 #3). Covers BUG-06 for questions (offline generation) and BUG-07 (normalized table + legacy import).
    - `video-gen-service` — *done* (§6.1 #4). Covers BUG-03 (legacy re-render), BUG-04, BUG-05 and the module half of BUG-06.
-   - `assessment-engine` — *done* (§6.1 #5). Fixes BUG-22, BUG-23 and part of SEC-07; tables are engine-owned but still in `training.db` until analytics moves.
+   - `assessment-engine` — *done* (§6.1 #5). Fixes BUG-22, BUG-23, BUG-29 and the server side of SEC-07; own database since 7 Oct.
    - `roleplay-service` — *done* (§6.1 #6). Fixes BUG-24, BUG-25 and SEC-06 for call scoring.
    - `analytics-service` — *done* (§6.1 #7). Reports, coaching, phases, progress, leaderboard; fixes the 70% relic and BUG-26.
    - `core-auth-service` — *done 7 Oct* (§6.1 #1). Fixes SEC-03, SEC-04 and SEC-09 (BUG-08) and keeps the BUG-28 rule.
 3. **API Gateway** (§6.8) — *done* for the extracted services. Legacy question import runs automatically at gateway start; the legacy video re-render was run on 6 Oct (BUG-03).
-4. **Service-owned tables freed from `training.db`** — *done 7 Oct*. The gateway assembles the bootstrap from the owners (fixing BUG-27 and the rest of BUG-09); the admin lead table moved to roleplay-service; skill averages are computed by analytics-service and stored on the user through `PUT /api/internal/users/{id}/skills`; the startup demo clean-up and the monolith's lead seeding are gone; the monolith's `Assessment`, `Attempt`, `Lead` and `TestProgress` models are deleted. assessment-engine and roleplay-service run on their own databases, filled by a one-time import. The old tables are still inside `training.db`, unread; drop them once the new databases have been in use for a while.
+4. **Service-owned tables freed from `training.db`** — *done 7 Oct*. The gateway assembles the bootstrap from the owners (fixing BUG-27 and the rest of BUG-09); the admin lead table moved to roleplay-service; skill averages are computed by analytics-service and stored on the user (now through core-auth `PUT /internal/users/{id}/skills`); the startup demo clean-up and the monolith's lead seeding are gone; the monolith's `Assessment`, `Attempt`, `Lead` and `TestProgress` models are deleted. assessment-engine and roleplay-service run on their own databases, filled by a one-time import. The old tables are still inside `training.db`, unread. On 7 Oct the new stack ran on the live data, so its databases now hold their copies, and `scripts/drop_legacy_tables.py` lists all eight tables as ready. Run it with `--apply` once the new databases have been in use for a while.
 5. **`core-auth-service`** — *done 7 Oct*. Users, teams and channels now have their own database; the gateway verifies tokens with core-auth, and the monolith trusts only the gateway.
 6. **Hardening** — *done 7 Oct*: SEC-08 CORS whitelist, SEC-13 service token on pdf / mcq / video, server-side proctoring flags and BUG-29, BUG-16, BUG-19, BUG-30. The BUG-21 regeneration route and the `drop_legacy_tables.py` tool are built and tested; running them on live data is your call.
 7. **Next**: PostgreSQL + pgvector and Redis (§4.2–4.3). Every service already reads its database URL from the environment, so moving is mostly configuration plus a data copy. It needs a PostgreSQL server and the `psycopg` package, and Redis for the login limits once core-auth runs as several processes.
 
-**Regression safety net**: `python -m pytest backend/tests/test_api_regression.py` (14 tests: the monolith behind the gateway, covering service-token access, roles, bootstrap, policy PDFs, uploads, the question bank, assignments resolved through core-auth, and that moved routes and models are gone) runs against a temporary copy of `training.db`. Each service has its own suite (`microservices/*/test_service.py`, `microservices/gateway/test_gateway.py`), each run as its own pytest command; `scripts/ui_smoke.py` drives the real frontend. It refuses to run if it would touch the real database. Run it before and after each extraction step.
+**Regression safety net** (133 tests in 10 suites; each suite runs on temporary copies and refuses to touch the real data; run each as its own command):
+
+```
+python -m pytest backend/tests/test_api_regression.py                # monolith behind the gateway (14)
+python -m pytest microservices/core_auth_service/test_service.py     # sign-in, tokens, users, teams (20)
+python -m pytest microservices/pdf_service/test_service.py           # (7)
+python -m pytest microservices/mcq_gen_service/test_service.py       # (15)
+python -m pytest microservices/video_gen_service/test_service.py     # (15)
+python -m pytest microservices/assessment_engine/test_service.py     # (20)
+python -m pytest microservices/roleplay_service/test_service.py      # (11)
+python -m pytest microservices/analytics_service/test_service.py     # (7)
+python -m pytest microservices/gateway/test_gateway.py               # whole stack + frontend contract (22)
+python -m pytest scripts/test_drop_legacy_tables.py                  # (2)
+python scripts/ui_smoke.py                                           # real browser, nine real processes
+```
+
+Run them before and after any change.
