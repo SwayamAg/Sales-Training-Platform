@@ -13,7 +13,7 @@
 - All 18 broken training videos re-rendered (BUG-03).
 - Security fixes: answer keys sent to learners (BUG-22), unassigned tests open to anyone (BUG-23), any learner's leads and calls (BUG-25), progress spoofing (BUG-26), bootstrap data leak (BUG-09), PowerShell injection (SEC-10), grader prompt injection (SEC-06), passwordless login (BUG-28), unsalted password hashes (SEC-03 / BUG-08), tokens that never expire (SEC-04), no login rate limit (SEC-09), CORS open to every site (SEC-08), pdf / mcq / video services open to anyone (SEC-13), a re-opened test paper wiping the proctoring record (BUG-29), written answers gamed by keyword stuffing (§3.2). Services no longer accept a user's token at all: only the gateway's service token plus the identity it verified.
 - Smaller fixes on 7 Oct: pdf-service served files from the wrong folder (BUG-19); the roleplay LLM test passed with the model off (BUG-16); the configured model was not installed, so every AI feature had silently run offline (BUG-30, now the local `qwen2.5:0.5b`).
-- Tools ready, waiting on you: regenerate a policy's hardcoded-chapter videos (BUG-21, `POST /api/admin/policies/{id}/regenerate-modules`); drop the copied tables from `training.db` (`scripts/drop_legacy_tables.py`, refuses until the new services have imported).
+- Tools: regenerate a policy's hardcoded-chapter videos (BUG-21, `POST /api/admin/policies/{id}/regenerate-modules`, run for policy 6 on 7 Oct); drop the copied tables from `training.db` (`scripts/drop_legacy_tables.py`, dry run by default).
 - Safety net: 133 API tests in 10 suites, a frontend contract test (every frontend API call), a browser smoke test (`scripts/ui_smoke.py`, nine real processes, sign-in through the real login form) and an opt-in live-model test (`RUN_LIVE_LLM_TESTS=1`).
 
 **In progress**
@@ -28,12 +28,14 @@
   - replace the two wrong brochure PDFs (BUG-17).
 - Your go-ahead needed (they change live content or data):
   - Videos for policy 6 (BUG-21): **regenerated 7 Oct**, now in Training Videos as "Needs Review": modules 78 Policy Loan, 80 Survival Benefit, 86 Suicide Exclusion, 88 Policy Revival, 90 Free-Look Period, 92 Grace Period. Watch them, approve, then delete the old hardcoded six (67, 69, 71, 73, 75, 77). Policies 4 and 5 wait for BUG-17.
-  - Drop the copied tables. Start the new stack once on the live data, use it for a while, then run `python scripts/drop_legacy_tables.py --apply`.
+  - Drop the copied tables. The new stack first ran on the live data on 7 Oct, so the new databases now hold their copies. Use it for a while, then run `python scripts/drop_legacy_tables.py --apply` (it backs up `training.db` first).
+  - Old data in `training.db` (§5.1): tests #3 and #5 are assigned to no one; 12 junk "Option A is correct…" questions are still stored (the question service already skips them); `A@gmail.com` and `sales@gmail.com` have passwords no one knows (reset or deactivate them in User Management).
+  - Rename policy 6 from "test" to its product name, so its new videos stop saying "for test".
   - A better local model (BUG-30). `qwen2.5:0.5b` is too small for JSON tasks, so question generation, grading and module drafting stay on their offline engines. Practice-call replies sometimes break character. Pulling e.g. `qwen2.5:7b` or `llama3.1:8b` (4–5 GB) would fix this.
-- Needs new infrastructure, which is not installed here: PostgreSQL + pgvector and Redis (§4.2–4.3).
+- Needs new infrastructure, which is not installed here: PostgreSQL + pgvector and Redis (§4.2–4.3); Poppler and Tesseract for OCR of scanned PDFs (BUG-10).
 - Out of scope (frontend only): BUG-12, BUG-13, BUG-14, and heartbeats for SEC-07, which need the test page to send them.
 
-**Open bugs by severity**: Critical: BUG-11 / SEC-05 (owner action). High: BUG-17, SEC-11 live passwords (owner action). Medium: SEC-07 heartbeats (frontend). Low: BUG-21 (tool ready), BUG-30 model quality.
+**Open bugs by severity**: Critical: BUG-11 / SEC-05 (owner action). High: BUG-17, SEC-11 live passwords (owner action). Medium: SEC-07 heartbeats (frontend). Low: BUG-10 (OCR tools not installed), BUG-21 (policy 6 awaiting review; 4 and 5 blocked by BUG-17), BUG-30 model quality.
 
 ---
 
