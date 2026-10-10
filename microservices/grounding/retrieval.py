@@ -55,6 +55,45 @@ class PdfServiceClient:
                 unique.append(chunk)
         return meta.json(), unique
 
+    async def fetch_structure(self, document_id: str) -> Dict[str, Any]:
+        """The whole document in reading order (pages, outline, sections, tables) for agents that plan from all of it."""
+        try:
+            async with self._client() as client:
+                found = await client.get(f"/documents/{document_id}/structure")
+        except httpx.HTTPError as exc:
+            raise UpstreamError(502, f"pdf-service is unreachable at {self.base_url}: {exc}") from exc
+        if found.status_code in (404, 409):
+            raise UpstreamError(found.status_code, found.json().get("detail", "No structure for this document."))
+        if found.status_code != 200:
+            raise UpstreamError(502, f"pdf-service structure failed with {found.status_code}")
+        return found.json()
+
+    async def search(self, document_id: str, query: str, limit: int = 6, timeout: float = 60.0) -> List[Dict[str, Any]]:
+        """pdf-service's hybrid search (keyword + embeddings, reranked). The first search after
+        pdf-service starts can wait for its models to load, hence the longer timeout."""
+        try:
+            async with self._client() as client:
+                found = await client.get(f"/documents/{document_id}/search", params={"q": query, "limit": limit},
+                                         timeout=timeout)
+                found.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise UpstreamError(502, f"pdf-service search failed: {exc}") from exc
+        return found.json()["results"]
+
+    async def relevant_passages(self, document_id: str, chunks: List[Dict[str, Any]], query: str,
+                                fallback_order: List[Dict[str, Any]], max_passages: int,
+                                passage_chars: int) -> List[Dict[str, Any]]:
+        """select_passages, ranked by pdf-service's search when there is a query; local keyword
+        ranking if the search is unavailable."""
+        if query.strip():
+            try:
+                hits = await self.search(document_id, query[:500], max_passages)
+            except UpstreamError:
+                hits = []
+            if hits:
+                return [{**c, "content": trim_passage(c["content"], query, passage_chars)} for c in hits[:max_passages]]
+        return select_passages(chunks, query, fallback_order, max_passages, passage_chars)
+
     async def healthy(self) -> bool:
         try:
             async with self._client() as client:

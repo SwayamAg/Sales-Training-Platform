@@ -30,3 +30,9 @@ async def pdf_service_healthy() -> bool:
 
 def select_passages(chunks: List[Dict[str, Any]], query: str, fallback_order: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return grounding.select_passages(chunks, query, fallback_order, settings.max_passages, settings.passage_chars)
+
+
+async def relevant_passages(document_id: str, chunks: List[Dict[str, Any]], query: str,
+                            fallback_order: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return await _client().relevant_passages(document_id, chunks, query, fallback_order,
+                                             settings.max_passages, settings.passage_chars)

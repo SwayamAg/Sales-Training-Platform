@@ -45,8 +45,10 @@ def start_stack(tmp: Path) -> list:
     db = f"sqlite:///{(tmp / 'training.db').as_posix()}"
     env = {**os.environ, "TRAINING_DATABASE_URL": db, "TRAINING_UPLOAD_DIR": str(tmp / "uploads"),
            "TRAINING_GENERATED_DIR": str(tmp / "generated"), "UPLOAD_DIR": str(tmp / "pdf"), "DATA_DIR": str(tmp / "pdfdata"),
+           "EMBEDDING_MODEL": "", "RERANKER_MODEL": "",  # keyword-only search: no 3 GB model load for a UI check
            "MCQ_DB_PATH": str(tmp / "mcq.db"), "MCQ_LEGACY_DB_PATH": str(tmp / "training.db"),
            "VIDEO_DB_PATH": str(tmp / "video.db"), "VIDEO_GENERATED_DIR": str(tmp / "generated"),
+           "VIDEO_SCRIPTS_DIR": str(tmp / "generated" / "scripts"),
            "VIDEO_LEGACY_DB_PATH": str(tmp / "training.db"), "GATEWAY_DB_PATH": str(tmp / "gateway.db"),
            "ASSESSMENT_DATABASE_URL": f"sqlite:///{(tmp / 'assessment.db').as_posix()}",
            "ASSESSMENT_LEGACY_DB_PATH": str(tmp / "training.db"),

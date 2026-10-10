@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional, Set
 
 from .config import Settings
 from .jobs import JobStore
-from .renderer import run_render_job
+from .renderer import render_options, run_render_job
 
 log = logging.getLogger(__name__)
 
@@ -29,8 +29,7 @@ class RenderWorker:
         return self._task is not None and not self._task.done()
 
     def options(self) -> Dict[str, Any]:
-        return {"tts_engines": list(self.settings.tts_engines), "tts_timeout": self.settings.tts_timeout,
-                "fps": self.settings.fps}
+        return render_options(self.settings)
 
     def start(self) -> None:
         requeued = self.store.requeue_interrupted()

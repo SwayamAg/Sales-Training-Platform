@@ -13,8 +13,13 @@ class LLMUnavailable(Exception):
     pass
 
 
-async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3) -> str:
-    """Model output text; raises LLMUnavailable when the model is off, unreachable or silent."""
+async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3, json_mode: bool = False,
+                   num_ctx: int = 0) -> str:
+    """Model output text; raises LLMUnavailable when the model is off, unreachable or silent.
+
+    Local Ollama only: json_mode asks for a JSON answer (Ollama's format=json), and num_ctx sets the
+    context window. Ollama's default is only a few thousand tokens and it silently drops the start of
+    a longer prompt, so callers that send whole documents must raise it."""
     if not cfg.llm_enabled:
         raise LLMUnavailable("LLM disabled by configuration")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
@@ -27,9 +32,11 @@ async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3)
                 response.raise_for_status()
                 text = response.json().get("choices", [{}])[0].get("message", {}).get("content", "")
             else:
-                response = await client.post(cfg.local_ollama_endpoint, json={
-                    "model": cfg.ollama_model, "stream": False, "messages": messages,
-                    "options": {"temperature": temperature}})
+                options = {"temperature": temperature, **({"num_ctx": num_ctx} if num_ctx else {})}
+                body = {"model": cfg.ollama_model, "stream": False, "messages": messages, "options": options}
+                if json_mode:
+                    body["format"] = "json"
+                response = await client.post(cfg.local_ollama_endpoint, json=body)
                 response.raise_for_status()
                 text = response.json().get("message", {}).get("content", "")
     except (httpx.HTTPError, ValueError) as exc:

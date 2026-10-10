@@ -1,0 +1,120 @@
+{
+  "version": "1.0",
+  "project": {
+    "id": "policy_comparison",
+    "title": "Comparing Policy Types: Term vs Whole Life vs Endowment",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "description": "Educational comparison table for life insurance advisors"
+  },
+  "theme": {
+    "name": "insurance_training"
+  },
+  "assets": {
+    "shield_01": {
+      "type": "icon",
+      "category": "protection",
+      "version": "1.0",
+      "description": "Protection shield icon"
+    },
+    "document_01": {
+      "type": "icon",
+      "category": "generic",
+      "version": "1.0",
+      "description": "Policy document"
+    }
+  },
+  "scenes": [
+    {
+      "id": "scene_comparison",
+      "duration": 15,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "comp_title",
+          "type": "text",
+          "text": "Product Comparison: Choosing the Right Policy",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "comp_grid",
+          "type": "comparison",
+          "title": "Core Policy Characteristics",
+          "position": "center",
+          "layer": 3,
+          "items": [
+            {
+              "label": "Term Insurance",
+              "value": "High Cover / Low Cost",
+              "highlighted": true,
+              "features": [
+                { "text": "Pure Risk Protection", "present": true },
+                { "text": "Maximum Coverage (₹1Cr+)", "present": true },
+                { "text": "Affordable Annual Premiums", "present": true },
+                { "text": "Investment Return", "present": false }
+              ]
+            },
+            {
+              "label": "Whole Life Plan",
+              "value": "Coverage Till Age 99",
+              "highlighted": false,
+              "features": [
+                { "text": "Lifetime Protection", "present": true },
+                { "text": "Guaranteed Death Benefit", "present": true },
+                { "text": "High Annual Cost", "present": false },
+                { "text": "Early Liquid Cash", "present": false }
+              ]
+            },
+            {
+              "label": "Endowment Policy",
+              "value": "Insurance + Savings",
+              "highlighted": false,
+              "features": [
+                { "text": "Maturity Survival Benefit", "present": true },
+                { "text": "Disciplined Forced Savings", "present": true },
+                { "text": "High Sum Assured per Rupee", "present": false },
+                { "text": "Inflation-Beating Yield", "present": false }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "comp_summary",
+          "type": "callout",
+          "text": "Advisor Takeaway: Always secure core protection with Term Cover before investment plans.",
+          "variant": "info",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "comp_title",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "comp_grid",
+          "action": "fadeIn",
+          "start": 0.6,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "comp_summary",
+          "action": "fadeIn",
+          "start": 6.5,
+          "duration": 0.8,
+          "easing": "easeOut"
+        }
+      ]
+    }
+  ]
+}

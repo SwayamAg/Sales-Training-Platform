@@ -1,5 +1,6 @@
 import os
 import json
+import shutil
 import sqlite3
 import hashlib
 from pathlib import Path, PureWindowsPath
@@ -46,17 +47,55 @@ def init_db():
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(document_id)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_chunks_page ON chunks(document_id, page_number)")
+    # Whole-document view for agents that read everything: pages in order, outline, tables, images
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS structures (
+            document_id TEXT PRIMARY KEY,
+            body TEXT NOT NULL
+        )
+    """)
+    # One embedding per chunk; model and dimension are kept so a model change is detected
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS chunk_vectors (
+            chunk_id TEXT PRIMARY KEY,
+            document_id TEXT NOT NULL,
+            model TEXT NOT NULL,
+            dim INTEGER NOT NULL,
+            vector BLOB NOT NULL
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_vectors_doc ON chunk_vectors(document_id)")
+    # Columns added after the first release: databases made before them gain them here
+    for table, column, decl in (("chunks", "section_path", "TEXT DEFAULT '[]'"),
+                                ("chunks", "kind", "TEXT DEFAULT 'text'"),
+                                ("documents", "index_status", "TEXT DEFAULT 'none'"),
+                                ("documents", "index_model", "TEXT"),
+                                ("documents", "index_error", "TEXT")):
+        if column not in {row[1] for row in cur.execute(f"PRAGMA table_info({table})")}:
+            cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
     conn.commit()
     conn.close()
 
 # Initialize DB on module import
 init_db()
 
+def images_dir(document_id: str) -> Path:
+    """Where a document's extracted pictures are kept (next to the database)."""
+    return DB_FILE.parent / "images" / document_id
+
+
 def resolve_file(relative_path: str) -> Path:
     """Where a stored document lives. Records say 'uploads/<name>' (either separator); the file is in
     settings.upload_dir, which may be configured elsewhere (BUG-19). Other paths stay project-relative."""
     in_upload_dir = settings.upload_dir / PureWindowsPath(relative_path).name
     return in_upload_dir if in_upload_dir.exists() else settings.project_root / relative_path
+
+
+def _chunk(row: sqlite3.Row) -> Dict[str, Any]:
+    chunk = dict(row)
+    chunk["section_path"] = json.loads(chunk.get("section_path") or "[]")
+    chunk["kind"] = chunk.get("kind") or "text"
+    return chunk
 
 
 class DocumentStorage:
@@ -80,7 +119,8 @@ class DocumentStorage:
         return document_id, target_path, relative_path
 
     @staticmethod
-    def store_document_metadata(meta: Dict[str, Any], chunks: List[Dict[str, Any]]):
+    def store_document_metadata(meta: Dict[str, Any], chunks: List[Dict[str, Any]],
+                                structure: Optional[Dict[str, Any]] = None):
         conn = sqlite3.connect(str(DB_FILE))
         cur = conn.cursor()
         cur.execute("""
@@ -111,21 +151,29 @@ class DocumentStorage:
 
         # Insert chunks
         cur.execute("DELETE FROM chunks WHERE document_id = ?", (meta["document_id"],))
+        cur.execute("DELETE FROM chunk_vectors WHERE document_id = ?", (meta["document_id"],))  # stale with new chunks
+        cur.execute("UPDATE documents SET index_status = 'none', index_model = NULL, index_error = NULL "
+                    "WHERE document_id = ?", (meta["document_id"],))
         for c in chunks:
             cur.execute("""
                 INSERT INTO chunks (
                     chunk_id, document_id, chunk_index, page_number,
-                    section_heading, content, token_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    section_heading, section_path, kind, content, token_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 c["chunk_id"],
                 c["document_id"],
                 c["chunk_index"],
                 c["page_number"],
                 c["section_heading"],
+                json.dumps(c.get("section_path", [])),
+                c.get("kind", "text"),
                 c["content"],
                 c["token_count"]
             ))
+        if structure is not None:
+            cur.execute("INSERT OR REPLACE INTO structures (document_id, body) VALUES (?, ?)",
+                        (meta["document_id"], json.dumps(structure)))
 
         conn.commit()
         conn.close()
@@ -169,25 +217,41 @@ class DocumentStorage:
         else:
             rows = cur.execute("SELECT * FROM chunks WHERE document_id = ? ORDER BY chunk_index ASC LIMIT ?", (document_id, limit)).fetchall()
         conn.close()
-        return [dict(r) for r in rows]
+        return [_chunk(r) for r in rows]
 
     @staticmethod
-    def search_chunks(document_id: str, query: str, limit: int = 10) -> List[Dict[str, Any]]:
-        """Keyword search within document chunks."""
+    def get_structure(document_id: str) -> Optional[Dict[str, Any]]:
         conn = sqlite3.connect(str(DB_FILE))
-        conn.row_factory = sqlite3.Row
-        cur = conn.cursor()
-        # Simple LIKE query across chunks
-        tokens = [t.strip().lower() for t in query.split() if len(t.strip()) > 2]
-        if not tokens:
-            rows = cur.execute("SELECT * FROM chunks WHERE document_id = ? LIMIT ?", (document_id, limit)).fetchall()
-        else:
-            condition = " AND ".join(["LOWER(content) LIKE ?" for _ in tokens])
-            params = [f"%{t}%" for t in tokens]
-            sql = f"SELECT * FROM chunks WHERE document_id = ? AND ({condition}) ORDER BY chunk_index ASC LIMIT ?"
-            rows = cur.execute(sql, [document_id, *params, limit]).fetchall()
+        row = conn.execute("SELECT body FROM structures WHERE document_id = ?", (document_id,)).fetchone()
         conn.close()
-        return [dict(r) for r in rows]
+        return json.loads(row[0]) if row else None
+
+    @staticmethod
+    def store_vectors(document_id: str, model: str, vectors: Dict[str, bytes], dim: int) -> None:
+        conn = sqlite3.connect(str(DB_FILE))
+        conn.execute("DELETE FROM chunk_vectors WHERE document_id = ?", (document_id,))
+        conn.executemany("INSERT OR REPLACE INTO chunk_vectors (chunk_id, document_id, model, dim, vector) VALUES (?, ?, ?, ?, ?)",
+                         [(cid, document_id, model, dim, blob) for cid, blob in vectors.items()])
+        conn.execute("UPDATE documents SET index_status = 'ready', index_model = ?, index_error = NULL WHERE document_id = ?",
+                     (model, document_id))
+        conn.commit()
+        conn.close()
+
+    @staticmethod
+    def get_vectors(document_id: str, model: str) -> Dict[str, bytes]:
+        conn = sqlite3.connect(str(DB_FILE))
+        rows = conn.execute("SELECT chunk_id, vector FROM chunk_vectors WHERE document_id = ? AND model = ?",
+                            (document_id, model)).fetchall()
+        conn.close()
+        return dict(rows)
+
+    @staticmethod
+    def set_index_status(document_id: str, status: str, error: Optional[str] = None) -> None:
+        conn = sqlite3.connect(str(DB_FILE))
+        conn.execute("UPDATE documents SET index_status = ?, index_error = ? WHERE document_id = ?",
+                     (status, error, document_id))
+        conn.commit()
+        conn.close()
 
     @staticmethod
     def delete_document(document_id: str) -> bool:
@@ -203,9 +267,12 @@ class DocumentStorage:
                     full_path.unlink()
                 except Exception:
                     pass
+        shutil.rmtree(images_dir(document_id), ignore_errors=True)
         conn = sqlite3.connect(str(DB_FILE))
         cur = conn.cursor()
         cur.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
+        cur.execute("DELETE FROM chunk_vectors WHERE document_id = ?", (document_id,))
+        cur.execute("DELETE FROM structures WHERE document_id = ?", (document_id,))
         cur.execute("DELETE FROM documents WHERE document_id = ?", (document_id,))
         conn.commit()
         conn.close()

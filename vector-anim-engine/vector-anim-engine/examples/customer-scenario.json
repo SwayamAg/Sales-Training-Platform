@@ -1,0 +1,221 @@
+{
+  "version": "1.0",
+  "project": {
+    "id": "customer_scenario_raj",
+    "title": "Customer Scenario: Fact-Finding & Need Analysis",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "description": "Real-world advisor consultation simulation for a 35-year-old breadwinner"
+  },
+  "theme": {
+    "name": "insurance_training"
+  },
+  "assets": {
+    "family_father": {
+      "type": "illustration",
+      "category": "customer",
+      "version": "1.0",
+      "description": "Father silhouette"
+    },
+    "shield_01": {
+      "type": "icon",
+      "category": "protection",
+      "version": "1.0",
+      "description": "Protection shield"
+    },
+    "house_01": {
+      "type": "icon",
+      "category": "property",
+      "version": "1.0",
+      "description": "Home icon"
+    }
+  },
+  "scenes": [
+    {
+      "id": "scene_profile",
+      "duration": 12,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "profile_header",
+          "type": "text",
+          "text": "Client Profiling: Raj Sharma",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "raj_avatar",
+          "type": "customer",
+          "name": "Raj Sharma",
+          "age": 35,
+          "role": "father",
+          "asset": "family_father",
+          "position": "center_left",
+          "layer": 3
+        },
+        {
+          "id": "income_badge",
+          "type": "metric",
+          "value": 1200000,
+          "prefix": "₹",
+          "label": "Annual Income",
+          "sublabel": "Sole earning member",
+          "position": "center",
+          "layer": 3
+        },
+        {
+          "id": "loan_callout",
+          "type": "callout",
+          "text": "Liabilities: ₹30 Lakh active Home Loan + 2 dependent children (ages 3 & 6)",
+          "variant": "warning",
+          "position": "center_right",
+          "layer": 3
+        },
+        {
+          "id": "advisor_prompt",
+          "type": "text",
+          "text": "What protection recommendation does Raj need today?",
+          "style": "subtitle",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "profile_header",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "raj_avatar",
+          "action": "fadeIn",
+          "start": 0.5,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "income_badge",
+          "action": "fadeIn",
+          "start": 1.2,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "loan_callout",
+          "action": "fadeIn",
+          "start": 2.2,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "loan_callout",
+          "action": "shake",
+          "start": 4.5,
+          "duration": 0.5
+        },
+        {
+          "target": "advisor_prompt",
+          "action": "fadeIn",
+          "start": 5.5,
+          "duration": 0.8,
+          "easing": "easeOut"
+        }
+      ],
+      "transition": {
+        "type": "slide",
+        "direction": "left",
+        "duration": 0.5
+      }
+    },
+    {
+      "id": "scene_recommendation",
+      "duration": 12,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "rec_header",
+          "type": "text",
+          "text": "Advisor Recommendation: Tailored Solution",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "shield_rec",
+          "type": "shield",
+          "label": "Optimal Protection",
+          "covered": true,
+          "position": "center_left",
+          "layer": 3
+        },
+        {
+          "id": "cover_metric",
+          "type": "metric",
+          "value": 15000000,
+          "prefix": "₹",
+          "label": "Recommended Term Cover",
+          "sublabel": "10x Income + Loan Liability",
+          "position": "center_right",
+          "layer": 3
+        },
+        {
+          "id": "rec_summary",
+          "type": "callout",
+          "text": "Recommendation: 30-year Term Plan covering home loan and children's higher education.",
+          "variant": "success",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "rec_header",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "shield_rec",
+          "action": "scale",
+          "start": 0.6,
+          "duration": 0.8,
+          "from": 0.3,
+          "to": 1,
+          "easing": "spring"
+        },
+        {
+          "target": "cover_metric",
+          "action": "fadeIn",
+          "start": 1.2,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "cover_metric",
+          "action": "counter",
+          "start": 1.4,
+          "duration": 1.8,
+          "from": 0,
+          "to": 15000000,
+          "easing": "easeOut"
+        },
+        {
+          "target": "rec_summary",
+          "action": "fadeIn",
+          "start": 3.5,
+          "duration": 0.8,
+          "easing": "easeOut"
+        }
+      ]
+    }
+  ]
+}

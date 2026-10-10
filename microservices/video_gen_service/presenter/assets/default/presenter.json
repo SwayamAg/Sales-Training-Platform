@@ -1,0 +1,60 @@
+{
+  "name": "default",
+  "description": "Friendly presenter in a blue blazer (original placeholder artwork, made by make_assets.py)",
+  "canvas": [
+    600,
+    660
+  ],
+  "layers": {
+    "backdrop": "backdrop.png",
+    "body": "body.png",
+    "head": "head.png"
+  },
+  "eyes": {
+    "open": "eyes_open.png",
+    "half": "eyes_half.png",
+    "closed": "eyes_closed.png"
+  },
+  "mouths": {
+    "A": "mouth_A.png",
+    "B": "mouth_B.png",
+    "C": "mouth_C.png",
+    "D": "mouth_D.png",
+    "E": "mouth_E.png",
+    "F": "mouth_F.png",
+    "G": "mouth_G.png",
+    "H": "mouth_H.png",
+    "X": "mouth_X.png"
+  },
+  "mouth_map": {
+    "A": "A",
+    "B": "B",
+    "C": "C",
+    "D": "D",
+    "E": "E",
+    "F": "F",
+    "G": "G",
+    "H": "H",
+    "X": "X"
+  },
+  "hands": {
+    "wave": {
+      "file": "hand_wave.png",
+      "pivot": [
+        486,
+        700
+      ]
+    },
+    "explain": {
+      "file": "hand_explain.png",
+      "pivot": [
+        128,
+        700
+      ]
+    }
+  },
+  "head_pivot": [
+    300,
+    430
+  ]
+}

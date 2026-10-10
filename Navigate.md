@@ -38,7 +38,7 @@ The page has four options at the top:
 
 | Option | What it does |
 |---|---|
-| 📄 Upload Document | Upload a PDF/DOCX/TXT. "Upload & Generate Now" also drafts modules and a question bank. |
+| 📄 Upload Document | Upload a PDF/DOCX/TXT. "Upload & Generate Now" also plans a video course from it and drafts a question bank. |
 | 📹 Video / Script Module | Pick a product and a topic; the AI writes the narration script, talking points, key takeaways and summary notes, and renders a preview video. It is saved as *Needs Review* under Training Videos. |
 | ❓ Create Questions | **Generate with AI**: choose product, channel, how many (1–30), types (MCQ, True/False, Scenario) and difficulty; the results land in the Question Bank as *Pending Review*. **Write your own**: type the question, options (click the circle for the correct one) and an explanation; it is approved straight away. |
 | 📝 Create Assessment | Opens the test composer, either from the question bank or with freshly generated questions. |
@@ -68,6 +68,7 @@ A test shows as *Live*, *Locked*, *Upcoming* or *Closed*.
 
 ### Training Videos
 - Approve or delete each generated module per product.
+- New modules arrive as **Script Ready** (the script is written and reviewed), then turn **Preview Ready** once the video is rendered: the scenes, a narrator voice and a presenter in the bottom-right corner whose lips follow the speech. Rendering takes about a minute per video.
 - **Archive** hides a product from learners; **Unarchive** brings it back.
 - A video marked **"Video file missing"** or **"Preview render failed"** cannot be watched. Click **Re-render** to rebuild it. Until then it does not count towards learners' progress.
 

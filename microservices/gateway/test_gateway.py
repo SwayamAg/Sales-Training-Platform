@@ -55,9 +55,12 @@ from microservices.mcq_gen_service.main import app as mcq_app  # noqa: E402
 from microservices.pdf_service import storage as pdf_storage  # noqa: E402
 from microservices.pdf_service.config import settings as pdf_settings  # noqa: E402
 from microservices.pdf_service.main import app as pdf_app  # noqa: E402
+
+# keyword-only search: these suites test their own service, not pdf-service's embedding models
+pdf_settings.embedding_model = pdf_settings.reranker_model = ""
 from microservices.video_gen_service import main as video_main  # noqa: E402
 from microservices.video_gen_service.config import settings as video_settings  # noqa: E402
-from microservices.testkit import (ThreadedTransport, engine_db, monolith_llm_off, people, roleplay_db,  # noqa: E402
+from microservices.testkit import (ClientTransport, ThreadedTransport, engine_db, monolith_llm_off, people, roleplay_db,  # noqa: E402
                                    token_for, use_temp_databases)
 from microservices.common import skills  # noqa: E402
 from microservices.assessment_engine.models import Assessment as EngineAssessment, Attempt as TestAttempt  # noqa: E402
@@ -87,6 +90,11 @@ def ctx():
     video_settings.legacy_db_path = TMP / "training.db"
     video_settings.tts_engines = ["silent"]
     video_settings.llm_enabled = False
+    video_settings.scripts_dir = TMP / "generated" / "scripts"
+    # no animation engine here: a script render fails fast instead of taking minutes per video
+    video_settings.anim_engine_dir = TMP / "no-anim-engine"
+    gateway_settings.render_scripts = False
+    gateway_settings.course_engine = "template"  # no model in the test environment
     video_main.pdf_transport = httpx.ASGITransport(app=pdf_app)
 
     engine_settings.llm_enabled = False
@@ -100,7 +108,7 @@ def ctx():
     skills.transport = httpx.ASGITransport(app=analytics_app)
     with TestClient(auth_app) as auth, TestClient(monolith_app) as monolith, TestClient(video_main.app) as video, \
             TestClient(engine_app) as engine, TestClient(roleplay_app) as roleplay:
-        monolith_auth_client.transport = auth._transport
+        monolith_auth_client.transport = ClientTransport(auth)
         engine_monolith.transport = roleplay_monolith.transport = ThreadedTransport(monolith)
         engine_monolith.auth_transport = roleplay_monolith.auth_transport = ThreadedTransport(auth)
         analytics_sources.TRANSPORTS.update({"auth": ThreadedTransport(auth), "monolith": ThreadedTransport(monolith),
@@ -366,15 +374,29 @@ def test_upload_generates_grounded_content_instead_of_hardcoded_chapters(ctx):
     run = wait_until(lambda: (r := gw.get(created["auto_generation_status_url"], headers=h).json())["status"] in ("done", "failed") and r, timeout=240)
     assert run["status"] == "done", run
     assert run["detail"]["questions"]["added"] == 10
-    assert len(run["detail"]["modules"]) == 3
+    assert run["detail"]["course_id"] and run["detail"]["course_status"] == "done"
+    made = run["detail"]["modules"]
+    assert made, "the course planned at least one video"
 
     db = SessionLocal()
     try:
-        titles = [a.title for a in db.query(LearningAsset).filter(LearningAsset.policy_id == created["policy_id"]).all()]
+        assets = db.query(LearningAsset).filter(LearningAsset.policy_id == created["policy_id"]).all()
+        titles = [a.title for a in assets]
+        videos = [a for a in assets if a.asset_type == "video_package"]
     finally:
         db.close()
     assert not any("Life Insurance Need and Product Positioning" in t for t in titles), "hardcoded curriculum came back"
-    assert sum(t.startswith("Module ") for t in titles) == 3
+    assert len(videos) == len(made) and all(v.status == "Needs Review" and v.title.startswith("Module ") for v in videos)
+    assert sum(a.asset_type == "trainer_script" for a in assets) == len(made)
+    body = json.loads(videos[0].body)
+    assert body["format"] == "video_script_v1" and body["render_status"] == "Script Ready" and body["full_script"]
+    from microservices.video_gen_service.validator import validate
+    assert not [i for i in validate(body["video_spec"], body["audio_script"]) if i["severity"] == "blocker"]
+    # re-render sends the script to the vector animation engine (absent here, so the render fails cleanly)
+    rendered = gw.post(f"/api/assets/{videos[0].id}/render-video", headers=h)
+    assert rendered.status_code == 200 and rendered.json()["render_status"] == "Processing", rendered.text
+    failed = wait_until(lambda: (b := asset_body(videos[0].id))["render_status"] != "Processing" and b)
+    assert failed["render_status"] == "Preview Failed" and "vector-anim-engine is not installed" in failed["render_error"]
     assert len(bank(ctx)) == before + 10
 
 
@@ -595,13 +617,15 @@ def test_regenerate_modules_from_the_policys_own_document(ctx):
     assert res.status_code == 200, res.text
     queued = res.json()
     assert queued["replaces"] == [67, 69, 71, 73, 75, 77]  # the six hardcoded Promise2Protect chapters
+    assert queued["modules"] == 2  # the cap on the number of videos in the course
     run = wait_until(lambda: (r := gw.get(queued["status_url"], headers=h).json())["status"] in ("done", "failed") and r,
                      timeout=240)
     assert run["status"] == "done" and not run["detail"]["errors"], run
     db = SessionLocal()
     try:
         made = [db.get(LearningAsset, m["video_asset_id"]) for m in run["detail"]["modules"]]
-        assert len(made) == 2 and all(a.status == "Needs Review" and a.policy_id == REAL_BROCHURE_POLICY for a in made)
+        assert 1 <= len(made) <= 2 and all(a.status == "Needs Review" and a.policy_id == REAL_BROCHURE_POLICY for a in made)
+        assert all(json.loads(a.body)["format"] == "video_script_v1" for a in made)
         assert not any(t in a.title for a in made for t in ("Why Buying Early Matters", "Spouse Cover"))
         assert all(db.get(LearningAsset, old) is not None for old in queued["replaces"]), "old videos stay until an admin swaps them"
     finally:

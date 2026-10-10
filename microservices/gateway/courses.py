@@ -1,0 +1,112 @@
+"""Video courses for a policy, from video-gen-service's script engine (Video_Gen.md, "Current scope").
+
+The engine plans the course and writes video.json + audio.json for every video. As each video's
+script is ready, the gateway stores it as a monolith 'video_package' asset ("Needs Review") with
+a trainer-script asset beside it, so admins review it in Training Videos as before. There is no
+MP4 yet: render_status is "Script Ready" until the rendering pipeline delivers one."""
+import asyncio
+import time
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import HTTPException
+
+from .config import settings
+from .context import ctx
+from .upstreams import call
+from .videos import queue_script_render
+
+SCRIPT_FORMAT = "video_script_v1"
+TERMINAL = ("done", "failed", "planned")
+
+
+def _package(course: Dict[str, Any], video: Dict[str, Any], script: Dict[str, Any], policy_title: str) -> Dict[str, Any]:
+    spec, audio = script["video_json"], script["audio_json"]
+    narration = [s["text"] for s in audio["narration"]["segments"]]
+    seconds = spec["project"]["duration"]
+    review = (script.get("review") or [{}])[-1]
+    return {
+        "format": SCRIPT_FORMAT,
+        "title": spec["project"]["title"],
+        "module_title": script["plan_entry"].get("module_title"),
+        "module_index": video["module_index"],
+        "video_index": video["video_index"],
+        "course_id": course["id"],
+        "video_id": video["video_id"],
+        "policy_title": policy_title,
+        "keywords": video["keywords"],
+        "learning_objective": next((m.get("objective") for m in course["plan"]["modules"]
+                                    if m["index"] == video["module_index"]), ""),
+        "video_spec": spec,
+        "audio_script": audio,
+        "review": {"passed": review.get("passed"), "rounds": len(script.get("review") or []),
+                   "issues": [i for i in review.get("issues", []) if i["severity"] != "minor"][:20],
+                   "notes": [i["problem"] for i in review.get("issues", []) if i["severity"] == "minor"][:20]},
+        "full_script": " ".join(narration),
+        "duration_seconds": seconds,
+        "estimated_minutes": max(1, round(seconds / 60)),
+        "render_status": "Script Ready",
+        "audio_status": "Script Ready",
+        "script_status": video["status"],
+    }
+
+
+def _trainer_script(video: Dict[str, Any], script: Dict[str, Any]) -> str:
+    spec, audio = script["video_json"], script["audio_json"]
+    lines = [f"# {spec['project']['title']}", "", f"**Keywords:** {', '.join(video['keywords'])}",
+             f"**Length:** {spec['project']['duration']:g} s", "", "## Narration and screen, scene by scene"]
+    for seg, scene in zip(audio["narration"]["segments"], spec["scenes"]):
+        shown = ", ".join(str(e.get("text") or e.get("label") or e.get("asset") or e["id"]) for e in scene["elements"])
+        lines += [f"**{scene['id']}** ({scene['duration']:g} s) - {seg['text']}", f"  - On screen: {shown}"]
+    return "\n".join(lines) + "\n"
+
+
+async def _store_video(policy_id: int, policy_title: str, course: Dict[str, Any], video: Dict[str, Any]) -> int:
+    script = (await call(ctx.ups.video, "GET", f"/scripts/{video['video_id']}")).json()
+    title = f"{script['plan_entry'].get('module_title') or 'Module'} · Video {video['video_index']}: {video['title']}"
+    notes = {"key_features": video["keywords"], "objections": [], "quick_pitch": "", "course_id": course["id"],
+             "video_id": video["video_id"]}
+    created = (await call(ctx.ups.monolith, "POST", "/api/internal/assets/modules", headers=ctx.ups.internal_headers(),
+                          json={"policy_id": policy_id, "title": title,
+                                "package": _package(course, video, script, policy_title),
+                                "trainer_script": _trainer_script(video, script), "notes": notes})).json()
+    return created["video_asset_id"]
+
+
+async def run_course(policy_id: int, document_id: str, info: Dict[str, Any], channel: str, detail: Dict[str, Any],
+                     max_videos: Optional[int] = None, on_progress: Optional[Callable[[], None]] = None) -> None:
+    """Start a course for the policy's document and store each finished script as an asset. Fills detail."""
+    started = (await call(ctx.ups.video, "POST", "/courses", json={
+        "document_id": document_id, "policy_id": policy_id, "policy_title": info["title"], "channel": channel,
+        "engine": settings.course_engine, "max_videos": max_videos})).json()
+    detail["course_id"] = started["course_id"]
+    stored: Dict[str, int] = {}
+    deadline = time.monotonic() + settings.course_timeout_seconds
+    while True:
+        course = (await call(ctx.ups.video, "GET", f"/courses/{started['course_id']}")).json()
+        for video in course["videos"]:
+            if video["status"] in ("succeeded", "needs_review") and video["video_id"] not in stored:
+                asset_id = stored[video["video_id"]] = await _store_video(policy_id, info["title"], course, video)
+                entry = {"video_id": video["video_id"], "module": video["module_index"], "video": video["video_index"],
+                         "title": video["title"], "status": video["status"], "video_asset_id": asset_id}
+                if settings.render_scripts:  # the vector animation engine draws it; the MP4 becomes the preview
+                    try:
+                        script = (await call(ctx.ups.video, "GET", f"/scripts/{video['video_id']}")).json()
+                        entry["render_job_id"] = (await queue_script_render(asset_id, script["video_json"]))["job_id"]
+                    except HTTPException as exc:
+                        detail["errors"].append(f"render of '{video['title']}': {exc.detail}")
+                detail["modules"].append(entry)
+                if on_progress:
+                    on_progress()
+        if course["status"] in TERMINAL:
+            break
+        if time.monotonic() > deadline:
+            detail["errors"].append(f"course {course['id']} was still {course['status']} after "
+                                    f"{settings.course_timeout_seconds:g} s; finished scripts were stored")
+            break
+        await asyncio.sleep(settings.render_poll_seconds)
+    failed: List[str] = [f"video '{v['title']}': {v['error']}" for v in course["videos"] if v["status"] == "failed"]
+    detail["errors"] += failed
+    if course["status"] == "failed" and course.get("error"):
+        detail["errors"].append(f"course: {course['error']}")
+    detail["course_status"] = course["status"]
+    detail["course_review_passed"] = (course.get("review") or {}).get("passed")

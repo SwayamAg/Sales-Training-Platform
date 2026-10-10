@@ -1,0 +1,121 @@
+{
+  "version": "1.0",
+  "project": {
+    "id": "protection_gap_analysis",
+    "title": "Understanding the Protection Gap",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "description": "Step-by-step financial need analysis calculation for life insurance advisors"
+  },
+  "theme": {
+    "name": "insurance_training"
+  },
+  "assets": {
+    "shield_01": {
+      "type": "icon",
+      "category": "protection",
+      "version": "1.0",
+      "description": "Protection shield icon"
+    },
+    "money_01": {
+      "type": "icon",
+      "category": "financial",
+      "version": "1.0",
+      "description": "Financial asset icon"
+    }
+  },
+  "narration": {
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Every advisor must calculate the client protection gap before recommending a policy.",
+        "start": 0,
+        "duration": 5
+      },
+      {
+        "id": "n2",
+        "text": "Multiply annual income by dependent years, subtract assets, and add liabilities.",
+        "start": 6,
+        "duration": 6
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "id": "scene_gap_calculation",
+      "duration": 18,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "header_text",
+          "type": "text",
+          "text": "How to Calculate the Real Protection Gap",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "calc_lines",
+          "type": "calculation",
+          "position": "center",
+          "layer": 3,
+          "lines": [
+            { "id": "l1", "label": "Annual Household Income", "value": 1200000, "prefix": "₹" },
+            { "id": "l2", "label": "Years to Financial Independence", "value": 10, "operator": "×" },
+            { "id": "l3", "label": "Gross Income Dependency", "value": 12000000, "prefix": "₹", "operator": "=" },
+            { "id": "l4", "label": "Existing Liquid Savings & FD", "value": 2000000, "prefix": "₹", "operator": "-" },
+            { "id": "l5", "label": "Outstanding Loans & Liabilities", "value": 3000000, "prefix": "₹", "operator": "+" },
+            { "id": "l6", "label": "Total Required Protection Gap", "value": 13000000, "prefix": "₹", "operator": "=", "highlighted": true, "isResult": true }
+          ]
+        },
+        {
+          "id": "footer_callout",
+          "type": "callout",
+          "text": "The minimum recommended Term Insurance coverage is ₹1.3 Crore.",
+          "variant": "success",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "header_text",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "calc_lines",
+          "action": "fadeIn",
+          "start": 0.8,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "footer_callout",
+          "action": "fadeIn",
+          "start": 8.0,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "footer_callout",
+          "action": "pulse",
+          "start": 10.5,
+          "duration": 2.0,
+          "easing": "easeInOut"
+        }
+      ],
+      "camera": {
+        "keyframes": [
+          { "x": 0, "y": 0, "zoom": 1, "time": 0 },
+          { "x": 0, "y": 0, "zoom": 1.06, "time": 15, "easing": "smooth" }
+        ]
+      }
+    }
+  ]
+}

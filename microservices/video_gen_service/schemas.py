@@ -27,6 +27,13 @@ class RenderRequest(BaseModel):
     output_name: Optional[str] = Field(None, pattern=OUTPUT_NAME)
 
 
+class RenderScriptRequest(BaseModel):
+    """A script's video.json, drawn by the vector animation engine (the renderer for now)."""
+    video_spec: Dict[str, Any]
+    asset_id: Optional[int] = None
+    output_name: Optional[str] = Field(None, pattern=OUTPUT_NAME)
+
+
 class RenderAccepted(BaseModel):
     job_id: str
     status: str
@@ -97,3 +104,17 @@ class HealthResponse(BaseModel):
     jobs: Dict[str, int]
     pdf_service_reachable: bool
     llm_enabled: bool
+    agents: Dict[str, str] = {}  # the model each agent role uses
+
+
+class CourseRequest(BaseModel):
+    """Plan a video course for a pdf-service document and write video.json + audio.json for every video."""
+    document_id: str
+    policy_id: Optional[int] = None
+    policy_title: Optional[str] = None
+    channel: str = "All"
+    # llm (default): generation only by a model (local Ollama or an API), the video fails if none works;
+    # auto: models first, offline template if a model is unavailable; template: offline only (tests, demos)
+    engine: Literal["auto", "llm", "template"] = "llm"
+    plan_only: bool = False  # stop after planning; POST /courses/{id}/scripts to continue
+    max_videos: Optional[int] = Field(None, ge=1, le=20)

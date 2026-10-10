@@ -22,6 +22,9 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from microservices.pdf_service import storage as pdf_storage
 from microservices.pdf_service.config import settings as pdf_settings
 from microservices.pdf_service.main import app as pdf_app
+
+# keyword-only search: these suites test their own service, not pdf-service's embedding models
+pdf_settings.embedding_model = pdf_settings.reranker_model = ""
 from microservices.common.service_auth import internal_headers  # noqa: E402
 from microservices.mcq_gen_service import llm, retrieval, storage
 from microservices.mcq_gen_service.config import settings

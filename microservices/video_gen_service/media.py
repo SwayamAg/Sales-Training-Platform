@@ -1,11 +1,13 @@
-"""ffmpeg helpers: probe audio, make silence, encode still-image scenes, join them.
+"""ffmpeg helpers: probe audio, make silence, encode still-image scenes, join them, and compose a
+rendered video with its narration and the presenter overlay.
 
 Encoding still slides straight with ffmpeg takes ~2.5 s for an 8-scene module, versus
 ~75 s for the monolith's MoviePy compose path."""
 import re
 import subprocess
+import tempfile
 from pathlib import Path
-from typing import List
+from typing import Iterable, List, Optional, Tuple
 
 import imageio_ffmpeg
 
@@ -49,6 +51,52 @@ def encode_scene(frame: Path, audio: Path, seconds: float, output: Path, fps: in
     _run(["-loop", "1", "-framerate", str(fps), "-i", str(frame), "-i", str(audio),
           "-t", f"{seconds:.2f}", "-c:v", "libx264", "-tune", "stillimage", "-preset", "veryfast",
           "-pix_fmt", "yuv420p", "-r", str(fps), "-c:a", "aac", "-ar", "24000", "-ac", "1", str(output)])
+    return output
+
+
+def to_wav(source: Path, output: Path, rate: int = 44100) -> Path:
+    """Mono 16-bit PCM, the one format Rhubarb and the narration track both take."""
+    _run(["-i", str(source), "-ac", "1", "-ar", str(rate), "-c:a", "pcm_s16le", str(output)])
+    return output
+
+
+def compose(video: Path, audio: Path, seconds: float, output: Path, fps: int,
+            overlay: Optional[Iterable] = None, overlay_size: Tuple[int, int] = (0, 0),
+            at: Tuple[int, int] = (0, 0), timeout: float = 1800) -> Path:
+    """The video with `audio` as its soundtrack, cut to `seconds`, and, when given, a transparent
+    overlay streamed in as RGBA frames (PIL images) drawn at `at`. H.264 + AAC, so it plays anywhere.
+
+    The overlay frames go straight into ffmpeg's stdin: nothing is written per frame to disk."""
+    args = [ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(video)]
+    if overlay is not None:
+        w, h = overlay_size
+        args += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-framerate", str(fps), "-i", "-",
+                 "-i", str(audio), "-filter_complex", f"[0:v][1:v]overlay=x={at[0]}:y={at[1]}:eof_action=pass[v]",
+                 "-map", "[v]", "-map", "2:a"]
+    else:
+        args += ["-i", str(audio), "-map", "0:v", "-map", "1:a"]
+    args += ["-t", f"{seconds:.3f}", "-r", str(fps), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(output)]
+    with tempfile.TemporaryFile() as errors:  # a file, so a chatty ffmpeg can never block on a full pipe
+        proc = subprocess.Popen(args, stdin=subprocess.PIPE if overlay is not None else subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=errors)
+        try:
+            if overlay is not None:
+                try:
+                    for frame in overlay:
+                        proc.stdin.write(frame.tobytes())
+                except (BrokenPipeError, OSError):
+                    pass  # ffmpeg stopped early; its exit code and message say why
+                finally:
+                    proc.stdin.close()
+            proc.wait(timeout=timeout)
+        except BaseException:
+            proc.kill()
+            raise
+        if proc.returncode != 0:
+            errors.seek(0)
+            message = errors.read().decode("utf-8", "replace").strip()[-500:]
+            raise MediaError(message or f"ffmpeg exited with {proc.returncode}")
     return output
 
 

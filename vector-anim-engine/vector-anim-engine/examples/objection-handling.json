@@ -1,0 +1,219 @@
+{
+  "version": "1.0",
+  "project": {
+    "id": "objection_handling_expensive",
+    "title": "Objection Handling: 'Life Insurance is Too Expensive'",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "description": "Training life insurance advisors to reframe price vs catastrophe risk"
+  },
+  "theme": {
+    "name": "insurance_training"
+  },
+  "assets": {
+    "advisor_01": {
+      "type": "illustration",
+      "category": "sales_advisor",
+      "version": "1.0",
+      "description": "Life insurance advisor"
+    },
+    "shield_01": {
+      "type": "icon",
+      "category": "protection",
+      "version": "1.0",
+      "description": "Protection shield"
+    },
+    "coin_01": {
+      "type": "icon",
+      "category": "financial",
+      "version": "1.0",
+      "description": "Coin cost icon"
+    }
+  },
+  "scenes": [
+    {
+      "id": "scene_objection",
+      "duration": 14,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "obj_title",
+          "type": "text",
+          "text": "Handling the 'Too Expensive' Objection",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "customer_objection",
+          "type": "callout",
+          "text": "Customer: 'Term insurance is an unnecessary expense with no return if I survive.'",
+          "variant": "warning",
+          "position": "center_left",
+          "layer": 3
+        },
+        {
+          "id": "advisor_counter",
+          "type": "callout",
+          "text": "Advisor: 'Let us compare the cost of coverage against the catastrophic risk of non-coverage.'",
+          "variant": "success",
+          "position": "center_right",
+          "layer": 3
+        },
+        {
+          "id": "comparison_tip",
+          "type": "text",
+          "text": "Reframe expense as a fraction of monthly coffee or dining out.",
+          "style": "subtitle",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "obj_title",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "customer_objection",
+          "action": "fadeIn",
+          "start": 0.6,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "customer_objection",
+          "action": "shake",
+          "start": 2.2,
+          "duration": 0.5
+        },
+        {
+          "target": "advisor_counter",
+          "action": "fadeIn",
+          "start": 3.0,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "comparison_tip",
+          "action": "fadeIn",
+          "start": 6.0,
+          "duration": 0.8,
+          "easing": "easeOut"
+        }
+      ],
+      "transition": {
+        "type": "slide",
+        "direction": "left",
+        "duration": 0.5
+      }
+    },
+    {
+      "id": "scene_cost_perspective",
+      "duration": 14,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "persp_title",
+          "type": "text",
+          "text": "Daily Perspective: Cost vs Peace of Mind",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "daily_cost",
+          "type": "metric",
+          "value": 35,
+          "prefix": "₹",
+          "suffix": "/day",
+          "label": "Daily Premium",
+          "sublabel": "Less than a cup of tea",
+          "position": "center_left",
+          "layer": 3
+        },
+        {
+          "id": "peace_cover",
+          "type": "metric",
+          "value": 10000000,
+          "prefix": "₹",
+          "label": "Guaranteed Protection",
+          "sublabel": "Complete family safeguard",
+          "position": "center_right",
+          "layer": 3
+        },
+        {
+          "id": "final_summary",
+          "type": "callout",
+          "text": "Conclusion: You do not buy life insurance because you will die. You buy it because they will live.",
+          "variant": "success",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "persp_title",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "daily_cost",
+          "action": "fadeIn",
+          "start": 0.6,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "daily_cost",
+          "action": "counter",
+          "start": 0.8,
+          "duration": 1.2,
+          "from": 0,
+          "to": 35,
+          "easing": "easeOut"
+        },
+        {
+          "target": "peace_cover",
+          "action": "fadeIn",
+          "start": 1.5,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "peace_cover",
+          "action": "counter",
+          "start": 1.7,
+          "duration": 1.8,
+          "from": 0,
+          "to": 10000000,
+          "easing": "easeOut"
+        },
+        {
+          "target": "final_summary",
+          "action": "fadeIn",
+          "start": 4.5,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "final_summary",
+          "action": "pulse",
+          "start": 7.0,
+          "duration": 2.0,
+          "easing": "easeInOut"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+{
+  "$defs": {
+    "AudioNarration": {
+      "additionalProperties": false,
+      "properties": {
+        "voice": {
+          "$ref": "#/$defs/Voice"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/AudioSegment"
+          },
+          "minItems": 1,
+          "title": "Segments",
+          "type": "array"
+        },
+        "total_estimated_duration": {
+          "exclusiveMinimum": 0,
+          "title": "Total Estimated Duration",
+          "type": "number"
+        }
+      },
+      "required": [
+        "voice",
+        "segments",
+        "total_estimated_duration"
+      ],
+      "title": "AudioNarration",
+      "type": "object"
+    },
+    "AudioSegment": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "scene_id": {
+          "title": "Scene Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "purpose": {
+          "title": "Purpose",
+          "type": "string"
+        },
+        "visual_cues": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Visual Cues",
+          "type": "array"
+        },
+        "estimated_duration": {
+          "exclusiveMinimum": 0,
+          "title": "Estimated Duration",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "scene_id",
+        "text",
+        "purpose",
+        "estimated_duration"
+      ],
+      "title": "AudioSegment",
+      "type": "object"
+    },
+    "Lesson": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "audience": {
+          "default": "life_insurance_salesperson",
+          "title": "Audience",
+          "type": "string"
+        },
+        "language": {
+          "default": "en-IN",
+          "title": "Language",
+          "type": "string"
+        },
+        "target_duration": {
+          "exclusiveMinimum": 0,
+          "title": "Target Duration",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "target_duration"
+      ],
+      "title": "Lesson",
+      "type": "object"
+    },
+    "Voice": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "default": "en-IN",
+          "title": "Language",
+          "type": "string"
+        },
+        "style": {
+          "default": "professional_friendly",
+          "title": "Style",
+          "type": "string"
+        },
+        "tone": {
+          "default": "conversational",
+          "title": "Tone",
+          "type": "string"
+        },
+        "pace": {
+          "default": "moderate",
+          "title": "Pace",
+          "type": "string"
+        }
+      },
+      "title": "Voice",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Version",
+      "type": "string"
+    },
+    "lesson": {
+      "$ref": "#/$defs/Lesson"
+    },
+    "narration": {
+      "$ref": "#/$defs/AudioNarration"
+    }
+  },
+  "required": [
+    "lesson",
+    "narration"
+  ],
+  "title": "AudioScript",
+  "type": "object"
+}

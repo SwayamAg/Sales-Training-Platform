@@ -1,8 +1,10 @@
 import os
-from datetime import datetime
-from typing import List, Optional
+import re
+from contextlib import asynccontextmanager
+from typing import List, Literal, Optional
 from pathlib import Path
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query, status
+from fastapi import BackgroundTasks, FastAPI, UploadFile, File, Form, HTTPException, Query, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
 from ..common.service_auth import require_service_token
@@ -10,26 +12,42 @@ from .config import settings
 from .schemas import (
     DocumentChunk,
     DocumentMetadata,
+    DocumentStructure,
     DocumentUploadResponse,
     ChunkSearchResponse,
-    HealthResponse
+    HealthResponse,
+    ReindexRequest,
+    ReindexResponse,
 )
-from .storage import DocumentStorage, resolve_file
-from .extractor import (
-    check_ocr_dependencies,
-    extract_pdf_by_pages,
-    extract_structured_metadata
-)
-from .chunker import create_document_chunks
+from .storage import DocumentStorage, images_dir, resolve_file
+from .extractor import IMAGE_NAME, check_ocr_dependencies
+from .ingest import ingest
+from . import retriever
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if settings.preload_models:
+        retriever.preload()
+    yield
+
 
 app = FastAPI(
     title="Sales Training Platform - PDF Ingestion Microservice",
-    description="High-performance document ingestion, semantic chunking, and grounded context provider",
-    version="1.0.0"
+    description="Document ingestion, section-aware chunking, tables and outline, and hybrid (keyword + embedding) retrieval",
+    version="2.0.0",
+    lifespan=lifespan,
 )
 
 # Behind the gateway: no browser calls this service, so no CORS; callers need the service token (SEC-13)
 require_service_token(app)
+
+
+def _document_or_404(document_id: str) -> dict:
+    doc = DocumentStorage.get_document(document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found.")
+    return doc
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -40,12 +58,14 @@ async def health_check():
         service=settings.service_name,
         status="healthy",
         ocr_available=tesseract_ok,
-        poppler_available=poppler_ok
+        poppler_available=poppler_ok,
+        retrieval=retriever.backends.status(),
     )
 
 
 @app.post("/documents/upload", response_model=DocumentUploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_document(
+    background: BackgroundTasks,
     file: UploadFile = File(...),
     content_name: Optional[str] = Form(""),
     category: Optional[str] = Form("Product Training"),
@@ -79,64 +99,25 @@ async def upload_document(
         document_id, abs_path, rel_path = DocumentStorage.save_file_to_uploads(
             file.filename, file_bytes
         )
-
-        # Extract text per page
-        pages_data = extract_pdf_by_pages(abs_path)
-        total_chars = sum(len(p.get("text", "")) for p in pages_data)
-
-        # Generate structured metadata
-        metadata = extract_structured_metadata(
-            file.filename, pages_data, custom_name=content_name or ""
-        )
-
-        # Generate semantic chunks
-        chunks = create_document_chunks(
-            document_id=document_id,
-            pages_data=pages_data,
-            target_tokens=settings.chunk_size_tokens,
-            overlap_tokens=settings.chunk_overlap_tokens
-        )
-
-        created_at_iso = datetime.utcnow().isoformat() + "Z"
-
-        doc_meta = {
-            "document_id": document_id,
-            "filename": file.filename,
-            "relative_path": rel_path,
-            "file_size_bytes": len(file_bytes),
-            "page_count": len(pages_data),
-            "total_characters": total_chars,
-            "status": "ready",
-            "title": metadata["title"],
-            "product_type": product_type,
-            "category": category,
-            "channel": channel,
-            "summary": metadata["summary"],
-            "target_customer": metadata["target_customer"],
-            "suitability_rules": metadata["suitability_rules"],
-            "sections": metadata["sections"],
-            "chunk_count": len(chunks),
-            "created_at": created_at_iso
-        }
-
-        # Store in database
-        DocumentStorage.store_document_metadata(doc_meta, chunks)
-
-        return DocumentUploadResponse(
-            document_id=document_id,
-            filename=file.filename,
-            status="ready",
-            title=metadata["title"],
-            page_count=len(pages_data),
-            chunk_count=len(chunks),
-            relative_path=rel_path,
-            file_url=f"/documents/{document_id}/file"
-        )
+        meta = await run_in_threadpool(ingest, document_id, abs_path, rel_path, file.filename, {
+            "content_name": content_name, "category": category, "channel": channel, "product_type": product_type})
     except Exception as exc:
         raise HTTPException(
             status_code=500,
             detail=f"Failed to process and ingest document: {str(exc)}"
         )
+    # Embedding runs after the answer: until it is done, search answers in keyword mode
+    background.add_task(retriever.index_document, document_id)
+    return DocumentUploadResponse(
+        document_id=document_id,
+        filename=file.filename,
+        status="ready",
+        title=meta["title"],
+        page_count=meta["page_count"],
+        chunk_count=meta["chunk_count"],
+        relative_path=rel_path,
+        file_url=f"/documents/{document_id}/file"
+    )
 
 
 @app.get("/documents", response_model=List[DocumentMetadata])
@@ -197,23 +178,62 @@ async def get_document_chunks(
 
 
 @app.get("/documents/{document_id}/search", response_model=ChunkSearchResponse)
-async def search_document_chunks(
+def search_document_chunks(
     document_id: str,
-    q: str = Query(..., min_length=2, description="Search terms for chunk matching"),
-    limit: int = Query(10, ge=1, le=50, description="Max matching chunks")
+    q: str = Query(..., min_length=2, description="What to look for, in plain words"),
+    limit: int = Query(10, ge=1, le=50, description="Max matching chunks"),
+    mode: Literal["hybrid", "keyword", "dense"] = Query("hybrid", description="hybrid = keyword + embeddings, reranked"),
 ):
-    """Search chunks within a document for targeted semantic retrieval."""
-    doc = DocumentStorage.get_document(document_id)
-    if not doc:
-        raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found.")
-    
-    results = DocumentStorage.search_chunks(document_id=document_id, query=q, limit=limit)
-    return ChunkSearchResponse(
-        document_id=document_id,
-        query=q,
-        results=results,
-        total_matched=len(results)
-    )
+    """Best chunks for a question: BM25 keyword and embedding search fused, then reranked by a cross-encoder.
+    Without an embedding index the answer is keyword-only; `mode` in the response says which was used."""
+    _document_or_404(document_id)
+    results, used = retriever.search(document_id, q, limit, mode)
+    return ChunkSearchResponse(document_id=document_id, query=q, mode=used, results=results,
+                               total_matched=len(results))
+
+
+@app.get("/documents/{document_id}/structure", response_model=DocumentStructure)
+async def get_document_structure(document_id: str):
+    """The whole document in reading order (pages, outline, tables, images) for agents that plan from all of it."""
+    doc = _document_or_404(document_id)
+    body = DocumentStorage.get_structure(document_id)
+    if body is None:
+        raise HTTPException(status_code=409, detail="This document was stored before structures existed; "
+                                                    "POST /admin/reindex to parse it again.")
+    images = [{**img, "url": f"/documents/{document_id}/images/{img['name']}"} for img in body.get("images", [])]
+    return DocumentStructure(document_id=document_id, title=doc.get("title"), summary=doc.get("summary"),
+                             page_count=doc["page_count"], **{**body, "images": images})
+
+
+@app.get("/documents/{document_id}/images/{name}")
+async def get_document_image(document_id: str, name: str):
+    """A picture extracted from the document (for reference frames in generated videos)."""
+    _document_or_404(document_id)
+    path = images_dir(document_id) / name
+    if not IMAGE_NAME.match(name) or not path.is_file():
+        raise HTTPException(status_code=404, detail=f"Image '{name}' not found.")
+    return FileResponse(str(path), media_type="image/png" if name.endswith(".png") else "image/jpeg")
+
+
+@app.post("/admin/reindex", response_model=ReindexResponse)
+def reindex(payload: ReindexRequest):
+    """Parse stored documents again and/or re-embed them (after a parser or embedding-model change)."""
+    docs = ([d for d in (DocumentStorage.get_document(i) for i in payload.document_ids) if d]
+            if payload.document_ids else DocumentStorage.list_documents())
+    done, missing = [], []
+    for doc in docs:
+        if payload.reparse:
+            path = resolve_file(doc["relative_path"])
+            if not path.exists():
+                missing.append(doc["document_id"])
+                continue
+            ingest(doc["document_id"], path, doc["relative_path"], doc["filename"], {
+                "content_name": doc.get("title"), "category": doc.get("category"), "channel": doc.get("channel"),
+                "product_type": doc.get("product_type"), "created_at": doc.get("created_at")})
+        outcome = retriever.index_document(doc["document_id"]) if payload.embed else {"document_id": doc["document_id"],
+                                                                                         "status": "parsed"}
+        done.append(outcome)
+    return ReindexResponse(reindexed=done, missing_files=missing, retrieval=retriever.backends.status())
 
 
 @app.delete("/documents/{document_id}")

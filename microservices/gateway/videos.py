@@ -37,6 +37,16 @@ async def _queue_render(asset_id: int, package: Dict[str, Any]) -> Dict[str, Any
     return job
 
 
+async def queue_script_render(asset_id: int, video_spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Draw a script's video.json with the vector animation engine; the MP4 becomes the asset's preview."""
+    job = (await call(ctx.ups.video, "POST", "/videos/render-script",
+                      json={"video_spec": video_spec, "asset_id": asset_id})).json()
+    ctx.links.track_render(job["job_id"], asset_id)
+    await call(ctx.ups.monolith, "PATCH", f"/api/internal/assets/{asset_id}/package", headers=ctx.ups.internal_headers(),
+               json={"fields": {"render_status": "Processing", "audio_status": "Processing", "render_job_id": job["job_id"]}})
+    return job
+
+
 async def create_module(policy_id: int, topic: str, instructions: str, channel: str | None, voice: str,
                         render: bool) -> Dict[str, Any]:
     """Draft a grounded module in video-gen-service, store it as monolith assets, optionally queue its video."""
@@ -76,7 +86,10 @@ async def render_video(asset_id: int, request: Request):
     asset = (await call(ctx.ups.monolith, "GET", f"/api/internal/assets/{asset_id}", headers=ctx.ups.internal_headers())).json()
     if asset["asset_type"] != "video_package" or not isinstance(asset["body"], dict):
         raise HTTPException(status_code=400, detail="Only video packages can be rendered")
-    job = await _queue_render(asset_id, asset["body"])
+    if asset["body"].get("format") == "video_script_v1":
+        job = await queue_script_render(asset_id, asset["body"]["video_spec"])
+    else:
+        job = await _queue_render(asset_id, asset["body"])
     return {"preview_video_url": f"/generated/{job['output_name']}", "render_status": "Processing",
             "audio_status": "Processing", "job_id": job["job_id"]}
 

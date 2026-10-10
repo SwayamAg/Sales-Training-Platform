@@ -208,6 +208,8 @@ def extract_facts(chunks: List[Dict[str, Any]]) -> List[Fact]:
     facts: List[Fact] = []
     seen = set()
     for chunk in chunks:
+        if chunk.get("kind") == "table":  # Markdown rows are not sentences; the page text has the same figures
+            continue
         for full_sentence in split_sentences(chunk["content"]):
             sentence = _shorten(full_sentence)
             if not is_prose(sentence, require_verb=sentence == full_sentence):

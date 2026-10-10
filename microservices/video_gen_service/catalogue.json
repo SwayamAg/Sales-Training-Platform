@@ -1,0 +1,34 @@
+{
+  "version": "0.1-from-samples",
+  "note": "Seeded from Sample_video.json / Sample_audio.json until the rendering team supplies its own catalogue (Video_Gen.md, To decide 10). Scripts may only use what is listed here.",
+  "themes": ["insurance_training"],
+  "assets": {
+    "family_01": {"tags": ["family", "household", "dependents", "dependent", "nominee", "beneficiary", "loved ones"]},
+    "person_male_01": {"tags": ["father", "man", "husband", "earner", "policyholder", "customer", "life assured", "proposer"]},
+    "person_female_01": {"tags": ["mother", "woman", "wife", "spouse", "customer", "policyholder"]},
+    "child_01": {"tags": ["child", "children", "kid", "education", "son", "daughter", "minor"]},
+    "shield_01": {"tags": ["protection", "insurance", "cover", "coverage", "security", "safety", "death benefit", "sum assured", "guarantee", "guaranteed"]},
+    "money_01": {"tags": ["money", "income", "premium", "premiums", "savings", "payout", "benefit", "bonus", "maturity", "returns", "amount", "fund", "loan", "tax"]},
+    "house_01": {"tags": ["home", "house", "home loan", "property", "household expenses"]}
+  },
+  "element_types": ["illustration", "text", "metric", "group"],
+  "positions": ["center", "left", "right", "top_center", "bottom_center"],
+  "styles": ["heading"],
+  "actions": {
+    "fadeIn": [],
+    "scale": ["from", "to"],
+    "move": ["to"],
+    "counter": ["from", "to"],
+    "pulse": [],
+    "highlight": []
+  },
+  "metric_prefixes": ["₹", ""],
+  "video": {"width": 1920, "height": 1080, "fps": 30},
+  "audio": {
+    "audiences": ["life_insurance_salesperson"],
+    "languages": ["en-IN"],
+    "styles": ["professional_friendly"],
+    "tones": ["conversational"],
+    "paces": {"slow": [1.6, 2.4], "moderate": [2.0, 3.0], "fast": [2.6, 3.4]}
+  }
+}

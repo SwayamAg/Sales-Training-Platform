@@ -9,7 +9,8 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="TRAINING_")
+    # .env is shared with the microservices (VIDEO_*, GATEWAY_*, ...): ignore keys that are not ours
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="TRAINING_", extra="ignore")
 
     app_name: str = "Canara HSBC Life Sales Training API"
     database_url: str = Field(default=f"sqlite:///{ROOT_DIR / 'training.db'}")

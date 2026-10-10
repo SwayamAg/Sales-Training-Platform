@@ -8,7 +8,11 @@ from fastapi.responses import FileResponse
 from ..common.service_auth import require_service_token
 from ..grounding import llm
 from ..grounding.retrieval import PdfServiceClient, UpstreamError
+from . import agent_llm
 from .config import settings
+from .course_engine import CourseEngine
+from .course_routes import router as course_router
+from .course_store import CourseStore
 from .jobs import JobStore
 from .legacy import legacy_output_name, rerender_legacy
 from .media import ffmpeg_exe
@@ -19,10 +23,12 @@ from .schemas import (
     LegacyRerenderResponse,
     RenderAccepted,
     RenderRequest,
+    RenderScriptRequest,
     ScriptRequest,
     ScriptResponse,
 )
 from .scripts import NotGrounded, build_package, generate_module, trainer_script
+from .validator import validate
 from .worker import RenderWorker
 
 VIDEO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.mp4$")
@@ -45,19 +51,26 @@ async def lifespan(app: FastAPI):
     store.init()
     app.state.worker = RenderWorker(store, settings)
     app.state.worker.start()
+    courses = CourseStore(settings.db_path)
+    courses.init()
+    app.state.courses = CourseEngine(courses, _pdf)
+    app.state.courses.resume()
     yield
+    await app.state.courses.stop()
     await app.state.worker.stop()
 
 
 app = FastAPI(
     title="Sales Training Platform - Video Generation Microservice",
-    description="Queued MP4 rendering (TTS narration + slides) and document-grounded module scripts",
+    description="Video course scripts (video.json + audio.json per video) planned from a document, plus the older "
+                "queued MP4 slide rendering",
     version="1.0.0",
     lifespan=lifespan,
 )
 
 # Behind the gateway: no browser calls this service, so no CORS; callers need the service token (SEC-13)
 require_service_token(app)
+app.include_router(course_router)
 
 
 def _accepted(job: dict, reused: bool = False) -> RenderAccepted:
@@ -93,6 +106,7 @@ async def health_check(request: Request):
         jobs=_store().counts(),
         pdf_service_reachable=await _pdf().healthy(),
         llm_enabled=settings.llm_enabled,
+        agents={role: agent_llm.describe(role) for role in agent_llm.ROLES},
     )
 
 
@@ -100,6 +114,31 @@ async def health_check(request: Request):
 async def render_video(payload: RenderRequest, request: Request):
     """Queue a video package for rendering. Returns at once; poll the status_url."""
     return _enqueue(request, payload.package.model_dump(), payload.asset_id, payload.output_name)
+
+
+@app.post("/videos/render-script", response_model=RenderAccepted, status_code=status.HTTP_202_ACCEPTED)
+async def render_script_video(payload: RenderScriptRequest, request: Request):
+    """Queue a script's video.json for the vector animation engine. Returns at once; poll the status_url."""
+    problems = [i for i in validate(payload.video_spec, _audio_stub(payload.video_spec)) if i["severity"] == "blocker"
+                and i["rule"] in ("schema", "timeline", "animation", "catalogue")]
+    if problems:
+        raise HTTPException(status_code=422, detail="The video.json cannot be rendered: " +
+                            "; ".join(f"{i['where']}: {i['problem']}" for i in problems[:5]))
+    package = {"format": "video_script_v1", "title": payload.video_spec["project"]["title"],
+               "video_spec": payload.video_spec, "scenes": payload.video_spec["scenes"]}
+    return _enqueue(request, package, payload.asset_id, payload.output_name)
+
+
+def _audio_stub(spec: dict) -> dict:
+    """A matching audio.json so the validator can check a video.json on its own."""
+    segments = (spec.get("narration") or {}).get("segments") or []
+    project = spec.get("project") or {}
+    return {"version": "1.0",
+            "lesson": {"id": project.get("id", "x"), "title": project.get("title", ""), "target_duration": project.get("duration", 1)},
+            "narration": {"voice": {}, "segments": [{"id": s.get("id"), "scene_id": sc.get("id"), "text": s.get("text", ""),
+                                                     "purpose": "render", "visual_cues": [], "estimated_duration": s.get("duration", 1)}
+                                                    for s, sc in zip(segments, spec.get("scenes") or [])],
+                          "total_estimated_duration": project.get("duration", 1)}}
 
 
 @app.get("/jobs", response_model=List[Job])

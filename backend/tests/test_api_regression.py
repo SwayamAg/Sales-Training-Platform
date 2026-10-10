@@ -41,7 +41,7 @@ from backend.main import app  # noqa: E402
 from backend import models as monolith_models  # noqa: E402
 from backend.models import Policy  # noqa: E402
 from microservices.core_auth_service.main import app as auth_app  # noqa: E402
-from microservices.testkit import as_user, monolith_llm_off, people, use_temp_databases  # noqa: E402
+from microservices.testkit import ClientTransport, as_user, monolith_llm_off, people, use_temp_databases  # noqa: E402
 
 # Settings are cached on first import; if another test module imported the backend
 # first, we would be pointed at the real database. Refuse rather than modify it.
@@ -55,7 +55,7 @@ def ctx():
     monolith_llm_off()  # the AI routes are checked for their offline behaviour
     # runs startup (migrations, seeding, qid backfill)
     with TestClient(auth_app) as auth, TestClient(app) as client:
-        auth_client.transport = auth._transport
+        auth_client.transport = ClientTransport(auth)
         admin, (learner,) = people(1)
         yield {
             "client": client,

@@ -1,0 +1,434 @@
+{
+  "version": "1.0",
+  "project": {
+    "id": "why_life_insurance",
+    "title": "Why Life Insurance Matters",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "description": "Explaining the fundamentals of life insurance to advisors and clients"
+  },
+  "theme": {
+    "name": "insurance_training"
+  },
+  "assets": {
+    "family_01": {
+      "type": "illustration",
+      "category": "customer",
+      "version": "1.0",
+      "description": "Family silhouette group"
+    },
+    "shield_01": {
+      "type": "icon",
+      "category": "protection",
+      "version": "1.0",
+      "description": "Insurance protection shield"
+    },
+    "risk_01": {
+      "type": "icon",
+      "category": "generic",
+      "version": "1.0",
+      "description": "Unexpected risk event"
+    },
+    "money_01": {
+      "type": "icon",
+      "category": "financial",
+      "version": "1.0",
+      "description": "Financial asset"
+    },
+    "advisor_01": {
+      "type": "illustration",
+      "category": "sales_advisor",
+      "version": "1.0",
+      "description": "Professional life insurance advisor"
+    }
+  },
+  "narration": {
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Every family relies on one or two breadwinners to fund their daily life.",
+        "start": 0,
+        "duration": 4
+      },
+      {
+        "id": "n2",
+        "text": "When we calculate the total income over working years, the sum is enormous.",
+        "start": 10,
+        "duration": 5
+      },
+      {
+        "id": "n3",
+        "text": "An unexpected event creates an immediate financial catastrophe without protection.",
+        "start": 22,
+        "duration": 5
+      },
+      {
+        "id": "n4",
+        "text": "A life insurance policy acts as a shield to secure your loved ones.",
+        "start": 34,
+        "duration": 5
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "id": "scene_01_intro",
+      "duration": 10,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "title_01",
+          "type": "text",
+          "text": "Who Depends on Your Income?",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "family_hero",
+          "type": "illustration",
+          "asset": "family_01",
+          "position": "center",
+          "layer": 2
+        },
+        {
+          "id": "sub_01",
+          "type": "text",
+          "text": "Children, spouse, and parents rely on your earnings every day.",
+          "style": "subtitle",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "family_hero",
+          "action": "fadeIn",
+          "start": 0.2,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "family_hero",
+          "action": "scale",
+          "start": 0.2,
+          "duration": 0.8,
+          "from": 0.7,
+          "to": 1,
+          "easing": "spring"
+        },
+        {
+          "target": "title_01",
+          "action": "fadeIn",
+          "start": 0.8,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "sub_01",
+          "action": "fadeIn",
+          "start": 1.6,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "family_hero",
+          "action": "pulse",
+          "start": 4.5,
+          "duration": 2.5,
+          "easing": "easeInOut"
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "duration": 0.5
+      }
+    },
+    {
+      "id": "scene_02_dependency",
+      "duration": 12,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "title_02",
+          "type": "text",
+          "text": "The Financial Reality of Dependency",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "metric_income",
+          "type": "metric",
+          "value": 1000000,
+          "prefix": "₹",
+          "label": "Annual Income",
+          "sublabel": "Current standard of living",
+          "position": "center_left",
+          "layer": 3
+        },
+        {
+          "id": "metric_years",
+          "type": "metric",
+          "value": 15,
+          "suffix": " Yrs",
+          "label": "Working Years Remaining",
+          "sublabel": "Until children achieve independence",
+          "position": "center_right",
+          "layer": 3
+        },
+        {
+          "id": "callout_dep",
+          "type": "callout",
+          "text": "Total Dependency: ₹1.5 Crore needed for food, education, and housing.",
+          "variant": "warning",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "title_02",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "metric_income",
+          "action": "fadeIn",
+          "start": 0.6,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "metric_income",
+          "action": "counter",
+          "start": 0.8,
+          "duration": 1.8,
+          "from": 0,
+          "to": 1000000,
+          "easing": "easeOut"
+        },
+        {
+          "target": "metric_years",
+          "action": "fadeIn",
+          "start": 1.6,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "metric_years",
+          "action": "counter",
+          "start": 1.8,
+          "duration": 1.4,
+          "from": 0,
+          "to": 15,
+          "easing": "easeOut"
+        },
+        {
+          "target": "callout_dep",
+          "action": "fadeIn",
+          "start": 4.0,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "callout_dep",
+          "action": "pulse",
+          "start": 6.5,
+          "duration": 2.0,
+          "easing": "easeInOut"
+        }
+      ],
+      "transition": {
+        "type": "slide",
+        "direction": "left",
+        "duration": 0.5
+      }
+    },
+    {
+      "id": "scene_03_risk",
+      "duration": 12,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "title_03",
+          "type": "text",
+          "text": "What Happens If the Income Stops?",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "risk_symbol",
+          "type": "icon",
+          "icon": "risk_01",
+          "size": 180,
+          "color": "#FF6B6B",
+          "position": "center",
+          "layer": 2
+        },
+        {
+          "id": "risk_explanation",
+          "type": "callout",
+          "text": "Without the breadwinner, future liabilities and expenses do not stop.",
+          "variant": "danger",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "title_03",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "risk_symbol",
+          "action": "fadeIn",
+          "start": 0.5,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "risk_symbol",
+          "action": "scale",
+          "start": 0.5,
+          "duration": 0.8,
+          "from": 0.3,
+          "to": 1,
+          "easing": "spring"
+        },
+        {
+          "target": "risk_symbol",
+          "action": "pulse",
+          "start": 2.5,
+          "duration": 2.5,
+          "easing": "easeInOut"
+        },
+        {
+          "target": "risk_explanation",
+          "action": "fadeIn",
+          "start": 2.0,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "risk_explanation",
+          "action": "shake",
+          "start": 4.5,
+          "duration": 0.6
+        }
+      ],
+      "transition": {
+        "type": "zoom",
+        "duration": 0.5
+      }
+    },
+    {
+      "id": "scene_04_protection",
+      "duration": 12,
+      "background": {
+        "type": "solid"
+      },
+      "elements": [
+        {
+          "id": "title_04",
+          "type": "text",
+          "text": "The Solution: Pure Term Protection",
+          "style": "title",
+          "position": "top_center",
+          "layer": 4
+        },
+        {
+          "id": "shield_main",
+          "type": "shield",
+          "label": "Guaranteed Cover",
+          "covered": true,
+          "position": "center",
+          "layer": 2
+        },
+        {
+          "id": "metric_sum_assured",
+          "type": "metric",
+          "value": 15000000,
+          "prefix": "₹",
+          "label": "Tax-Free Sum Assured",
+          "sublabel": "Paid directly to nominees",
+          "position": "center_right",
+          "layer": 3
+        },
+        {
+          "id": "callout_protect",
+          "type": "callout",
+          "text": "For small annual premiums, your family's future standard of living is guaranteed.",
+          "variant": "success",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "title_04",
+          "action": "fadeIn",
+          "start": 0,
+          "duration": 0.6,
+          "easing": "easeOut"
+        },
+        {
+          "target": "shield_main",
+          "action": "scale",
+          "start": 0.4,
+          "duration": 0.8,
+          "from": 0.2,
+          "to": 1,
+          "easing": "spring"
+        },
+        {
+          "target": "metric_sum_assured",
+          "action": "fadeIn",
+          "start": 1.2,
+          "duration": 0.7,
+          "easing": "easeOut"
+        },
+        {
+          "target": "metric_sum_assured",
+          "action": "counter",
+          "start": 1.4,
+          "duration": 2.0,
+          "from": 0,
+          "to": 15000000,
+          "easing": "easeOut"
+        },
+        {
+          "target": "callout_protect",
+          "action": "fadeIn",
+          "start": 3.5,
+          "duration": 0.8,
+          "easing": "easeOut"
+        },
+        {
+          "target": "shield_main",
+          "action": "pulse",
+          "start": 5.5,
+          "duration": 2.5,
+          "easing": "easeInOut"
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "duration": 0.5
+      }
+    }
+  ]
+}

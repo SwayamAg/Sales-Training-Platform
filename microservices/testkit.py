@@ -5,6 +5,29 @@ import httpx
 from fastapi.testclient import TestClient
 
 
+HOP_HEADERS = {"host", "content-length", "transfer-encoding", "connection"}
+
+
+def _through(client: TestClient, request: httpx.Request, body: bytes):
+    """Send an httpx request through a TestClient's public API. Starlette builds its TestClient on httpx2
+    when that is installed (the Anthropic SDK needs it), so its private transport cannot be handed to
+    plain-httpx clients; going through client.request() works with either library."""
+    headers = [(k, v) for k, v in request.headers.multi_items() if k.lower() not in HOP_HEADERS]
+    return client.request(request.method, str(request.url), headers=headers, content=body, follow_redirects=False)
+
+
+class ClientTransport(httpx.BaseTransport):
+    """Lets sync httpx clients reach an app inside a TestClient."""
+
+    def __init__(self, client: TestClient):
+        self.client = client
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        response = _through(self.client, request, request.read())
+        return httpx.Response(response.status_code, headers=list(response.headers.multi_items()),
+                              stream=httpx.ByteStream(response.content))
+
+
 class ThreadedTransport(httpx.AsyncBaseTransport):
     """Lets async clients reach an app inside a TestClient (so its startup / lifespan has run)."""
 
@@ -13,11 +36,10 @@ class ThreadedTransport(httpx.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         body = await request.aread()
-        sync_request = httpx.Request(request.method, request.url, headers=request.headers, content=body)
-        response = await asyncio.to_thread(self.client._transport.handle_request, sync_request)
-        content = await asyncio.to_thread(response.read)
+        response = await asyncio.to_thread(_through, self.client, request, body)
         # an unread stream, as from the network (content= would be pre-read and break streaming proxies)
-        return httpx.Response(response.status_code, headers=response.headers, stream=httpx.ByteStream(content))
+        return httpx.Response(response.status_code, headers=list(response.headers.multi_items()),
+                              stream=httpx.ByteStream(response.content))
 
 
 def use_temp_databases(tmp, legacy_db) -> None:

@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from . import llm
 from ..grounding.facts import Fact, chunks_by_fact_density, extract_facts
 from .questions import fingerprint, normalize_question
-from .retrieval import select_passages, tokenize
+from .retrieval import relevant_passages, tokenize
 from .schemas import GenerateRequest
 
 DEFAULT_DIFFICULTY = {"TrueFalse": "Easy", "MCQ": "Medium", "Scenario": "Hard"}
@@ -180,7 +180,7 @@ async def generate(req: GenerateRequest, meta: Dict[str, Any], chunks: List[Dict
 
     if req.engine in ("auto", "llm"):
         query = " ".join(req.topics + [req.instructions])
-        passages = select_passages(chunks, query, chunks_by_fact_density(chunks, facts))
+        passages = await relevant_passages(req.document_id, chunks, query, chunks_by_fact_density(chunks, facts))
         try:
             questions, rejected = await llm_questions(req, title, passages)
             for q in questions:

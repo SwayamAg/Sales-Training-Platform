@@ -1,4 +1,4 @@
-> **Historical record (May 2026).** This log describes an earlier version of the platform and is kept for reference only. Parts of it no longer apply. For example, uploads no longer create assessments automatically; tests are built in the Test Composer and assigned to a channel, team or learners. See [README.md](README.md) for the current design, [Navigate.md](Navigate.md) for how to use it, and [TODO.md](TODO.md) for open work.
+> **Historical record (May 2026).** This log describes an earlier version of the platform and is kept for reference only. Parts of it no longer apply. For example, uploads no longer create assessments automatically; tests are built in the Test Composer and assigned to a channel, team or learners. See [README.md](README.md) for the current design, [Navigate.md](Navigate.md) for how to use it, and [TO-Debug.md](TO-Debug.md) for open work. The current stack and workflow (microservices, the video engine, narration and presenter) are in README.md and [Video_Gen.md](Video_Gen.md).
 
 # Channel Segregation Implementation - COMPLETE ✅
 

@@ -3,20 +3,22 @@
 The monolith still stores the policy, but its own auto-generation (the hardcoded six
 Promise2Protect chapters and ungrounded questions, TO-Debug.md §2.2) is switched off.
 When "generate now" is asked for, the gateway instead makes questions with
-mcq-gen-service and video modules for the document's own topics with video-gen-service."""
+mcq-gen-service and a video course with video-gen-service's script engine: a plan of
+modules and videos from the document, and video.json + audio.json for every video
+(Video_Gen.md). Each finished script becomes a "Needs Review" video asset."""
 import asyncio
 import logging
-from typing import Any, Dict, Set
+from typing import Any, Dict, Optional, Set
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.datastructures import UploadFile  # what request.form() returns
 
 from .config import settings
 from .context import ctx
+from .courses import run_course
 from .documents import ensure_document
 from .identity import require_admin, user_headers
 from .upstreams import call
-from .videos import create_module
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -25,7 +27,7 @@ _running: Set[asyncio.Task] = set()  # keep references so background runs are no
 TRUE = {"true", "1", "yes", "on"}
 
 
-async def auto_generate(policy_id: int, channel: str, voice: str, headers: Dict[str, str]) -> None:
+async def auto_generate(policy_id: int, channel: str, headers: Dict[str, str]) -> None:
     detail: Dict[str, Any] = {"questions": None, "modules": [], "errors": []}
     ctx.links.set_auto_run(policy_id, "running", detail)
     try:
@@ -39,28 +41,13 @@ async def auto_generate(policy_id: int, channel: str, voice: str, headers: Dict[
         except HTTPException as exc:
             detail["errors"].append(f"questions: {exc.detail}")
 
-        await _modules_for_topics(policy_id, document_id, channel, voice, settings.auto_video_modules, detail)
-        ctx.links.set_auto_run(policy_id, "done", detail)
+        await run_course(policy_id, document_id, info, channel, detail,
+                         on_progress=lambda: ctx.links.set_auto_run(policy_id, "running", detail))
+        ctx.links.set_auto_run(policy_id, "done" if detail["modules"] else "failed", detail)
     except Exception as exc:
         detail["errors"].append(str(getattr(exc, "detail", exc)))
         log.exception("Auto-generation failed for policy %s", policy_id)
         ctx.links.set_auto_run(policy_id, "failed", detail)
-
-
-async def _modules_for_topics(policy_id: int, document_id: str, channel: str, voice: str, count: int,
-                              detail: Dict[str, Any]) -> None:
-    """Video modules for the document's richest topics (most facts first)."""
-    topics = (await call(ctx.ups.mcq, "GET", f"/documents/{document_id}/topics")).json()
-    concepts = sorted(topics["concepts"], key=lambda c: c["fact_count"], reverse=True)
-    for concept in concepts[:count]:
-        try:
-            module = await create_module(policy_id, concept["topic"], "", channel, voice, render=True)
-            detail["modules"].append({"topic": concept["topic"], "video_asset_id": module["video_asset_id"],
-                                      "job_id": module["job_id"], "engine_used": module["engine_used"]})
-        except HTTPException as exc:
-            detail["errors"].append(f"module '{concept['topic']}': {exc.detail}")
-    if not concepts:
-        detail["errors"].append("no policy topics with facts were found, so no video modules were made")
 
 
 # The six chapters the monolith gave every upload, whatever the document said (BUG-21, §2.2)
@@ -76,12 +63,13 @@ def is_hardcoded(asset: Dict[str, Any]) -> bool:
     return asset.get("asset_type") == "video_package" and title in HARDCODED_CHAPTERS
 
 
-async def regenerate(policy_id: int, channel: str, voice: str, count: int, replaces: list) -> None:
+async def regenerate(policy_id: int, channel: str, max_videos: Optional[int], replaces: list) -> None:
     detail: Dict[str, Any] = {"questions": None, "modules": [], "errors": [], "replaces": replaces}
     ctx.links.set_auto_run(policy_id, "running", detail)
     try:
-        document_id, _ = await ensure_document(policy_id)
-        await _modules_for_topics(policy_id, document_id, channel, voice, count, detail)
+        document_id, info = await ensure_document(policy_id)
+        await run_course(policy_id, document_id, info, channel, detail, max_videos,
+                         on_progress=lambda: ctx.links.set_auto_run(policy_id, "running", detail))
         ctx.links.set_auto_run(policy_id, "done" if detail["modules"] else "failed", detail)
     except Exception as exc:
         detail["errors"].append(str(getattr(exc, "detail", exc)))
@@ -91,22 +79,23 @@ async def regenerate(policy_id: int, channel: str, voice: str, count: int, repla
 
 @router.post("/api/admin/policies/{policy_id}/regenerate-modules")
 async def regenerate_modules(policy_id: int, request: Request):
-    """BUG-21: replace a policy's hardcoded-chapter videos with modules grounded in its own document.
+    """BUG-21: replace a policy's hardcoded-chapter videos with a course planned from its own document.
 
-    Non-destructive: the new modules arrive as "Needs Review" next to the old ones, and the answer
+    The script engine decides how many videos the document needs; {"modules": n} caps the number of
+    videos. Non-destructive: the new videos arrive as "Needs Review" next to the old ones, and the answer
     lists the old assets they replace. An admin approves the new ones and deletes the old ones in
     the Training Videos page, so learners never lose a video in between."""
     await require_admin(request)
     body = await request.json() if await request.body() else {}
     info = (await call(ctx.ups.monolith, "GET", f"/api/internal/policies/{policy_id}", headers=ctx.ups.internal_headers())).json()
     replaces = [a["id"] for a in info.get("assets", []) if is_hardcoded(a)]
-    count = int(body.get("modules") or len(replaces) or settings.auto_video_modules)
+    cap = min(int(body["modules"]), 20) if body.get("modules") else None
     channel = (body.get("channel") or info.get("channel") or "HSBC").split(",")[0].strip()
     ctx.links.set_auto_run(policy_id, "queued", {"replaces": replaces})
-    task = asyncio.create_task(regenerate(policy_id, channel, body.get("voice") or "indian", min(count, 10), replaces))
+    task = asyncio.create_task(regenerate(policy_id, channel, cap, replaces))
     _running.add(task)
     task.add_done_callback(_running.discard)
-    return {"status": "queued", "modules": min(count, 10), "replaces": replaces,
+    return {"status": "queued", "modules": cap, "replaces": replaces,
             "status_url": f"/api/admin/auto-generation/{policy_id}"}
 
 
@@ -129,8 +118,7 @@ async def upload(request: Request):
     if wants_auto and policy_id:
         ctx.links.set_auto_run(policy_id, "queued", {})
         channel = (fields.get("channel") or "HSBC").split(",")[0].strip()
-        task = asyncio.create_task(auto_generate(policy_id, channel, fields.get("voice") or "indian",
-                                                 user_headers(request, identity)))
+        task = asyncio.create_task(auto_generate(policy_id, channel, user_headers(request, identity)))
         _running.add(task)
         task.add_done_callback(_running.discard)
         created["auto_generation"] = "queued"

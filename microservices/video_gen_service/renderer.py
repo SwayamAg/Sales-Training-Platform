@@ -79,14 +79,132 @@ def render_package(package: Dict[str, Any], output: Path, work_dir: Path, option
     }
 
 
+def render_options(settings) -> Dict[str, Any]:
+    """The plain-dict settings a render needs (it runs in another process). Paths are strings."""
+    return {
+        "tts_engines": list(settings.tts_engines), "tts_timeout": settings.tts_timeout, "fps": settings.fps,
+        "anim_engine_dir": str(settings.anim_engine_dir),
+        "narrate": settings.narrate_scripts, "env_file": str(settings.project_root / ".env"),
+        "elevenlabs": settings.elevenlabs, "elevenlabs_voice_id": settings.elevenlabs_voice_id,
+        "elevenlabs_model_id": settings.elevenlabs_model_id, "narrator_voice": settings.narrator_voice,
+        "tts_cache_dir": str(Path(settings.generated_dir) / ".cache" / "tts"),
+        "presenter": settings.presenter, "presenter_dir": str(settings.presenter_dir),
+        "presenter_width_percent": settings.presenter_width_percent,
+        "presenter_margin_right_percent": settings.presenter_margin_right_percent,
+        "presenter_margin_bottom_percent": settings.presenter_margin_bottom_percent,
+        "rhubarb_path": settings.rhubarb_path, "rhubarb_recognizer": settings.rhubarb_recognizer,
+        "tools_dir": str(settings.project_root / "tools"),
+    }
+
+
+def _lip_sync(clips, options, exe: Path) -> list:
+    """Rhubarb on every spoken clip (a few at a time), as one list of cues on the video's timeline."""
+    from .narration import LEAD
+    from .presenter.lipsync import mouth_cues
+
+    spoken = [c for c in clips if c["wav"] and c["engine"] not in ("silent", "none")]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        parts = list(pool.map(lambda c: mouth_cues(c["wav"], c["text"], exe, options.get("rhubarb_recognizer", "pocketSphinx"),
+                                                   offset=c["start"] + LEAD), spoken))
+    return sorted((cue for part in parts for cue in part), key=lambda cue: cue.start)
+
+
+def render_script(payload: Dict[str, Any], output: Path, work_dir: Path, options: Dict[str, Any],
+                  progress: Callable[[Dict[str, Any]], None] = lambda p: None) -> Dict[str, Any]:
+    """A script's video.json drawn by the vector animation engine, then narrated (ElevenLabs when a key
+    is set, else the free voices) with a lip-synced presenter in the bottom-right corner.
+
+    Order: speech first, so the scenes can be lengthened to fit it; then the engine draws the
+    re-timed video; Rhubarb turns the speech into mouth shapes; one ffmpeg pass lays the presenter
+    over the video and adds the narration."""
+    from . import anim_adapter
+    from .config import settings
+    from .media import compose
+
+    if options.get("anim_engine_dir"):
+        settings.anim_engine_dir = Path(options["anim_engine_dir"])
+    spec = payload["video_spec"]
+    total = len(spec.get("scenes") or [])
+    started = time.monotonic()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    narrated = None
+    rhubarb = None
+    with_presenter = bool(options.get("narrate")) and bool(options.get("presenter"))
+    if with_presenter:  # checked before the slow parts, so a missing tool fails fast
+        from .presenter.lipsync import INSTALL_HINT, find_rhubarb
+
+        rhubarb = find_rhubarb(options.get("rhubarb_path", ""), Path(options.get("tools_dir", "")))
+        if not rhubarb:
+            raise RuntimeError(f"Rhubarb Lip Sync is not installed. {INSTALL_HINT}")
+        if not (Path(options["presenter_dir"]) / "presenter.json").is_file():
+            raise RuntimeError(f"No presenter artwork at {options['presenter_dir']} (presenter.json is missing)")
+    if options.get("narrate"):
+        from .narration import narrate
+
+        narrated = narrate(spec, work_dir, options, progress)
+        spec = narrated.spec
+
+    progress({"stage": "rendering", "scenes_done": 0, "scenes_total": total})
+    drawn = anim_adapter.render(spec, work_dir / "render.mp4", keep_project=work_dir / "project.json",
+                                align_transitions=narrated is not None,
+                                keep_clear="bottom_right" if with_presenter else "")
+    result: Dict[str, Any] = {"renderer": "vector-anim-engine"}
+    final = drawn
+    if narrated:
+        project = spec["project"]
+        fps, seconds = int(project.get("fps") or 30), float(project["duration"])
+        overlay, size, at = None, (0, 0), (0, 0)
+        if with_presenter:
+            from .presenter import lipsync, rig
+
+            progress({"stage": "lip-sync", "scenes_done": 0, "scenes_total": total})
+            cues = _lip_sync(narrated.clips, options, rhubarb)
+            width = int(round(project["width"] * options["presenter_width_percent"] / 100 / 2)) * 2
+            presenter = rig.Presenter(Path(options["presenter_dir"]), width)
+            size = presenter.size
+            at = (int(project["width"] - size[0] - project["width"] * options["presenter_margin_right_percent"] / 100),
+                  int(project["height"] - size[1] - project["height"] * options["presenter_margin_bottom_percent"] / 100))
+            emphasis = [seg["id"] for seg, scene in zip(spec["narration"]["segments"], spec["scenes"])
+                        if any(e.get("type") == "metric" for e in scene.get("elements", []))]
+            gestures = rig.plan_gestures(spec["narration"]["segments"], emphasis)
+            overlay = rig.frames(presenter, seconds, fps, cues, gestures, seed=str(project.get("id", "")))
+            result["presenter"] = {"artwork": presenter.manifest.get("name", ""), "size": list(size), "position": list(at),
+                                   "lipsync": lipsync.version(rhubarb), "recognizer": options.get("rhubarb_recognizer"),
+                                   "mouth_cues": len(cues), "gestures": [g.kind for g in gestures]}
+        progress({"stage": "composing", "scenes_done": total, "scenes_total": total})
+        final = compose(drawn, narrated.track, seconds, work_dir / "final.mp4", fps, overlay, size, at)
+        result["narration"] = {
+            "engine": narrated.engine, "voice": narrated.voice, "retimed_segments": narrated.retimed,
+            "segments": [{k: c.get(k) for k in ("id", "engine", "seconds", "start", "slot", "cached")} for c in narrated.clips]}
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(final, output)  # atomic: the player never sees a half-written file
+    duration = round(probe_duration(output), 2)
+    spoken = sum(1 for c in narrated.clips if c["engine"] not in ("silent", "none")) if narrated else 0
+    return {
+        "video_file": output.name,
+        "preview_video_url": f"/generated/{output.name}",
+        "duration_seconds": duration,
+        "estimated_minutes": max(1, round(duration / 60)),
+        "size_bytes": output.stat().st_size,
+        "narrated_scenes": spoken,
+        "scenes_total": total,
+        "audio_status": audio_status(spoken, total) if narrated else "No narration (captions on screen)",
+        "render_status": "Preview Ready",
+        "render_seconds": round(time.monotonic() - started, 1),
+        **result,
+    }
+
+
 def run_render_job(job_id: str, db_path: str, generated_dir: str, options: Dict[str, Any]) -> str:
     """Worker-process entry point: render one claimed job and record the outcome. Returns the final status."""
     store = JobStore(Path(db_path))
     job = store.get(job_id)
     work_dir = Path(generated_dir) / ".work" / job_id
     try:
-        result = render_package(job["payload"], Path(generated_dir) / job["output_name"], work_dir, options,
-                                lambda p: store.set_progress(job_id, p))
+        draw = render_script if "video_spec" in job["payload"] else render_package
+        result = draw(job["payload"], Path(generated_dir) / job["output_name"], work_dir, options,
+                      lambda p: store.set_progress(job_id, p))
         store.set_progress(job_id, {"stage": "done", "scenes_done": result["scenes_total"], "scenes_total": result["scenes_total"]})
         store.finish(job_id, "succeeded", result=result)
         return "succeeded"

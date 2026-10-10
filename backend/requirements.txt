@@ -9,6 +9,16 @@ httpx
 email-validator
 pillow
 moviepy
+imageio-ffmpeg  # the ffmpeg binary video-gen-service renders and composes with
 pdf2image
 pytesseract
 edge-tts
+# pdf-service: tables, and hybrid retrieval (Qwen3-Embedding + bge-reranker, downloaded on first use, ~3.4 GB)
+pdfplumber>=0.11,<0.11.8
+numpy
+sentence-transformers>=4,<5.2
+transformers>=4.51,<5
+# torch: install the CUDA build for a GPU (pip install torch --index-url https://download.pytorch.org/whl/cu121); CPU works, slower
+torch
+# video-gen-service agents (planner, script, reviewer): Anthropic provider; Ollama and OpenAI-compatible use httpx
+anthropic>=1,<2
