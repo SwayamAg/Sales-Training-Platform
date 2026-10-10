@@ -63,7 +63,7 @@ flowchart LR
     VID --> ENG[vector-anim-engine<br/>Remotion, Node]
     VID --> TTS[ElevenLabs TTS<br/>or edge-tts]
     VID --> RH[Rhubarb Lip Sync]
-    VID --> GEN[/generated/ MP4s/]
+    VID --> GEN[/OUTPUT/ MP4s and scripts/]
 ```
 
 The platform is moving from one FastAPI app to services (plan and status in [TO-Debug.md](TO-Debug.md)). The browser talks only to the **gateway**, which serves the unchanged frontend: the question bank, video work, tests (papers, grading, proctoring), lead practice calls and reports go to their services; sign-in and tokens go to core-auth-service; everything else (users, teams, policies, content) still goes to the monolith. Questions and video scripts are generated from the uploaded document itself (hybrid search over its chunks, with page citations); when the LLM is unreachable they are built from the document's own facts instead, and the live call, reports and coaching use built-in fallbacks.
@@ -136,7 +136,9 @@ The video pipeline in detail, with its review loop and settings: [Video_Gen.md](
 ├── Video_Gen.md           # the video engine: plan, pipeline, settings and status
 ├── TO-Debug.md            # what is left: owner actions, open items, test commands
 ├── pass.txt               # login credentials (local only, git-ignored)
-├── uploads/  generated/   # uploaded PDFs and rendered media (git-ignored)
+├── uploads/               # uploaded PDFs (git-ignored)
+├── OUTPUT/                # everything newly generated: MP4s, scripts, TTS cache (git-ignored; served at /generated/)
+├── generated/             # older renders, still served at /generated/ (git-ignored)
 └── training.db            # SQLite database (git-ignored)
 ```
 
@@ -211,7 +213,7 @@ Run the files one per command: the backend reads its settings once per process.
 Render one script to a narrated MP4 with the presenter, without starting any server:
 
 ```bash
-python scripts/render_scripts.py Sample_video.json --out generated/sample-presenter.mp4 --force
+python scripts/render_scripts.py Sample_video.json --out OUTPUT/sample-presenter.mp4 --force
 ```
 
 ## API Overview

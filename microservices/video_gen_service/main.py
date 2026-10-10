@@ -170,8 +170,8 @@ async def cancel_job(job_id: str):
 @app.get("/videos/{name}")
 async def get_video(name: str):
     """Stream a rendered MP4 (the gateway maps the monolith's /generated/* here)."""
-    path = settings.generated_dir / name
-    if not VIDEO_NAME.match(name) or not path.is_file():
+    path = next((d / name for d in settings.media_dirs if (d / name).is_file()), None) if VIDEO_NAME.match(name) else None
+    if path is None:
         raise HTTPException(status_code=404, detail=f"Video '{name}' has not been rendered.")
     return FileResponse(str(path), media_type="video/mp4", filename=name)
 
@@ -204,7 +204,7 @@ async def generate_script(payload: ScriptRequest, request: Request):
 async def rerender_legacy_videos(payload: LegacyRerenderRequest, request: Request):
     """Queue renders for the monolith's video assets whose MP4 is missing (training.db is only read)."""
     try:
-        report = rerender_legacy(settings.legacy_db_path, settings.generated_dir, _store(), payload.asset_ids,
+        report = rerender_legacy(settings.legacy_db_path, settings.media_dirs, _store(), payload.asset_ids,
                                  payload.only_missing, payload.dry_run)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))

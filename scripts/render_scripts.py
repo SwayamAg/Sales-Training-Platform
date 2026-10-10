@@ -5,7 +5,7 @@ Each m{m}-v{v}.video.json gets, next to it, m{m}-v{v}.mp4 and the engine project
 from (m{m}-v{v}.anim.json). Videos that already have an MP4 are skipped unless --force.
 
     python scripts/render_scripts.py uploads/video_scripts/<pdf>/<document>/<course>
-    python scripts/render_scripts.py Sample_video.json --out generated/sample-presenter.mp4
+    python scripts/render_scripts.py Sample_video.json --out OUTPUT/sample-presenter.mp4
     python scripts/render_scripts.py <folder> --force --silent    # captions only, as before
 """
 import argparse

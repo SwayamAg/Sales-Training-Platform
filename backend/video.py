@@ -230,7 +230,7 @@ async def generate_elevenlabs_audio(text: str, voice: str = "indian", output_pat
         logger.info("ElevenLabs disabled due to earlier auth failure.")
         return None
 
-    output_path = output_path or str(Path("generated") / f"audio_{abs(hash(text))}.mp3")
+    output_path = output_path or str(settings.generated_dir / f"audio_{abs(hash(text))}.mp3")
     output = Path(output_path)
     voice_id = _resolve_voice_id(voice, settings.elevenlabs_api_key)
 

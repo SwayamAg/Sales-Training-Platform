@@ -103,3 +103,6 @@ backups/
 
 # Local tool binaries (Rhubarb Lip Sync, unzipped from its GitHub release)
 tools/
+
+# Rendered videos, scripts and the TTS cache (new output; older renders stay in generated/)
+OUTPUT/

@@ -18,8 +18,9 @@ class Settings(BaseSettings):
 
     project_root: Path = PROJECT_ROOT
     db_path: Path = SERVICE_DIR / "data" / "video_service.db"
-    # Same folder the monolith serves at /generated, so rendered previews play in the current UI
-    generated_dir: Path = PROJECT_ROOT / "generated"
+    # New renders go to OUTPUT/ (next to uploads/), the folder the monolith serves at /generated, so
+    # previews play in the current UI. Older renders stay in generated/ and are still served (media_dirs).
+    generated_dir: Path = PROJECT_ROOT / "OUTPUT"
     legacy_db_path: Path = PROJECT_ROOT / "training.db"
 
     # Render workers run in separate processes so encoding never blocks the API
@@ -49,7 +50,7 @@ class Settings(BaseSettings):
     ollama_api_key: str = Field("", validation_alias=AliasChoices("VIDEO_OLLAMA_API_KEY", "TRAINING_OLLAMA_API_KEY"))
 
     # ── Script engine: PDF -> course plan -> video.json + audio.json per video (Video_Gen.md) ──
-    scripts_dir: Path = PROJECT_ROOT / "generated" / "scripts"
+    scripts_dir: Path = PROJECT_ROOT / "OUTPUT" / "scripts"
     catalogue_path: Path = SERVICE_DIR / "catalogue.json"
     # One LLM per agent role. provider: ollama | openai (any OpenAI-compatible chat endpoint) | anthropic.
     # Empty model/endpoint/key fall back to the shared Ollama settings above (provider ollama) or the
@@ -104,6 +105,12 @@ class Settings(BaseSettings):
     presenter_margin_bottom_percent: float = 0.0  # 0: the presenter stands on the bottom edge
     rhubarb_path: str = ""  # empty: <repo>/tools/Rhubarb-Lip-Sync-*/rhubarb(.exe), then PATH
     rhubarb_recognizer: str = "pocketSphinx"  # or 'phonetic' (language-independent)
+
+    @property
+    def media_dirs(self) -> List[Path]:
+        """Where a rendered MP4 is looked up: the output folder first, then the older generated/ beside it."""
+        legacy = Path(self.generated_dir).parent / "generated"
+        return [Path(self.generated_dir)] if legacy == Path(self.generated_dir) else [Path(self.generated_dir), legacy]
 
     def init_dirs(self):
         self.db_path.parent.mkdir(parents=True, exist_ok=True)

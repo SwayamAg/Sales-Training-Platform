@@ -95,6 +95,19 @@ def wait_for(client, job_id, timeout=120):
     raise AssertionError(f"job {job_id} did not finish in {timeout}s: {job}")
 
 
+def test_new_renders_go_to_output_and_older_ones_are_still_served(ctx, monkeypatch):
+    output = ctx["tmp"] / "OUTPUT"
+    monkeypatch.setattr(settings, "generated_dir", output)
+    assert settings.media_dirs == [output, ctx["tmp"] / "generated"]
+    (ctx["tmp"] / "generated" / "asset-5001-preview.mp4").write_bytes(b"old render")
+    res = ctx["client"].get("/videos/asset-5001-preview.mp4")
+    assert res.status_code == 200 and res.content == b"old render"
+    output.mkdir(exist_ok=True)
+    (output / "asset-5001-preview.mp4").write_bytes(b"new render")
+    assert ctx["client"].get("/videos/asset-5001-preview.mp4").content == b"new render", "OUTPUT/ wins"
+    assert ctx["client"].get("/videos/asset-5002-preview.mp4").status_code == 404
+
+
 def test_health(ctx):
     data = ctx["client"].get("/health").json()
     assert data["ffmpeg_available"] and data["worker_running"] and data["pdf_service_reachable"]

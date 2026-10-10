@@ -12,8 +12,8 @@ default (`VIDEO_PRESENTER=false` turns it off). The pipeline is described in `Vi
 | ffmpeg | Comes with `imageio-ffmpeg` (already installed with moviepy). |
 | ElevenLabs (optional) | `TRAINING_ELEVENLABS_API_KEY` (or `VIDEO_ELEVENLABS_API_KEY`) in `.env`. With a key, ElevenLabs is the only voice; without one, the free edge-tts voices narrate. Optional `VIDEO_ELEVENLABS_VOICE_ID`; if empty, a female voice from the account is picked. |
 
-Try it on the sample: `python scripts/render_scripts.py Sample_video.json --out generated/sample-presenter.mp4 --debug`
-(`--debug` keeps the audio, cues and engine output in `generated/.work/`).
+Try it on the sample: `python scripts/render_scripts.py Sample_video.json --out OUTPUT/sample-presenter.mp4 --debug`
+(`--debug` keeps the audio, cues and engine output in `OUTPUT/.work/`).
 
 ## Replacing the artwork
 

@@ -707,7 +707,7 @@ def video_file_missing(asset: LearningAsset) -> bool:
     except Exception:
         url = ""
     from .config import get_settings
-    return not url or not (get_settings().generated_dir / Path(url).name).exists()
+    return not url or not any((d / Path(url).name).exists() for d in get_settings().media_dirs)
 
 
 # ── Question bank IDs ─────────────────────────────────────────────────────────

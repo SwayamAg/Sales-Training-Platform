@@ -1,7 +1,7 @@
 """Browser smoke test of the whole platform, the way a person uses it.
 
 Starts every service plus the gateway on temporary copies of the data (training.db and
-generated/ are only read), then drives the real frontend in headless Chrome: logs in through
+OUTPUT/ and generated/ are only read), then drives the real frontend in headless Chrome: logs in through
 the login form as an admin and as a learner, and opens every page each of them has. Fails
 on any JavaScript error, any server error (5xx) and any API call that reaches no route.
 
@@ -38,17 +38,18 @@ PASSWORD = "Smoke-Test-1"
 
 def start_stack(tmp: Path) -> list:
     shutil.copy(ROOT / "training.db", tmp / "training.db")
-    if (ROOT / "generated").exists():
-        shutil.copytree(ROOT / "generated", tmp / "generated", ignore=shutil.ignore_patterns(".work"))
-    for d in ("generated", "uploads", "pdf", "pdfdata"):
+    for media in ("OUTPUT", "generated"):  # new renders, and the older ones still served from generated/
+        if (ROOT / media).exists():
+            shutil.copytree(ROOT / media, tmp / media, ignore=shutil.ignore_patterns(".work", ".cache"))
+    for d in ("OUTPUT", "generated", "uploads", "pdf", "pdfdata"):
         (tmp / d).mkdir(exist_ok=True)
     db = f"sqlite:///{(tmp / 'training.db').as_posix()}"
     env = {**os.environ, "TRAINING_DATABASE_URL": db, "TRAINING_UPLOAD_DIR": str(tmp / "uploads"),
-           "TRAINING_GENERATED_DIR": str(tmp / "generated"), "UPLOAD_DIR": str(tmp / "pdf"), "DATA_DIR": str(tmp / "pdfdata"),
+           "TRAINING_GENERATED_DIR": str(tmp / "OUTPUT"), "UPLOAD_DIR": str(tmp / "pdf"), "DATA_DIR": str(tmp / "pdfdata"),
            "EMBEDDING_MODEL": "", "RERANKER_MODEL": "",  # keyword-only search: no 3 GB model load for a UI check
            "MCQ_DB_PATH": str(tmp / "mcq.db"), "MCQ_LEGACY_DB_PATH": str(tmp / "training.db"),
-           "VIDEO_DB_PATH": str(tmp / "video.db"), "VIDEO_GENERATED_DIR": str(tmp / "generated"),
-           "VIDEO_SCRIPTS_DIR": str(tmp / "generated" / "scripts"),
+           "VIDEO_DB_PATH": str(tmp / "video.db"), "VIDEO_GENERATED_DIR": str(tmp / "OUTPUT"),
+           "VIDEO_SCRIPTS_DIR": str(tmp / "OUTPUT" / "scripts"),
            "VIDEO_LEGACY_DB_PATH": str(tmp / "training.db"), "GATEWAY_DB_PATH": str(tmp / "gateway.db"),
            "ASSESSMENT_DATABASE_URL": f"sqlite:///{(tmp / 'assessment.db').as_posix()}",
            "ASSESSMENT_LEGACY_DB_PATH": str(tmp / "training.db"),

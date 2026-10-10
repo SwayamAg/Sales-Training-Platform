@@ -15,7 +15,9 @@ class Settings(BaseSettings):
     app_name: str = "Canara HSBC Life Sales Training API"
     database_url: str = Field(default=f"sqlite:///{ROOT_DIR / 'training.db'}")
     upload_dir: Path = Field(default=ROOT_DIR / "uploads")
-    generated_dir: Path = Field(default=ROOT_DIR / "generated")
+    # New output (rendered MP4s, scripts) goes to OUTPUT/, next to uploads/. Older files stay in a
+    # sibling generated/ folder and are still served from there (media_dirs).
+    generated_dir: Path = Field(default=ROOT_DIR / "OUTPUT")
     ollama_model: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_MODEL", "llama3.2"))
     ollama_mode: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_MODE", "local"))
     local_ollama_endpoint: str = Field(default_factory=lambda: os.getenv("TRAINING_LOCAL_OLLAMA_ENDPOINT", "http://127.0.0.1:11434/api/chat"))
@@ -27,6 +29,12 @@ class Settings(BaseSettings):
     # and kept in .auth_secret at the project root (see backend/auth.py).
     auth_secret: str = Field(default_factory=lambda: os.getenv("TRAINING_AUTH_SECRET", ""))
     core_auth_url: str = Field(default_factory=lambda: os.getenv("TRAINING_CORE_AUTH_URL", "http://127.0.0.1:8001"))
+
+    @property
+    def media_dirs(self) -> list:
+        """Where rendered media is looked up: the output folder first, then the older generated/ beside it."""
+        legacy = self.generated_dir.parent / "generated"
+        return [self.generated_dir] if legacy == self.generated_dir else [self.generated_dir, legacy]
 
 
 @lru_cache

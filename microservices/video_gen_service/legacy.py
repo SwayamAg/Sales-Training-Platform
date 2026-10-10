@@ -15,7 +15,7 @@ def legacy_output_name(asset_id: int) -> str:
     return f"asset-{asset_id}-preview.mp4"
 
 
-def rerender_legacy(db_path: Path, generated_dir: Path, store: JobStore, asset_ids: List[int],
+def rerender_legacy(db_path: Path, media_dirs: List[Path], store: JobStore, asset_ids: List[int],
                     only_missing: bool, dry_run: bool) -> Dict[str, Any]:
     if not db_path.is_file():
         raise FileNotFoundError(f"Legacy database not found at {db_path}")
@@ -33,7 +33,7 @@ def rerender_legacy(db_path: Path, generated_dir: Path, store: JobStore, asset_i
             continue
         report["scanned"] += 1
         name = legacy_output_name(asset_id)
-        if only_missing and (generated_dir / name).is_file():
+        if only_missing and any((Path(d) / name).is_file() for d in media_dirs):
             report["skipped_existing"].append(asset_id)
             continue
         try:

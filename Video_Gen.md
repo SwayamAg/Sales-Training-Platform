@@ -21,7 +21,7 @@
 | Output contracts: `VideoSpec` and `AudioScript` models + JSON Schemas, matching the two samples | **Done** 8 Oct |
 | Step 3b: validator (schemas, cross-file sync rules, asset/element catalogue, number agreement, pace) | **Done** 8 Oct |
 | Step 7: reviewer agent, script gate (7A) and course check (7D), re-triggering the planner or script agent | **Done** 8 Oct |
-| Delivery: store both files with the asset ("Script Ready"), write them to `generated/scripts/`, serve `GET /scripts/...` | **Done** 8 Oct |
+| Delivery: store both files with the asset ("Script Ready"), write them to `OUTPUT/scripts/`, serve `GET /scripts/...` | **Done** 8 Oct |
 | Gateway wiring (upload → plan → one asset per finished script) | **Done** 8 Oct |
 | Tests for the script engine (contracts, validator, numbers, offline course, fake-model review loop) | **Done** 8 Oct |
 | Models only: courses default to `engine: llm`; a model that gives no usable answer costs a review round, then fails that video (no template text) | **Done** 8 Oct |
@@ -90,7 +90,7 @@ flowchart TD
     OK --> OUT
     NR --> OUT
     subgraph OUTS["Outputs per video"]
-        OUT["video.json + audio.json"] --> FILES[("generated/scripts/{policy}/{course}/<br/>m{m}-v{v}.video.json / .audio.json")]
+        OUT["video.json + audio.json"] --> FILES[("OUTPUT/scripts/{policy}/{course}/<br/>m{m}-v{v}.video.json / .audio.json")]
         OUT --> API["GET /scripts/{video_id}/video.json<br/>GET /scripts/{video_id}/audio.json"]
         OUT --> ASSET["Gateway → monolith asset<br/>'Needs Review', render_status 'Script Ready'<br/>+ trainer script"]
         ASSET --> PREV["Preview render: POST /videos/render-script<br/>(render job, synced back as 'Preview Ready')"]
@@ -280,7 +280,7 @@ The validator checks both files against JSON Schemas (`VideoSpec` and `AudioScri
 ### Where the outputs go
 
 - **Stored with the video asset.** Each planned video is still one `video_package` asset in the monolith, created through `/api/internal/assets/modules`. Its package body holds `video_spec` and `audio_script`, plus the plan entry and the review report, and its status is "Needs Review". It starts as `render_status` "Script Ready"; the gateway then queues the interim preview render, and once the MP4 is drawn the asset shows "Preview Ready" (silent, narration as captions).
-- **As files:** `generated/scripts/{policy_id}/{course_id}/m{module}-v{video}.video.json` and `.audio.json`.
+- **As files:** `OUTPUT/scripts/{policy_id}/{course_id}/m{module}-v{video}.video.json` and `.audio.json`.
 - **Through the API:** video_gen_service serves `GET /scripts/{video_id}` (both files), `GET /scripts/{video_id}/video.json` and `/audio.json` (each file as-is) and `GET /scripts?policy_id=` (a policy's latest course), so the other pipeline can pull them.
 - **When the other pipeline finishes**, it posts the rendered MP4 back: `POST /videos/{video_id}/rendered`, a later addition (not built yet). Until then "Re-render" on a script asset draws the interim preview again with `vector-anim-engine` (never the old slide renderer). The existing `asset-{id}-preview.mp4` flow and `sync_renders` then show it in the UI with no frontend change.
 
@@ -317,7 +317,7 @@ The scripts-only engine is built in `microservices/video_gen_service/`. Real run
 | `GET /contracts/video-spec`, `/audio-script`, `/catalogue` | The JSON Schemas and the catalogue |
 | `POST /videos/render-script` `{video_spec, asset_id?, output_name?}` | Queues the interim preview render; 422 if the script has a blocker |
 
-Files are also written to `generated/scripts/{policy_id}/{course_id}/m{module}-v{video}.video.json` and `.audio.json`.
+Files are also written to `OUTPUT/scripts/{policy_id}/{course_id}/m{module}-v{video}.video.json` and `.audio.json`.
 
 **Configuration** (`.env`, prefix `VIDEO_`):
 
@@ -358,12 +358,13 @@ Until the later pipeline exists, each finished script is drawn into an MP4 by th
 - **Render:** `npx ts-node scripts/render.ts` inside the engine folder, in the existing render worker (job queue, progress, `sync_renders`). About 30–60 s per video; the MP4's length matches the script's timeline (59.5 s planned → 59.56 s rendered).
 - **What the admin sees:** "Preview Ready" with `audio_status` "Narration Ready", and the presenter in the corner. Re-render redraws it. If the engine is not installed the job fails with "vector-anim-engine is not installed"; if Rhubarb is missing it fails at once with install steps.
 - **Narration and presenter (10 Oct, POC, free apart from ElevenLabs):** `renderer.render_script` runs, in order:
-  1. **Narrator** (`narration.py`, `elevenlabs.py`): one clip per narration segment. The ElevenLabs key is re-read from the environment and `.env` on every job; with a key, ElevenLabs (`/with-timestamps`, `eleven_multilingual_v2`) is the only voice and an error fails the job (no mixed voices); with no key, edge-tts → SAPI → silence. Clips are cached in `generated/.cache/tts/` by hash of text, voice, model and settings.
+  1. **Narrator** (`narration.py`, `elevenlabs.py`): one clip per narration segment. The ElevenLabs key is re-read from the environment and `.env` on every job; with a key, ElevenLabs (`/with-timestamps`, `eleven_multilingual_v2`) is the only voice and an error fails the job (no mixed voices); with no key, edge-tts → SAPI → silence. Clips are cached in `OUTPUT/.cache/tts/` by hash of text, voice, model and settings.
   2. **Fit:** speech starts 0.25 s into its scene; a scene is lengthened (to the next 0.5 s) only when its speech plus 0.35 s does not fit. Speech is never cut or sped up.
   3. **Engine render** of the re-timed script. Each faded scene is padded by its 0.4 s fade (`align_transitions`), because the engine starts every scene a fade early, which otherwise drifts 2 s ahead of the voice by scene 6. Elements in the presenter's corner move to `center_right`.
   4. **Lip-sync:** Rhubarb Lip Sync 1.14 (`tools/`, MIT) on each clip, with its text as dialog, giving mouth shapes A–H, X.
   5. **Presenter** (`presenter/rig.py`): sprite layers drawn per frame (idle sway, breathing, seeded blinks, mouth from cues, greeting / explaining / emphasis / closing gestures), streamed as RGBA into **one ffmpeg pass** that overlays it bottom-right (18 % of the width) and adds the narration track. H.264 + AAC, cut to the timeline's length.
-- Settings: `VIDEO_NARRATE_SCRIPTS`, `VIDEO_ELEVENLABS` (auto/off), `VIDEO_ELEVENLABS_VOICE_ID`, `VIDEO_PRESENTER`, `VIDEO_PRESENTER_WIDTH_PERCENT`, `VIDEO_PRESENTER_MARGIN_*_PERCENT`, `VIDEO_RHUBARB_PATH`, `VIDEO_RHUBARB_RECOGNIZER`. CLI: `python scripts/render_scripts.py Sample_video.json --out generated/sample-presenter.mp4` (`--silent`, `--no-presenter`, `--debug`).
+- Output: every new render, script and cached clip is written to `OUTPUT/` (next to `uploads/`), still served at the `/generated/` URL. Older renders stay in `generated/` and are served from there until re-rendered.
+- Settings: `VIDEO_NARRATE_SCRIPTS`, `VIDEO_ELEVENLABS` (auto/off), `VIDEO_ELEVENLABS_VOICE_ID`, `VIDEO_PRESENTER`, `VIDEO_PRESENTER_WIDTH_PERCENT`, `VIDEO_PRESENTER_MARGIN_*_PERCENT`, `VIDEO_RHUBARB_PATH`, `VIDEO_RHUBARB_RECOGNIZER`. CLI: `python scripts/render_scripts.py Sample_video.json --out OUTPUT/sample-presenter.mp4` (`--silent`, `--no-presenter`, `--debug`).
 - **Engine fixes made to get it running:**
   - broken template strings in `src/schemas/index.ts` and `src/engine/validator/index.ts`;
   - `registerRoot` in `src/video/index.ts`;
@@ -479,7 +480,7 @@ Admin uploads PDF
        [3] Grounding check: narration figures, metric values and on-screen text must exist in the PDF
        [3b] Validator: schemas + cross-file sync rules + catalogue ─ fail → back to [2]
        [7A] Reviewer, script gate ──── fail → back to [2] (or [1] if the plan entry is the problem)
-       → video.json + audio.json stored with the asset ("Script Ready"), in generated/scripts/, and served by the API
+       → video.json + audio.json stored with the asset ("Script Ready"), in OUTPUT/scripts/, and served by the API
        → interim preview: vector-anim-engine draws a silent MP4 with captions ("Preview Ready")
   → [7D] Reviewer, course check: coverage and overlap across the whole plan → [1]
   → hand-off: the other pipeline pulls the files, renders, records the narration, enforces timestamps
@@ -500,7 +501,7 @@ Admin uploads PDF
        [5] Video API: one clip per shot, at least as long as its slot, then trimmed to it (async, polled)
        [6] Compose (ffmpeg): everything placed at its timeline time; overlays locked to the spoken cue words
        [7C] Reviewer, final video gate ─ fail → redo only what failed: clips [5], overlays/timing [6], audio [4], text [2]
-       → generated/asset-{id}-preview.mp4  (same name and URL as today)
+       → OUTPUT/asset-{id}-preview.mp4  (same name and URL as today)
   → [7D] Reviewer, course check (once every video is done): coverage and overlap across the whole plan → [1]
   → gateway copies the result into the monolith asset ("Needs Review") (existing sync_renders)
 ```
@@ -590,7 +591,7 @@ The result: a keyword appears on screen exactly as the narrator says it, over a 
 - Place everything by the timeline: each clip cut to its shot's `start–end` (speed changed by at most ±10%, never visibly looped), each shot's audio at its `start`, and transitions at shot boundaries.
 - Burn in each overlay (lower third) at the **actual** time its cue word is spoken, held for `hold_seconds`. Also add a small module/video title card and the footer brand line.
 - Check that the output's duration equals the timeline's `total_seconds` (±0.1 s).
-- Join the shots and write the file atomically to `generated/asset-{id}-preview.mp4`.
+- Join the shots and write the file atomically to `OUTPUT/asset-{id}-preview.mp4`.
 - Reuse `concat`, `probe_duration` and `ffmpeg_exe`.
 
 ### 7. Reviewer agent (validator) and re-triggering
