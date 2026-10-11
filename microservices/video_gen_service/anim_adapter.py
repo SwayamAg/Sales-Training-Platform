@@ -170,7 +170,7 @@ def to_engine_project(video: Dict[str, Any], captions: bool = True, align_transi
                     anim["from"] = float(a["from"])
             animations.append(anim)
         segment = segments[k] if k < len(segments) else None
-        if captions and segment and "caption" not in ids and not any(e["position"] == "bottom_center" for e in elements):
+        if captions and segment and "caption" not in ids:
             elements.append({"id": "caption", "type": "text", "text": segment["text"][:300], "style": "caption",
                              "position": "bottom_center", "layer": 4})
             animations.append({"target": "caption", "action": "fadeIn", "start": 0, "duration": 0.4, "easing": "easeOut"})

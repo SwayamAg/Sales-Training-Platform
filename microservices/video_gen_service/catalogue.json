@@ -1,6 +1,40 @@
 {
   "version": "2.0",
+  "themes": ["insurance_professional", "insurance_training"],
   "assets": {
+    "family_01": {"tags": ["family", "household", "dependents", "dependent", "nominee", "beneficiary", "loved ones", "children"], "type": "illustration", "category": "customer"},
+    "advisor_01": {"tags": ["advisor", "agent", "consultant", "sales", "professional", "representative", "expert"], "type": "illustration", "category": "sales_advisor"},
+    "family_father": {"tags": ["father", "man", "husband", "earner", "policyholder", "customer", "life assured", "proposer", "breadwinner"], "type": "illustration", "category": "customer"},
+    "family_mother": {"tags": ["mother", "woman", "wife", "spouse", "customer", "policyholder"], "type": "illustration", "category": "customer"},
+    "family_child": {"tags": ["child", "children", "kid", "education", "son", "daughter", "minor"], "type": "illustration", "category": "customer"},
+    "shield_01": {"tags": ["shield", "protection", "insurance", "cover", "coverage", "security", "safety", "death benefit", "sum assured", "guarantee", "guaranteed"], "type": "icon", "category": "protection"},
+    "money_01": {"tags": ["money", "income", "premium", "premiums", "savings", "payout", "benefit", "bonus", "maturity", "returns", "amount", "fund", "loan", "tax", "cash"], "type": "icon", "category": "financial"},
+    "house_01": {"tags": ["home", "house", "home loan", "property", "household expenses", "real estate", "mortgage"], "type": "icon", "category": "property"},
+    "hospital_01": {"tags": ["hospital", "health", "medical", "clinic", "critical illness", "treatment", "doctor", "healthcare"], "type": "icon", "category": "health"},
+    "calendar_01": {"tags": ["calendar", "date", "term", "duration", "period", "annual", "monthly", "schedule", "deadline", "grace period"], "type": "icon", "category": "generic"},
+    "education_01": {"tags": ["education", "college", "school", "university", "tuition", "degree", "graduation", "study", "learning", "child future"], "type": "icon", "category": "education"},
+    "retirement_01": {"tags": ["retirement", "pension", "old age", "senior", "golden years", "post retirement", "annuity"], "type": "icon", "category": "generic"},
+    "document_01": {"tags": ["document", "policy", "contract", "terms", "form", "certificate", "paperwork", "agreement"], "type": "icon", "category": "generic"},
+    "car_01": {"tags": ["car", "vehicle", "automobile", "motor", "transport", "drive", "accident"], "type": "icon", "category": "property"},
+    "risk_01": {"tags": ["risk", "danger", "uncertainty", "hazard", "threat", "liability", "gap", "vulnerability"], "type": "icon", "category": "generic"},
+    "calculator_01": {"tags": ["calculator", "calculation", "calculate", "math", "estimate", "compute", "formula", "gap calculation"], "type": "icon", "category": "financial"},
+    "chart_01": {"tags": ["chart", "bar chart", "graph", "statistics", "analytics", "trends", "comparison", "data"], "type": "icon", "category": "financial"},
+    "heart_01": {"tags": ["heart", "life", "vital", "health", "wellness", "care", "pulse", "wellbeing"], "type": "icon", "category": "health"},
+    "umbrella_01": {"tags": ["umbrella", "protection", "cover", "safety net", "emergency", "shelter", "financial cover"], "type": "icon", "category": "protection"},
+    "coin_01": {"tags": ["coin", "coins", "wealth", "rupee", "currency", "savings", "accumulation", "corpus"], "type": "icon", "category": "financial"},
+    "growth_01": {"tags": ["growth", "compounding", "investment", "returns", "wealth creation", "appreciation", "rise", "increase"], "type": "icon", "category": "financial"},
+    "lightbulb_01": {"tags": ["lightbulb", "idea", "tip", "insight", "solution", "strategy", "smart", "recommendation"], "type": "icon", "category": "generic"},
+    "target_01": {"tags": ["target", "goal", "objective", "milestone", "focus", "aim", "future goal", "financial goal"], "type": "icon", "category": "generic"},
+    "handshake_01": {"tags": ["handshake", "agreement", "deal", "partnership", "trust", "commitment", "sales closing", "client relationship"], "type": "icon", "category": "generic"},
+    "clock_01": {"tags": ["clock", "time", "hour", "waiting period", "grace period", "prompt", "timely", "delay"], "type": "icon", "category": "generic"},
+    "piggybank_01": {"tags": ["piggybank", "piggy bank", "savings", "save", "pocket money", "nest egg", "budget", "deposit"], "type": "icon", "category": "financial"},
+    "trophy_01": {"tags": ["trophy", "success", "achievement", "award", "win", "milestone", "top performer", "financial security"], "type": "icon", "category": "generic"},
+    "checklist_01": {"tags": ["checklist", "list", "check", "requirements", "eligibility", "documents needed", "steps", "tasks"], "type": "icon", "category": "generic"},
+    "graph_up_01": {"tags": ["graph up", "line chart", "market performance", "fund growth", "upward trend", "compounding returns"], "type": "icon", "category": "financial"},
+    "lock_01": {"tags": ["lock", "locked", "security", "secure", "locked in", "guaranteed returns", "capital protection"], "type": "icon", "category": "protection"},
+    "star_01": {"tags": ["star", "feature", "key highlight", "rating", "top choice", "recommended", "priority"], "type": "icon", "category": "generic"}
+  },
+  "asset_categories": {
     "illustrations": ["family_01", "advisor_01", "family_father", "family_mother", "family_child"],
     "icons": [
       "shield_01", "money_01", "house_01", "hospital_01", "calendar_01",
@@ -21,15 +55,38 @@
     "center_left", "center", "center_right",
     "bottom_left", "bottom_center", "bottom_right"
   ],
-  "animation_actions": [
-    "fadeIn", "fadeOut", "scale", "pulse", "shake",
-    "counter", "draw", "move", "highlight",
-    "cameraZoom", "cameraPan"
-  ],
+  "styles": ["heading", "title", "subtitle", "body", "caption", "label", "highlight"],
+  "actions": {
+    "fadeIn": [],
+    "fadeOut": [],
+    "scale": ["from", "to"],
+    "move": ["to"],
+    "counter": ["from", "to"],
+    "pulse": [],
+    "highlight": [],
+    "shake": [],
+    "draw": []
+  },
   "text_styles": ["title", "subtitle", "body", "caption", "label", "highlight"],
   "callout_variants": ["info", "warning", "success", "danger"],
   "chart_types": ["bar", "line", "donut", "progress", "comparison"],
   "transition_types": ["fade", "wipe", "slide", "zoom", "blur"],
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "audio": {
+    "audiences": ["life_insurance_salesperson"],
+    "languages": ["en-IN"],
+    "styles": ["professional_friendly"],
+    "tones": ["conversational"],
+    "paces": {
+      "slow": [1.6, 2.4],
+      "moderate": [2.0, 3.0],
+      "fast": [2.6, 3.4]
+    }
+  },
   "limits": {
     "max_elements_per_scene": 15,
     "max_animations_per_scene": 30,

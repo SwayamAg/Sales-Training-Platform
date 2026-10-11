@@ -172,8 +172,11 @@ class CourseEngine:
         entry = row["plan_entry"]
         request = course["request"] or {}
         cat = load_catalogue(settings.catalogue_path)
-        video = {"video_id": f"{scriptwriter.slug(course['title'] or 'course')[:40]}_m{row['module_index']}_v{row['video_index']}",
+        vtype = row.get("video_type") or entry.get("video_type", "regular")
+        rtopic = row.get("remedial_topic") or entry.get("remedial_topic")
+        video = {"video_id": f"{scriptwriter.slug(course['title'] or 'course')[:40]}_m{row['module_index']}_v{row['video_index']}_{vtype}",
                  "title": entry["title"], "course_title": course["title"] or "", "module_title": entry.get("module_title", ""),
+                 "video_type": vtype, "remedial_topic": rtopic,
                  "keywords": entry["keywords"], "key_points": entry.get("key_points") or [], "target_seconds": entry["target_seconds"]}
         self.store.update_video(video_id, status="running", error=None)
         passages = await self._passages(course["document_id"], entry, chunks)
@@ -227,9 +230,15 @@ class CourseEngine:
     def _write_files(self, course: Dict[str, Any], row: Dict[str, Any], video_json, audio_json) -> None:
         folder = Path(settings.scripts_dir) / str(course.get("policy_id") or course["document_id"]) / course["id"]
         folder.mkdir(parents=True, exist_ok=True)
+        vtype = row.get("video_type") or (row.get("plan_entry") or {}).get("video_type", "regular")
         stem = f"m{row['module_index']}-v{row['video_index']}"
+        if vtype == "remedial":
+            stem += "-remedial"
         (folder / f"{stem}.video.json").write_text(json.dumps(video_json, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         (folder / f"{stem}.audio.json").write_text(json.dumps(audio_json, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if row.get("id"):
+            (folder / f"{row['id']}.video.json").write_text(json.dumps(video_json, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            (folder / f"{row['id']}.audio.json").write_text(json.dumps(audio_json, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     async def rerun_video(self, video_id: str) -> None:
         """An admin asked for one video's script again."""

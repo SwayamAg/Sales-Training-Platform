@@ -19,10 +19,14 @@ def _engine(request: Request) -> CourseEngine:
 
 def video_summary(v: dict) -> dict:
     last = (v.get("review") or [None])[-1] or {}
+    plan_entry = v.get("plan_entry") or {}
+    vtype = v.get("video_type") or plan_entry.get("video_type", "regular")
+    rtopic = v.get("remedial_topic") or plan_entry.get("remedial_topic")
     return {"video_id": v["id"], "course_id": v["course_id"], "module_index": v["module_index"], "video_index": v["video_index"],
-            "title": v["title"], "status": v["status"], "attempts": v["attempts"], "engine": v["engine"], "error": v["error"],
+            "title": v["title"], "video_type": vtype, "remedial_topic": rtopic,
+            "status": v["status"], "attempts": v["attempts"], "engine": v["engine"], "error": v["error"],
             "duration_seconds": ((v.get("video_json") or {}).get("project") or {}).get("duration"),
-            "keywords": (v.get("plan_entry") or {}).get("keywords"), "review_passed": last.get("passed"),
+            "keywords": plan_entry.get("keywords"), "review_passed": last.get("passed"),
             "video_json_url": f"/scripts/{v['id']}/video.json" if v.get("video_json") else None,
             "audio_json_url": f"/scripts/{v['id']}/audio.json" if v.get("audio_json") else None,
             "updated_at": v["updated_at"]}
@@ -75,7 +79,8 @@ async def script_course(course_id: str, request: Request):
 
 
 @router.get("/scripts")
-async def list_scripts(request: Request, course_id: Optional[str] = None, policy_id: Optional[int] = None):
+async def list_scripts(request: Request, course_id: Optional[str] = None, policy_id: Optional[int] = None,
+                       video_type: Optional[str] = Query(None, description="Filter by regular or remedial")):
     """Video scripts of a course, or of a policy's latest course."""
     engine = _engine(request)
     if not course_id and policy_id is not None:
@@ -83,7 +88,8 @@ async def list_scripts(request: Request, course_id: Optional[str] = None, policy
         course_id = latest[0]["id"] if latest else None
     if not course_id:
         raise HTTPException(status_code=400, detail="Give a course_id, or a policy_id that has a course.")
-    return [video_summary(v) for v in engine.store.videos(course_id)]
+    videos = engine.store.videos(course_id, video_type=video_type)
+    return [video_summary(v) for v in videos]
 
 
 @router.get("/scripts/{video_id}")

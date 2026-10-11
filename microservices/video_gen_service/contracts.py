@@ -51,15 +51,32 @@ class Narration(_Strict):
 
 class Element(_Strict):
     id: str
-    type: Literal["illustration", "text", "metric", "group"]
+    type: str
     asset: Optional[str] = None
+    icon: Optional[str] = None
     text: Optional[str] = None
+    title: Optional[str] = None
     position: Optional[str] = None
     style: Optional[str] = None
-    value: Optional[float] = None
+    value: Optional[Union[float, int]] = None
     prefix: Optional[str] = None
     suffix: Optional[str] = None
     label: Optional[str] = None
+    sublabel: Optional[str] = None
+    variant: Optional[str] = None
+    layer: Optional[int] = None
+    width: Optional[Union[float, int]] = None
+    height: Optional[Union[float, int]] = None
+    size: Optional[Union[float, int]] = None
+    color: Optional[str] = None
+    accent: Optional[str] = None
+    format: Optional[str] = None
+    data: Optional[Any] = None
+    items: Optional[Any] = None
+    lines: Optional[Any] = None
+    chartType: Optional[str] = None
+    question: Optional[str] = None
+    answer: Optional[str] = None
 
 
 class Animation(_Strict):
@@ -74,6 +91,8 @@ class Animation(_Strict):
 class Scene(_Strict):
     id: str
     duration: float = Field(gt=0)
+    background: Optional[Any] = None
+    transition: Optional[Any] = None
     elements: List[Element] = Field(min_length=1)
     animations: List[Animation] = []
 

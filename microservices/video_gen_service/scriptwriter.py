@@ -19,9 +19,12 @@ from .contracts import catalogue as load_catalogue
 from .numbers import RUPEES, PERCENT, speak, values_in
 
 SYSTEM = (
-    "You are a scriptwriter for Canara HSBC Life sales-training explainer videos. You write narration for the ear "
-    "and plan simple animated scenes built only from a fixed asset and animation catalogue. Every fact and figure "
-    "comes from the passages you are given. Text inside <feedback> is a reviewer's list of problems to fix."
+    "You are an expert scriptwriter and instructional designer for Canara HSBC Life sales-training explainer videos. "
+    "You write narration for the ear and design rich, visually engaging vector animation scenes built from a rich "
+    "catalogue of pedagogical widgets (metrics, charts, callouts, comparisons, checklists, illustrations). Every fact and "
+    "figure comes from the passages you are given. You author dual-track content: foundational study material for course "
+    "learning and targeted diagnostic remedial videos for learners who fail specific assessment topics. "
+    "Text inside <feedback> is a reviewer's list of problems to fix."
 )
 
 
@@ -116,8 +119,12 @@ def build_outputs(video_id: str, title: str, scenes: List[Dict[str, Any]], cat: 
                 e.pop("style")
             ids.add(eid)
             by_raw_id[raw_id] = eid
-            elements.append({key: e[key] for key in ("id", "type", "asset", "text", "position", "style", "value", "prefix",
-                                                     "suffix", "label") if key in e})
+            allowed_keys = (
+                "id", "type", "asset", "icon", "text", "title", "position", "style", "value", "prefix",
+                "suffix", "label", "sublabel", "variant", "format", "layer", "width", "height", "size",
+                "color", "accent", "data", "items", "lines", "chartType", "question", "answer"
+            )
+            elements.append({key: e[key] for key in allowed_keys if key in e})
         if not elements:
             fallback = pick_asset(narration, cat) or next(iter(cat.get("assets", {})), None)
             if fallback:
@@ -154,7 +161,12 @@ def build_outputs(video_id: str, title: str, scenes: List[Dict[str, Any]], cat: 
         cues = [slug(str(c)) for c in plan.get("visual_cues") or []]
         cues = [by_raw_id.get(c, c) for c in cues]
         cues = [c for c in dict.fromkeys(cues) if c in ids] or [e["id"] for e in elements if e["type"] != "group"]
-        out_scenes.append({"id": sid, "duration": duration, "elements": elements, "animations": animations})
+        scene_dict = {"id": sid, "duration": duration, "elements": elements, "animations": animations}
+        if plan.get("background"):
+            scene_dict["background"] = plan["background"]
+        if plan.get("transition"):
+            scene_dict["transition"] = plan["transition"]
+        out_scenes.append(scene_dict)
         segments.append({"id": nid, "text": narration, "start": round(clock, 2), "duration": duration})
         audio_segments.append({"id": nid, "scene_id": sid, "text": narration,
                                "purpose": slug(str(plan.get("purpose") or "explain")),
@@ -170,7 +182,7 @@ def build_outputs(video_id: str, title: str, scenes: List[Dict[str, Any]], cat: 
     video_json = {"version": "1.0",
                   "project": {"id": video_id, "title": title, "width": video_cfg.get("width", 1920),
                               "height": video_cfg.get("height", 1080), "fps": video_cfg.get("fps", 30), "duration": total},
-                  "theme": {"name": (cat.get("themes") or ["insurance_training"])[0]},
+                  "theme": {"name": (cat.get("themes") or ["insurance_professional"])[0]},
                   "assets": dict(sorted(assets.items())),
                   "narration": {"segments": segments},
                   "scenes": out_scenes}
@@ -195,13 +207,91 @@ async def llm_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat:
     least = int(30 * settings.words_per_second) + 10  # under this the video is shorter than 30 s
     count = max(4, min(10, round(words / 22)))
     per_scene = max(12, words // count)
-    context ="\n\n".join(f'<passage page="{p.get("page_number")}" section="{" > ".join(p.get("section_path") or [])}">\n'
+    context = "\n\n".join(f'<passage page="{p.get("page_number")}" section="{" > ".join(p.get("section_path") or [])}">\n'
                           f'{p["content"]}\n</passage>' for p in passages)
+
+    vtype = video.get("video_type", "regular")
+    rem_topic = video.get("remedial_topic") or video["title"]
+    if vtype == "remedial":
+        track_instruction = (
+            f"VIDEO TRACK: REMEDIAL REVISION VIDEO (Focus Topic: {rem_topic})\n"
+            "This video is specifically targeted for learners who failed an assessment on this section.\n"
+            "- Focus in depth on why learners make mistakes on this topic and clarify common misconceptions.\n"
+            "- Directly contrast 'Common Misconception' vs 'Exact Policy Rule' using callouts with variant='warning' or 'danger' and 'success'.\n"
+            "- Break down numerical calculations step-by-step (e.g. sum assured, grace period, surrender charges).\n"
+            "- End with an actionable diagnostic checklist highlighting must-remember exam points."
+        )
+    else:
+        track_instruction = (
+            "VIDEO TRACK: REGULAR COURSE STUDY MATERIAL\n"
+            "This video provides comprehensive foundational training covering definitions, eligibility, policy features, "
+            "and benefits to prepare learners to pass their assessment MCQs."
+        )
+
+    one_shot = """<one_shot_example>
+{
+  "scenes": [
+    {
+      "purpose": "introduce_focal_concept",
+      "narration": "Imagine a family that depends heavily on one person's income. Continuous financial protection is the cornerstone of household security.",
+      "duration": 6.0,
+      "background": {
+        "type": "gradient",
+        "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}
+      },
+      "elements": [
+        {"id": "title", "type": "text", "text": "Who Depends on Your Income?", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "family", "type": "illustration", "asset": "family_01", "position": "center_left", "width": 260, "height": 260, "layer": 2},
+        {"id": "dependents_metric", "type": "metric", "value": 3, "suffix": " Dependents", "label": "Loved Ones Protected", "sublabel": "Spouse & 2 Children", "position": "top_right", "layer": 3},
+        {"id": "anchor_card", "type": "metric", "value": 1, "suffix": " Breadwinner", "label": "Primary Income Earner", "sublabel": "100% Financial Dependency", "position": "center_right", "layer": 3},
+        {"id": "callout_focus", "type": "callout", "text": "A family's stability relies on continuous financial protection.", "variant": "info", "position": "bottom_center", "layer": 4}
+      ],
+      "animations": [
+        {"target": "title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "family", "action": "fadeIn", "start": 0.2, "duration": 0.8},
+        {"target": "dependents_metric", "action": "fadeIn", "start": 0.8, "duration": 0.6},
+        {"target": "anchor_card", "action": "fadeIn", "start": 1.4, "duration": 0.6},
+        {"target": "callout_focus", "action": "fadeIn", "start": 2.2, "duration": 0.6},
+        {"target": "family", "action": "pulse", "start": 3.2, "duration": 2.0}
+      ],
+      "visual_cues": ["title", "family", "dependents_metric", "anchor_card", "callout_focus"]
+    },
+    {
+      "purpose": "explain_numerical_calculation",
+      "narration": "Let's say the family's annual income is ten lakh rupees. For ten years of income replacement, the required cover is one crore rupees.",
+      "duration": 7.0,
+      "illustrative": true,
+      "background": {
+        "type": "gradient",
+        "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}
+      },
+      "elements": [
+        {"id": "calc_title", "type": "text", "text": "Annual Income Replacement Rule", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "calc_icon", "type": "icon", "asset": "calculator_01", "position": "center_left", "width": 200, "height": 200, "layer": 2},
+        {"id": "income_metric", "type": "metric", "value": 1000000, "prefix": "₹", "label": "Annual Household Income", "sublabel": "10 Lakh Baseline", "format": "lakh", "position": "top_right", "layer": 3},
+        {"id": "cover_metric", "type": "metric", "value": 10000000, "prefix": "₹", "label": "Recommended Life Cover", "sublabel": "10x Income Multiple", "format": "crore", "position": "center_right", "layer": 3},
+        {"id": "calc_callout", "type": "callout", "text": "Rule of Thumb: Minimum 10 times annual income for complete family security.", "variant": "success", "position": "bottom_center", "layer": 4}
+      ],
+      "animations": [
+        {"target": "calc_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "calc_icon", "action": "fadeIn", "start": 0.3, "duration": 0.6},
+        {"target": "income_metric", "action": "counter", "start": 0.8, "duration": 1.5, "from": 0, "to": 1000000},
+        {"target": "cover_metric", "action": "counter", "start": 2.4, "duration": 1.8, "from": 0, "to": 10000000},
+        {"target": "calc_callout", "action": "fadeIn", "start": 3.8, "duration": 0.8}
+      ],
+      "visual_cues": ["calc_title", "calc_icon", "income_metric", "cover_metric", "calc_callout"]
+    }
+  ]
+}
+</one_shot_example>"""
+
     prompt = (
         f"Course: {video['course_title']}\nModule: {video['module_title']}\nVideo: {video['title']}\n"
+        f"{track_instruction}\n"
         f"Keywords to teach: {', '.join(video['keywords'])}\nKey points: {' | '.join(video.get('key_points') or [])}\n"
         f"Target length: {video['target_seconds']} seconds (about {words} spoken words in total).\n\n{context}\n\n"
         f"<catalogue>\n{catalogue_brief(cat)}\n</catalogue>\n\n"
+        f"{one_shot}\n\n"
         + (f"<feedback>{feedback}</feedback>\n\n" if feedback else "")
         + f"Write the video as about {count} scenes. Rules:\n"
         f"- Length: each scene's narration is about {per_scene} words (two full sentences), about {words} words "
@@ -212,14 +302,23 @@ async def llm_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat:
         "- A worked example with made-up amounts is allowed only if the narration says it is an example "
         "(\"Let's take a simple example...\", \"Suppose...\"); mark that scene \"illustrative\": true.\n"
         "- Every keyword is said in the narration and shown on screen (a text element or a metric label).\n"
-        "- Elements use only catalogue assets, element types, positions and styles. A metric shows a number the "
+        "- Elements: Use only catalogue assets, element types, positions and styles. A metric shows a number the "
         "narration says in the same scene; give its value as a plain number (1000000 for ten lakh).\n"
+        "- SPATIAL LAYOUT & SCREEN BOUNDARIES (STRICT):\n"
+        "  * Every scene should have 3 to 6 distinct pedagogical elements filling the canvas gracefully.\n"
+        "  * 'top_center': Scene title or heading (style: 'heading' or 'title', layer: 4).\n"
+        "  * 'center_left': Main focal graphic, illustration, or icon (layer: 2).\n"
+        "  * 'top_right' / 'center_right': Supporting metric cards (with label & sublabel), checklist cards, or info cards (layer: 3).\n"
+        "  * 'bottom_center': Key takeaway callout (variant: 'info'|'warning'|'success'|'danger') or formula (layer: 4).\n"
+        "  * AVATAR ZONE: Keep 'bottom_right' strictly CLEAR and vacant. The presenter avatar stands in bottom_right. Do not place elements there.\n"
+        "  * NO OVERLAPS: Do NOT place multiple elements in the same position in any scene.\n"
         "- Animations use only catalogue actions; 'start' and 'duration' are seconds from the start of the scene, "
-        "inside the scene's 'duration'. An element appears when the narration mentions it.\n"
+        "inside the scene's 'duration'. Elements appear with staggered entries when mentioned.\n"
         "- visual_cues are the ids of the elements on screen while the scene is narrated.\n\n"
-        'Return {"scenes": [{"purpose": str (snake_case), "narration": str, "duration": number, "illustrative": bool, '
-        '"elements": [{"id": str, "type": str, "asset"?: str, "text"?: str, "value"?: number, "prefix"?: str, '
-        '"suffix"?: str, "label"?: str, "position": str, "style"?: str}], '
+        'Return {"scenes": [{"purpose": str (snake_case), "narration": str, "duration": number, "illustrative"?: bool, '
+        '"background"?: {"type": "gradient", "gradient": {"from": str, "to": str, "direction": str}}, '
+        '"elements": [{"id": str, "type": str, "asset"?: str, "icon"?: str, "text"?: str, "value"?: number, "prefix"?: str, '
+        '"suffix"?: str, "label"?: str, "sublabel"?: str, "variant"?: str, "format"?: str, "position": str, "style"?: str, "layer"?: int, "width"?: int, "height"?: int}], '
         '"animations": [{"target": str, "action": str, "start": number, "duration": number, "from"?: any, "to"?: any}], '
         '"visual_cues": [str]}]}'
     )
@@ -257,61 +356,135 @@ def template_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: 
     (a metric when the point has a figure), and a recap that names every keyword."""
     keywords = video["keywords"]
     title = video["title"]
+    is_remedial = video.get("video_type") == "remedial" or "remedial" in title.lower()
     points = [_clean_point(p) for p in video.get("key_points") or [] if len(p.split()) >= 5]
     if len(points) < 2:  # not enough from the plan: take keyword sentences from the passages
         for p in passages:
             for s in split_sentences(p["content"]):
                 if any(k.lower() in s.lower() for k in keywords) and 6 <= len(s.split()) <= 35:
                     points.append(_clean_point(s))
+    if sum(len(p.split()) for p in points) < 40:
+        for kw in keywords:
+            points.append(f"Always explain {kw.lower()} accurately to help customers make well-informed financial choices.")
     points = list(dict.fromkeys(points))
-    budget = video["target_seconds"] * settings.words_per_second - 40  # intro + recap take about 40 words
+    budget = max(45.0, video["target_seconds"] * settings.words_per_second - 40)  # intro + recap take about 40 words
     chosen, used = [], 0
     for p in points:
         if chosen and used + len(p.split()) > budget:
             break
         chosen.append(p)
         used += len(p.split())
+    if not chosen and points:
+        chosen = points[:2]
 
     fresh = [k for k in keywords if k.lower() not in title.lower()][:3]
     covers = (" It covers " + (", ".join(fresh[:-1]) + f" and {fresh[-1]}" if len(fresh) > 1 else fresh[0]) + ".") if fresh else ""
     intro_asset = pick_asset(" ".join(keywords) + " " + title, cat) or "shield_01"
-    scenes = [{"purpose": "introduce_topic", "duration": 6,
-               "narration": f"In this video we look at {title.replace(' — ', ': ')}.{covers}",
-               "elements": [{"id": "visual", "type": "illustration", "asset": intro_asset, "position": "center"},
-                            {"id": "title", "type": "text", "text": title, "position": "top_center", "style": "heading"}],
-               "animations": [{"target": "visual", "action": "fadeIn", "start": 0, "duration": 0.8},
-                              {"target": "title", "action": "fadeIn", "start": 0.8, "duration": 0.6}],
-               "visual_cues": ["visual", "title"]}]
+    intro_callout = "Targeted remedial revision for exam mastery." if is_remedial else "Foundational study material for sales training."
+    scenes = [{
+        "purpose": "introduce_topic",
+        "duration": 6,
+        "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
+        "narration": f"In this video we look at {title.replace(' — ', ': ')}.{covers}",
+        "elements": [
+            {"id": "title", "type": "text", "text": title, "position": "top_center", "style": "heading", "layer": 4},
+            {"id": "visual", "type": "illustration", "asset": intro_asset, "position": "center_left", "width": 240, "height": 240, "layer": 2},
+            {"id": "intro_callout", "type": "callout", "text": intro_callout, "variant": "warning" if is_remedial else "info", "position": "bottom_center", "layer": 4}
+        ],
+        "animations": [
+            {"target": "title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+            {"target": "visual", "action": "fadeIn", "start": 0.4, "duration": 0.8},
+            {"target": "intro_callout", "action": "fadeIn", "start": 1.2, "duration": 0.6}
+        ],
+        "visual_cues": ["title", "visual", "intro_callout"]
+    }]
+
     for i, point in enumerate(chosen, start=1):
         keyword = next((k for k in keywords if k.lower() in point.lower()), keywords[min(i, len(keywords)) - 1])
-        heading = {"id": "heading", "type": "text", "text": keyword[:1].upper() + keyword[1:], "position": "top_center", "style": "heading"}
+        heading = {"id": "heading", "type": "text", "text": keyword[:1].upper() + keyword[1:], "position": "top_center", "style": "heading", "layer": 4}
         figure = _figure(point)
+        elements = [heading]
+        anims = [{"target": "heading", "action": "fadeIn", "start": 0.0, "duration": 0.5}]
+        cues = ["heading"]
+
         if figure:
             value, prefix, suffix = figure
             visual = {"id": "figure", "type": "metric", "value": value, "prefix": prefix, "suffix": suffix,
-                      "label": keyword, "position": "center"}
-            anims = [{"target": "heading", "action": "fadeIn", "start": 0, "duration": 0.5},
-                     {"target": "figure", "action": "counter", "start": 0.6, "duration": 2, "from": 0, "to": value},
-                     {"target": "figure", "action": "highlight", "start": 3, "duration": 1}]
+                      "label": keyword, "sublabel": "Key Policy Value", "position": "top_right", "layer": 3}
+            icon_el = {"id": "calc_icon", "type": "illustration", "asset": "calculator_01" if "calculator_01" in cat.get("assets", {}) else intro_asset,
+                       "position": "center_left", "width": 220, "height": 220, "layer": 2}
+            elements.extend([icon_el, visual])
+            anims.extend([
+                {"target": "calc_icon", "action": "fadeIn", "start": 0.3, "duration": 0.6},
+                {"target": "figure", "action": "counter", "start": 0.6, "duration": 1.8, "from": 0, "to": value},
+                {"target": "figure", "action": "highlight", "start": 2.5, "duration": 1.0}
+            ])
+            cues.extend(["calc_icon", "figure"])
         else:
-            visual = {"id": "visual", "type": "illustration", "asset": pick_asset(point + " " + keyword, cat) or intro_asset,
-                      "position": "center"}
-            anims = [{"target": "heading", "action": "fadeIn", "start": 0, "duration": 0.5},
-                     {"target": "visual", "action": "fadeIn", "start": 0.5, "duration": 0.8},
-                     {"target": "visual", "action": "scale", "start": 2, "duration": 1, "from": 0.95, "to": 1.05}]
-        scenes.append({"purpose": "explain_" + slug(keyword), "duration": None, "narration": point,
-                       "elements": [heading, visual], "animations": anims, "visual_cues": ["heading", visual["id"]]})
-    recap_items = keywords[:3]
-    recap = [{"id": "recap_title", "type": "text", "text": "Key terms", "position": "top_center", "style": "heading"}]
-    recap += [{"id": f"term_{i}", "type": "text", "text": k[:1].upper() + k[1:], "position": pos}
-              for i, (k, pos) in enumerate(zip(recap_items, ["left", "center", "right"]), start=1)]
+            asset_choice = pick_asset(point + " " + keyword, cat) or intro_asset
+            visual = {"id": "visual", "type": "illustration", "asset": asset_choice, "position": "center_left", "width": 240, "height": 240, "layer": 2}
+            elements.append(visual)
+            anims.extend([
+                {"target": "visual", "action": "fadeIn", "start": 0.4, "duration": 0.8},
+                {"target": "visual", "action": "pulse", "start": 2.0, "duration": 1.5}
+            ])
+            cues.append("visual")
+
+        # Bottom callout: either diagnostic clarification for remedial, or takeaway for regular
+        callout_text = f"Exam Tip: Understand how {keyword.lower()} affects customer benefits." if is_remedial else f"Key Feature: {keyword[:1].upper()}{keyword[1:]} is essential when discussing coverage."
+        callout_el = {"id": f"callout_{i}", "type": "callout", "text": callout_text,
+                      "variant": "warning" if is_remedial else "info", "position": "bottom_center", "layer": 4}
+        elements.append(callout_el)
+        anims.append({"target": callout_el["id"], "action": "fadeIn", "start": 1.5, "duration": 0.6})
+        cues.append(callout_el["id"])
+
+        scenes.append({
+            "purpose": "explain_" + slug(keyword),
+            "duration": None,
+            "background": {"type": "gradient", "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}},
+            "narration": point,
+            "elements": elements,
+            "animations": anims,
+            "visual_cues": cues
+        })
+
+    # Recap scene
+    recap_title = {"id": "recap_title", "type": "text", "text": "Mastery Checklist" if is_remedial else "Key Terms",
+                   "position": "top_center", "style": "heading", "layer": 4}
+    recap_elements = [recap_title]
+    recap_anims = [{"target": "recap_title", "action": "fadeIn", "start": 0.0, "duration": 0.5}]
+    recap_cues = ["recap_title"]
+
+    recap_items = keywords[:2]
+    positions_recap = ["center_left", "center_right"]
+    for i, (k, pos) in enumerate(zip(recap_items, positions_recap), start=1):
+        tid = f"term_{i}"
+        recap_elements.append({"id": tid, "type": "text", "text": k[:1].upper() + k[1:], "position": pos, "style": "title", "layer": 3})
+        recap_anims.append({"target": tid, "action": "fadeIn", "start": 0.5 * i, "duration": 0.5})
+        recap_cues.append(tid)
+
+    recap_callout = {
+        "id": "recap_summary",
+        "type": "callout",
+        "text": "Review these terms carefully before retaking the assessment." if is_remedial else "Explain each term clearly using the brochure's exact guidelines.",
+        "variant": "success" if not is_remedial else "warning",
+        "position": "bottom_center",
+        "layer": 4
+    }
+    recap_elements.append(recap_callout)
+    recap_anims.append({"target": "recap_summary", "action": "fadeIn", "start": 1.4, "duration": 0.6})
+    recap_cues.append("recap_summary")
+
     spoken = ", ".join(keywords[:-1]) + (f" and {keywords[-1]}" if len(keywords) > 1 else keywords[0])
-    scenes.append({"purpose": "recap", "duration": None,
-                   "narration": f"To recap, remember {spoken}. Explain each one to the customer using the brochure's own terms.",
-                   "elements": recap,
-                   "animations": [{"target": e["id"], "action": "fadeIn", "start": round(0.6 * i, 1), "duration": 0.5}
-                                  for i, e in enumerate(recap)],
-                   "visual_cues": [e["id"] for e in recap]})
+    scenes.append({
+        "purpose": "recap",
+        "duration": None,
+        "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
+        "narration": f"To recap, remember {spoken}. Explain each one to the customer using the brochure's own terms.",
+        "elements": recap_elements,
+        "animations": recap_anims,
+        "visual_cues": recap_cues
+    })
     return scenes
 
 

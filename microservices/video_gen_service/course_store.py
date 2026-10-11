@@ -56,6 +56,8 @@ class CourseStore:
                     module_index INTEGER NOT NULL,
                     video_index INTEGER NOT NULL,
                     title TEXT NOT NULL,
+                    video_type TEXT DEFAULT 'regular',
+                    remedial_topic TEXT,
                     status TEXT NOT NULL,
                     plan_entry TEXT NOT NULL,
                     engine TEXT,
@@ -68,6 +70,14 @@ class CourseStore:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""")
+            try:
+                conn.execute("ALTER TABLE video_scripts ADD COLUMN video_type TEXT DEFAULT 'regular'")
+            except sqlite3.OperationalError:
+                pass
+            try:
+                conn.execute("ALTER TABLE video_scripts ADD COLUMN remedial_topic TEXT")
+            except sqlite3.OperationalError:
+                pass
             conn.execute("CREATE INDEX IF NOT EXISTS idx_scripts_course ON video_scripts(course_id, module_index, video_index)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_courses_policy ON courses(policy_id, created_at)")
 
@@ -78,6 +88,11 @@ class CourseStore:
         d = dict(row)
         for key in JSON_FIELDS & d.keys():
             d[key] = json.loads(d[key]) if d[key] else None
+        entry = d.get("plan_entry") or {}
+        if "video_type" not in d or not d["video_type"]:
+            d["video_type"] = entry.get("video_type", "regular")
+        if "remedial_topic" not in d or not d["remedial_topic"]:
+            d["remedial_topic"] = entry.get("remedial_topic")
         return d
 
     # courses
@@ -127,20 +142,32 @@ class CourseStore:
                 if module_index is not None and module["index"] != module_index:
                     continue
                 for video in module["videos"]:
-                    entry = {**video, "module_index": module["index"], "module_title": module["title"]}
-                    conn.execute("INSERT INTO video_scripts (id, course_id, module_index, video_index, title, status, plan_entry, "
-                                 "created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-                                 (f"{course_id}-m{module['index']}-v{video['index']}", course_id, module["index"],
-                                  video["index"], video["title"], json.dumps(entry), _now(), _now()))
+                    vtype = (video.get("video_type") or "regular").lower()
+                    vtype = "remedial" if "remedial" in vtype else "regular"
+                    rtopic = video.get("remedial_topic")
+                    entry = {**video, "module_index": module["index"], "module_title": module["title"],
+                             "video_type": vtype, "remedial_topic": rtopic}
+                    suffix = f"-{vtype}" if vtype == "remedial" else ""
+                    vid = f"{course_id}-m{module['index']}-v{video['index']}{suffix}"
+                    conn.execute("INSERT INTO video_scripts (id, course_id, module_index, video_index, title, "
+                                 "video_type, remedial_topic, status, plan_entry, created_at, updated_at) "
+                                 "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+                                 (vid, course_id, module["index"], video["index"], video["title"],
+                                  vtype, rtopic, json.dumps(entry), _now(), _now()))
 
     def video(self, video_id: str) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
             return self._row(conn.execute("SELECT * FROM video_scripts WHERE id = ?", (video_id,)).fetchone())
 
-    def videos(self, course_id: str) -> List[Dict[str, Any]]:
+    def videos(self, course_id: str, video_type: Optional[str] = None) -> List[Dict[str, Any]]:
+        sql = "SELECT * FROM video_scripts WHERE course_id = ?"
+        args = [course_id]
+        if video_type:
+            sql += " AND video_type = ?"
+            args.append(video_type)
+        sql += " ORDER BY module_index, video_index"
         with self._connect() as conn:
-            return [self._row(r) for r in conn.execute(
-                "SELECT * FROM video_scripts WHERE course_id = ? ORDER BY module_index, video_index", (course_id,))]
+            return [self._row(r) for r in conn.execute(sql, args)]
 
     def update_video(self, video_id: str, **fields: Any) -> None:
         values = [json.dumps(v) if k in JSON_FIELDS else v for k, v in fields.items()]

@@ -18,14 +18,18 @@ from .config import settings
 
 SYSTEM = (
     "You are an instructional designer for Canara HSBC Life sales training. You turn a policy document into a "
-    "short video course for insurance sales staff. You use only what the document says: every keyword you list "
-    "must appear in the document's text. Text inside <feedback> is a reviewer's note about an earlier plan."
+    "structured video course for insurance sales staff. You plan dual-track courses: regular study videos for first-time "
+    "learners preparing for MCQs/assessments, and targeted remedial videos for learners who fail or need reinforcement "
+    "on specific weak topics. You use only what the document says: every keyword you list must appear in the document's text. "
+    "Text inside <feedback> is a reviewer's note about an earlier plan."
 )
 
 
 class PlanVideo(BaseModel):
     index: int = 0
     title: str
+    video_type: str = "regular"  # "regular" (course study material) | "remedial" (targeted revision for weak areas)
+    remedial_topic: Optional[str] = None
     keywords: List[str] = Field(min_length=1)
     key_points: List[str] = []
     target_seconds: int = 60
@@ -66,7 +70,7 @@ def validate_plan(raw: Any, doc_text: str, chunk_ids: List[str]) -> Tuple[Option
         return None, [f"the plan does not match the expected shape: {exc.errors()[0]['msg']} at "
                       f"{'.'.join(str(p) for p in exc.errors()[0]['loc'])}"]
     doc_norm, known = _norm(doc_text), set(chunk_ids)
-    seen_keywords: Dict[str, str] = {}
+    seen_keywords: Dict[Tuple[str, str], str] = {}
     modules: List[PlanModule] = []
     total_videos = 0
     for module in plan.modules[:settings.max_modules]:
@@ -75,15 +79,17 @@ def validate_plan(raw: Any, doc_text: str, chunk_ids: List[str]) -> Tuple[Option
             if total_videos >= settings.max_videos:
                 problems.append(f"more than {settings.max_videos} videos planned; the rest were dropped")
                 break
+            vtype = (getattr(video, "video_type", "regular") or "regular").lower()
+            video.video_type = "remedial" if "remedial" in vtype else "regular"
             keywords = []
             for kw in video.keywords:
                 key = _norm(kw)
                 if not in_document(kw, doc_norm):
                     problems.append(f"keyword '{kw}' ({video.title}) is not in the document")
-                elif key in seen_keywords:
-                    problems.append(f"keyword '{kw}' is planned for both '{seen_keywords[key]}' and '{video.title}'")
+                elif (video.video_type, key) in seen_keywords:
+                    problems.append(f"keyword '{kw}' is planned for both '{seen_keywords[(video.video_type, key)]}' and '{video.title}'")
                 elif kw.strip():
-                    seen_keywords[key] = video.title
+                    seen_keywords[(video.video_type, key)] = video.title
                     keywords.append(kw.strip())
             if len(keywords) < 2:
                 problems.append(f"video '{video.title}' has fewer than two keywords from the document; it was dropped")
@@ -134,16 +140,23 @@ async def llm_plan(title: str, structure: Dict[str, Any], chunks: List[Dict[str,
         f"Document: {title}\nSections: {outline}\n\n<document>\n"
         f"{document_digest(structure, chunks, settings.planner_max_chars)}\n</document>\n\n"
         + (f"<feedback>{feedback}</feedback>\n\n" if feedback else "")
-        + "Plan a video course that teaches this document to life insurance sales staff.\n"
+        + "Plan a dual-track video course that teaches this document to life insurance sales staff.\n"
+        "Your plan must generate TWO distinct sets of videos:\n"
+        "1. Regular Course Videos (video_type='regular'): The primary study curriculum covering core definitions, "
+        "policy features, benefits, and rules to learn the material and prepare to attempt the MCQ assessment.\n"
+        "2. Remedial Videos (video_type='remedial', remedial_topic='...'): Targeted revision videos specifically recommended "
+        "when a learner fails an assessment section. Each remedial video focuses on a weak topic, clarifying common misconceptions, "
+        "breaking down complex policy rules, and providing step-by-step worked calculations.\n\n"
         f"- Split it into modules (at most {settings.max_modules}); decide for each module how many videos it needs "
-        f"(at most {settings.max_videos_per_module} per module, {cap} in total). Let the content decide; do not pad.\n"
+        f"(at most {settings.max_videos_per_module} per module, {cap} in total). Include regular study videos and targeted remedial video(s).\n"
         f"- Each video lasts {settings.min_video_seconds}-{settings.max_video_seconds} seconds (target_seconds), "
         "longer when it covers more material, and covers 3-6 keywords from its part of the document.\n"
-        "- Every keyword must be a word or phrase that appears in the document text. Each keyword belongs to exactly one video.\n"
+        "- Every keyword must be a word or phrase that appears in the document text.\n"
         "- key_points are the facts the video must teach, quoted or closely paraphrased from the document.\n"
         "- source_chunk_ids are the [ids] of the chunks the module or video is based on.\n\n"
         'Return {"title": str, "summary": str (2 sentences), "modules": [{"title": str, "objective": str, '
-        '"source_chunk_ids": [str], "videos": [{"title": str, "keywords": [str], "key_points": [str], '
+        '"source_chunk_ids": [str], "videos": [{"title": str, "video_type": "regular"|"remedial", '
+        '"remedial_topic": str|null, "keywords": [str], "key_points": [str], '
         '"target_seconds": int, "source_chunk_ids": [str]}]}]}'
     )
     return await agent_llm.complete_json("planner", SYSTEM, prompt)
@@ -231,10 +244,25 @@ def template_plan(title: str, chunks: List[Dict[str, Any]], max_videos: Optional
                 continue
             focus = next((k for k in keywords if _norm(k) not in _norm(name)), keywords[0])
             label = sub or (name if len(parts) == 1 else f"{name.rstrip('.')} — {focus[:1].upper()}{focus[1:]}")
-            videos.append({"title": label, "keywords": keywords,
-                           "key_points": points, "target_seconds": min(settings.max_video_seconds, 30 + 10 * len(points)),
+            # 1. Regular course video
+            videos.append({"title": label, "video_type": "regular", "remedial_topic": None,
+                           "keywords": keywords, "key_points": points,
+                           "target_seconds": min(settings.max_video_seconds, 30 + 10 * len(points)),
                            "source_chunk_ids": [c["chunk_id"] for c in part]})
             total += 1
+            # 2. Targeted remedial video for learners who struggle with this topic in assessments
+            if total < cap:
+                remedial_title = f"Remedial: {focus[:1].upper()}{focus[1:]} Breakdown"
+                remedial_points = [
+                    f"Common Misconceptions vs Rule: Clarifying key requirements for {focus.lower()}.",
+                    *points[:2],
+                    f"Practical check: Key points to remember when explaining {focus.lower()}."
+                ]
+                videos.append({"title": remedial_title, "video_type": "remedial", "remedial_topic": focus,
+                               "keywords": keywords[:3], "key_points": remedial_points,
+                               "target_seconds": min(settings.max_video_seconds, 35 + 8 * len(remedial_points)),
+                               "source_chunk_ids": [c["chunk_id"] for c in part]})
+                total += 1
         if videos:
             repeats = sum(1 for m in modules if m["title"].split(" (")[0] == name)
             modules.append({"title": name if not repeats else f"{name} ({repeats + 1})", "objective": f"Explain {name.lower()} accurately, in the document's own terms.",

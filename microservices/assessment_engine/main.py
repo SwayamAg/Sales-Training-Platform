@@ -327,13 +327,52 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
 
 def _recommend(videos: List[dict], topics: List[str]) -> List[dict]:
     picked = []
+
+    def is_remedial(v: dict) -> bool:
+        return (v.get("video_type") == "remedial" or
+                "remedial" in (v.get("title") or "").lower() or
+                bool(v.get("remedial_topic")))
+
+    # Pass 1: Prioritize targeted remedial videos for each weak topic
     for topic in topics:
         token = topic.lower()
         for video in videos:
-            if (token in (video.get("title") or "").lower() or token in (video.get("chapter") or "").lower()) \
+            if not is_remedial(video):
+                continue
+            v_topic = (video.get("remedial_topic") or "").lower()
+            v_title = (video.get("title") or "").lower()
+            v_chap = (video.get("chapter") or "").lower()
+            if (token in v_title or token in v_chap or (v_topic and (token in v_topic or v_topic in token))) \
                     and not any(p["id"] == video["id"] for p in picked):
+                picked.append({**video, "recommended_reason": f"Remedial focus for weak topic: {topic}"})
+                break
+
+    # Pass 2: Fall back to regular videos for any remaining weak topics
+    for topic in topics:
+        token = topic.lower()
+        for video in videos:
+            v_title = (video.get("title") or "").lower()
+            v_chap = (video.get("chapter") or "").lower()
+            if (token in v_title or token in v_chap) and not any(p["id"] == video["id"] for p in picked):
+                picked.append({**video, "recommended_reason": f"Topic review: {topic}"})
+                break
+
+    # Pass 3: Fill up to 3 with remaining remedial videos, then general videos
+    if len(picked) < 3:
+        for video in videos:
+            if is_remedial(video) and not any(p["id"] == video["id"] for p in picked):
+                picked.append({**video, "recommended_reason": "Recommended remedial revision"})
+                if len(picked) >= 3:
+                    break
+
+    if len(picked) < 3:
+        for video in videos:
+            if not any(p["id"] == video["id"] for p in picked):
                 picked.append(video)
-    return (picked or videos[:3])[:3]
+                if len(picked) >= 3:
+                    break
+
+    return picked[:3]
 
 
 # ── Exports for analytics-service ────────────────────────────────────────────
