@@ -17,25 +17,30 @@ export const NumberComponent: React.FC<Props> = ({ element, currentValue, theme 
   const prefix = element.prefix ?? ''
   const suffix = element.suffix ?? ''
   const font = theme.typography.number
+
   if (element.type === 'metric') {
     const el = element as MetricElement
+    const w = 300, h = 200
     return (
       <g>
-        <text y={-60} textAnchor="middle" fill={theme.colors.mutedText} fontSize={22} fontFamily={font} fontWeight={500}>{el.label}</text>
-        <text y={20} textAnchor="middle" fill={theme.colors.text} fontSize={72} fontFamily={font} fontWeight={700}>
-          <tspan fill={theme.colors.accent} fontSize={50}>{prefix}</tspan>{formatted}<tspan fill={theme.colors.accent} fontSize={50}>{suffix}</tspan>
+        <rect x={-w/2} y={-h/2} width={w} height={h} rx={theme.radius} fill={theme.colors.cardBg || theme.colors.surface} stroke={theme.colors.border} strokeWidth={1} />
+        <rect x={-w/2} y={-h/2} width={w} height={4} rx={2} fill={theme.colors.primary} fillOpacity={0.6} />
+        <text y={-40} textAnchor="middle" fill={theme.colors.mutedText} fontSize={18} fontFamily={font} fontWeight={500}>{el.label}</text>
+        <text y={30} textAnchor="middle" fill={theme.colors.text} fontSize={56} fontFamily={font} fontWeight={700}>
+          <tspan fill={theme.colors.accent} fontSize={38}>{prefix}</tspan>{formatted}<tspan fill={theme.colors.accent} fontSize={38}>{suffix}</tspan>
         </text>
-        {el.sublabel && <text y={55} textAnchor="middle" fill={theme.colors.mutedText} fontSize={18} fontFamily={font}>{el.sublabel}</text>}
+        {el.sublabel && <text y={60} textAnchor="middle" fill={theme.colors.mutedText} fontSize={16} fontFamily={font}>{el.sublabel}</text>}
       </g>
     )
   }
+
   const el = element as NumberElement
   return (
     <g>
-      <text y={10} textAnchor="middle" fill={theme.colors.text} fontSize={80} fontFamily={font} fontWeight={700}>
-        <tspan fill={theme.colors.accent} fontSize={56}>{prefix}</tspan>{formatted}<tspan fill={theme.colors.accent} fontSize={56}>{suffix}</tspan>
+      <text y={10} textAnchor="middle" fill={theme.colors.text} fontSize={64} fontFamily={font} fontWeight={700}>
+        <tspan fill={theme.colors.accent} fontSize={44}>{prefix}</tspan>{formatted}<tspan fill={theme.colors.accent} fontSize={44}>{suffix}</tspan>
       </text>
-      {el.label && <text y={60} textAnchor="middle" fill={theme.colors.mutedText} fontSize={22} fontFamily={font}>{el.label}</text>}
+      {el.label && <text y={50} textAnchor="middle" fill={theme.colors.mutedText} fontSize={20} fontFamily={font}>{el.label}</text>}
     </g>
   )
 }

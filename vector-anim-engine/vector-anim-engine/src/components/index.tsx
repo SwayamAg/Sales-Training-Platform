@@ -8,7 +8,7 @@ import {
   computeDrawProgress,
 } from '../animations'
 import { resolvePosition } from '../engine/compiler/positionResolver'
-import { DEFAULT_SIZES } from '../engine/compiler/defaultSizes'
+import { DEFAULT_SIZES, getElementSize } from '../engine/compiler/defaultSizes'
 import { TextElementComponent } from './Text'
 import { ShapeComponent } from './Shape'
 import { ArrowComponent } from './Arrow'
@@ -45,13 +45,12 @@ export function ElementRenderer({
   theme,
   debug,
 }: ElementRendererProps): JSX.Element {
-  const defaultSize = DEFAULT_SIZES[element.type] ?? { width: 300, height: 200 }
-  const size = {
-    width: ('width' in element && (element as any).width) ? (element as any).width : defaultSize.width,
-    height: ('height' in element && (element as any).height) ? (element as any).height : defaultSize.height,
-  }
+  const size = getElementSize(element)
 
-  const pos = resolvePosition(element.position, size, canvasSize, boundsRegistry)
+  const existingBounds = boundsRegistry.get(element.id)
+  const pos = existingBounds
+    ? { x: existingBounds.x + existingBounds.width / 2, y: existingBounds.y + existingBounds.height / 2 }
+    : resolvePosition(element.position, size, canvasSize, boundsRegistry, element.id)
   const opacity = computeOpacity(animations, element.id, localFrame, fps)
   const transform = computeTransform(animations, element.id, localFrame, fps)
   const svgTransform = `translate(${pos.x}, ${pos.y})${transform ? ' ' + transform : ''}`
@@ -226,8 +225,11 @@ export function ElementRenderer({
     }
   }
 
+  const layer = element.layer ?? 3
+  const filterUrl = layer >= 4 ? 'url(#layer-shadow-4)' : layer === 3 ? 'url(#layer-shadow-3)' : layer === 2 ? 'url(#layer-shadow-2)' : undefined
+
   return (
-    <g transform={svgTransform} opacity={opacity}>
+    <g transform={svgTransform} opacity={opacity} filter={filterUrl}>
       {renderInner()}
       {debug && (
         <g pointerEvents="none">

@@ -1,388 +1,755 @@
-```json
 {
-    "version": "1.0",
-    "project": {
-        "id": "protection_gap_001",
-        "title": "Understanding the Protection Gap",
-        "width": 1920,
-        "height": 1080,
-        "fps": 30,
-        "duration": 45
-    },
-    "theme": {
-        "name": "insurance_training"
-    },
-    "assets": {
-        "family": "family_01",
-        "father": "person_male_01",
-        "mother": "person_female_01",
-        "child": "child_01",
-        "shield": "shield_01",
-        "money": "money_01",
-        "home": "house_01"
-    },
-    "narration": {
-        "segments": [
-            {
-                "id": "n1",
-                "text": "Imagine a family that depends heavily on one person's income.",
-                "start": 0,
-                "duration": 6
-            },
-            {
-                "id": "n2",
-                "text": "If that income suddenly stops, the family still has expenses, loans and future goals.",
-                "start": 6,
-                "duration": 9
-            },
-            {
-                "id": "n3",
-                "text": "Let's say the family's annual income is ten lakh rupees.",
-                "start": 15,
-                "duration": 6
-            },
-            {
-                "id": "n4",
-                "text": "If the family needs ten years of income protection, that creates a requirement of one crore rupees.",
-                "start": 21,
-                "duration": 8
-            },
-            {
-                "id": "n5",
-                "text": "After considering existing savings and assets, the remaining protection gap may be eighty lakh rupees.",
-                "start": 29,
-                "duration": 9
-            },
-            {
-                "id": "n6",
-                "text": "This is where life insurance can help protect the family's financial future.",
-                "start": 38,
-                "duration": 7
-            }
-        ]
-    },
-    "scenes": [
-        {
-            "id": "scene_01",
-            "duration": 6,
-            "elements": [
-                {
-                    "id": "family",
-                    "type": "illustration",
-                    "asset": "family",
-                    "position": "center"
-                },
-                {
-                    "id": "title",
-                    "type": "text",
-                    "text": "Who depends on your income?",
-                    "position": "top_center",
-                    "style": "heading"
-                }
-            ],
-            "animations": [
-                {
-                    "target": "family",
-                    "action": "fadeIn",
-                    "start": 0,
-                    "duration": 0.8
-                },
-                {
-                    "target": "title",
-                    "action": "fadeIn",
-                    "start": 0.8,
-                    "duration": 0.6
-                },
-                {
-                    "target": "family",
-                    "action": "scale",
-                    "start": 3,
-                    "duration": 1,
-                    "from": 0.95,
-                    "to": 1.05
-                }
-            ]
-        },
-        {
-            "id": "scene_02",
-            "duration": 9,
-            "elements": [
-                {
-                    "id": "family",
-                    "type": "illustration",
-                    "asset": "family",
-                    "position": "left"
-                },
-                {
-                    "id": "expenses",
-                    "type": "group",
-                    "position": "right"
-                },
-                {
-                    "id": "expense_home",
-                    "type": "text",
-                    "text": "Home Loan",
-                    "position": "right"
-                },
-                {
-                    "id": "expense_education",
-                    "type": "text",
-                    "text": "Children's Education",
-                    "position": "right"
-                },
-                {
-                    "id": "expense_living",
-                    "type": "text",
-                    "text": "Daily Expenses",
-                    "position": "right"
-                }
-            ],
-            "animations": [
-                {
-                    "target": "family",
-                    "action": "move",
-                    "start": 0,
-                    "duration": 1,
-                    "to": "left"
-                },
-                {
-                    "target": "expense_home",
-                    "action": "fadeIn",
-                    "start": 1,
-                    "duration": 0.5
-                },
-                {
-                    "target": "expense_education",
-                    "action": "fadeIn",
-                    "start": 2.5,
-                    "duration": 0.5
-                },
-                {
-                    "target": "expense_living",
-                    "action": "fadeIn",
-                    "start": 4,
-                    "duration": 0.5
-                },
-                {
-                    "target": "expenses",
-                    "action": "highlight",
-                    "start": 6,
-                    "duration": 1
-                }
-            ]
-        },
-        {
-            "id": "scene_03",
-            "duration": 6,
-            "elements": [
-                {
-                    "id": "income_label",
-                    "type": "text",
-                    "text": "Annual Income",
-                    "position": "center"
-                },
-                {
-                    "id": "income",
-                    "type": "metric",
-                    "value": 1000000,
-                    "prefix": "₹",
-                    "suffix": "",
-                    "label": "per year",
-                    "position": "center"
-                }
-            ],
-            "animations": [
-                {
-                    "target": "income_label",
-                    "action": "fadeIn",
-                    "start": 0,
-                    "duration": 0.5
-                },
-                {
-                    "target": "income",
-                    "action": "counter",
-                    "start": 0.5,
-                    "duration": 2,
-                    "from": 0,
-                    "to": 1000000
-                },
-                {
-                    "target": "income",
-                    "action": "pulse",
-                    "start": 3,
-                    "duration": 1
-                }
-            ]
-        },
-        {
-            "id": "scene_04",
-            "duration": 8,
-            "elements": [
-                {
-                    "id": "income",
-                    "type": "metric",
-                    "value": 1000000,
-                    "prefix": "₹",
-                    "label": "Annual Income",
-                    "position": "left"
-                },
-                {
-                    "id": "multiplier",
-                    "type": "text",
-                    "text": "× 10 Years",
-                    "position": "center"
-                },
-                {
-                    "id": "requirement",
-                    "type": "metric",
-                    "value": 10000000,
-                    "prefix": "₹",
-                    "label": "Income Requirement",
-                    "position": "right"
-                }
-            ],
-            "animations": [
-                {
-                    "target": "income",
-                    "action": "fadeIn",
-                    "start": 0,
-                    "duration": 0.5
-                },
-                {
-                    "target": "multiplier",
-                    "action": "fadeIn",
-                    "start": 1,
-                    "duration": 0.5
-                },
-                {
-                    "target": "requirement",
-                    "action": "counter",
-                    "start": 2,
-                    "duration": 2,
-                    "from": 0,
-                    "to": 10000000
-                },
-                {
-                    "target": "requirement",
-                    "action": "highlight",
-                    "start": 5,
-                    "duration": 1
-                }
-            ]
-        },
-        {
-            "id": "scene_05",
-            "duration": 9,
-            "elements": [
-                {
-                    "id": "requirement",
-                    "type": "metric",
-                    "value": 10000000,
-                    "prefix": "₹",
-                    "label": "Required Protection",
-                    "position": "left"
-                },
-                {
-                    "id": "assets",
-                    "type": "metric",
-                    "value": 2000000,
-                    "prefix": "₹",
-                    "label": "Existing Assets",
-                    "position": "center"
-                },
-                {
-                    "id": "gap",
-                    "type": "metric",
-                    "value": 8000000,
-                    "prefix": "₹",
-                    "label": "Protection Gap",
-                    "position": "right"
-                }
-            ],
-            "animations": [
-                {
-                    "target": "requirement",
-                    "action": "fadeIn",
-                    "start": 0,
-                    "duration": 0.5
-                },
-                {
-                    "target": "assets",
-                    "action": "counter",
-                    "start": 1,
-                    "duration": 1.5,
-                    "from": 0,
-                    "to": 2000000
-                },
-                {
-                    "target": "gap",
-                    "action": "counter",
-                    "start": 3,
-                    "duration": 2,
-                    "from": 0,
-                    "to": 8000000
-                },
-                {
-                    "target": "gap",
-                    "action": "highlight",
-                    "start": 6,
-                    "duration": 1
-                }
-            ]
-        },
-        {
-            "id": "scene_06",
-            "duration": 7,
-            "elements": [
-                {
-                    "id": "family",
-                    "type": "illustration",
-                    "asset": "family",
-                    "position": "center"
-                },
-                {
-                    "id": "shield",
-                    "type": "illustration",
-                    "asset": "shield",
-                    "position": "center"
-                },
-                {
-                    "id": "message",
-                    "type": "text",
-                    "text": "Life Insurance = Financial Protection",
-                    "position": "bottom_center",
-                    "style": "heading"
-                }
-            ],
-            "animations": [
-                {
-                    "target": "family",
-                    "action": "fadeIn",
-                    "start": 0,
-                    "duration": 0.5
-                },
-                {
-                    "target": "shield",
-                    "action": "scale",
-                    "start": 1,
-                    "duration": 1,
-                    "from": 0,
-                    "to": 1
-                },
-                {
-                    "target": "shield",
-                    "action": "pulse",
-                    "start": 2.5,
-                    "duration": 1
-                },
-                {
-                    "target": "message",
-                    "action": "fadeIn",
-                    "start": 3.5,
-                    "duration": 0.6
-                }
-            ]
-        }
+  "version": "1.0",
+  "project": {
+    "id": "protection_gap_mastery",
+    "title": "Understanding the Protection Gap",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 45
+  },
+  "theme": {
+    "name": "insurance_professional"
+  },
+  "assets": {
+    "family": "family_01",
+    "father": "family_father",
+    "mother": "family_mother",
+    "child": "family_child",
+    "shield": "shield_01",
+    "money": "money_01",
+    "home": "house_01",
+    "education": "education_01",
+    "chart": "chart_01",
+    "target": "target_01",
+    "growth": "growth_01",
+    "check": "checklist_01",
+    "risk": "risk_01",
+    "calculator": "calculator_01",
+    "trophy": "trophy_01"
+  },
+  "narration": {
+    "segments": [
+      {
+        "id": "n1",
+        "text": "Imagine a family that depends heavily on one person's income.",
+        "start": 0,
+        "duration": 6
+      },
+      {
+        "id": "n2",
+        "text": "If that income suddenly stops, the family still has expenses, loans and future goals.",
+        "start": 6,
+        "duration": 9
+      },
+      {
+        "id": "n3",
+        "text": "Let's say the family's annual income is ten lakh rupees.",
+        "start": 15,
+        "duration": 6
+      },
+      {
+        "id": "n4",
+        "text": "If the family needs ten years of income protection, that creates a requirement of one crore rupees.",
+        "start": 21,
+        "duration": 8
+      },
+      {
+        "id": "n5",
+        "text": "After considering existing savings and assets, the remaining protection gap may be eighty lakh rupees.",
+        "start": 29,
+        "duration": 9
+      },
+      {
+        "id": "n6",
+        "text": "This is where life insurance can help protect the family's financial future.",
+        "start": 38,
+        "duration": 7
+      }
     ]
+  },
+  "scenes": [
+    {
+      "id": "scene_01",
+      "duration": 6,
+      "background": {
+        "type": "gradient",
+        "gradient": {
+          "from": "#060B18",
+          "to": "#121E36",
+          "direction": "diagonal"
+        }
+      },
+      "elements": [
+        {
+          "id": "title",
+          "type": "text",
+          "text": "Who Depends on Your Income?",
+          "position": "top_center",
+          "style": "heading",
+          "layer": 4
+        },
+        {
+          "id": "family",
+          "type": "illustration",
+          "asset": "family",
+          "position": "center_left",
+          "width": 260,
+          "height": 260,
+          "layer": 2
+        },
+        {
+          "id": "dependents_metric",
+          "type": "metric",
+          "value": 3,
+          "suffix": " Dependents",
+          "label": "Loved Ones Protected",
+          "sublabel": "Spouse & 2 Children",
+          "position": "top_right",
+          "layer": 3
+        },
+        {
+          "id": "anchor_card",
+          "type": "metric",
+          "value": 1,
+          "suffix": " Breadwinner",
+          "label": "Primary Income Earner",
+          "sublabel": "100% Financial Dependency",
+          "position": "center_right",
+          "layer": 3
+        },
+        {
+          "id": "callout_focus",
+          "type": "callout",
+          "text": "A family's stability relies on continuous financial protection.",
+          "variant": "info",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "title",
+          "action": "fadeIn",
+          "start": 0.0,
+          "duration": 0.6
+        },
+        {
+          "target": "family",
+          "action": "fadeIn",
+          "start": 0.2,
+          "duration": 0.8
+        },
+        {
+          "target": "dependents_metric",
+          "action": "fadeIn",
+          "start": 0.8,
+          "duration": 0.6
+        },
+        {
+          "target": "anchor_card",
+          "action": "fadeIn",
+          "start": 1.4,
+          "duration": 0.6
+        },
+        {
+          "target": "callout_focus",
+          "action": "fadeIn",
+          "start": 2.2,
+          "duration": 0.6
+        },
+        {
+          "target": "family",
+          "action": "pulse",
+          "start": 3.2,
+          "duration": 2.0
+        }
+      ]
+    },
+    {
+      "id": "scene_02",
+      "duration": 9,
+      "background": {
+        "type": "gradient",
+        "gradient": {
+          "from": "#080E1E",
+          "to": "#17233D",
+          "direction": "diagonal"
+        }
+      },
+      "elements": [
+        {
+          "id": "s2_title",
+          "type": "text",
+          "text": "Essential Liabilities Do Not Pause",
+          "position": "top_center",
+          "style": "heading",
+          "layer": 4
+        },
+        {
+          "id": "family",
+          "type": "illustration",
+          "asset": "family",
+          "position": "center_left",
+          "width": 240,
+          "height": 240,
+          "layer": 2
+        },
+        {
+          "id": "risk_badge",
+          "type": "icon",
+          "icon": "risk",
+          "position": "top_left",
+          "size": 90,
+          "layer": 3
+        },
+        {
+          "id": "expense_home",
+          "type": "callout",
+          "text": "Home Loan EMIs & Mortgages",
+          "variant": "warning",
+          "position": "top_right",
+          "layer": 4
+        },
+        {
+          "id": "expense_education",
+          "type": "callout",
+          "text": "Children's School & Higher Education",
+          "variant": "info",
+          "position": "center_right",
+          "layer": 4
+        },
+        {
+          "id": "callout_alert",
+          "type": "callout",
+          "text": "Household expenses continue month after month even if earnings stop.",
+          "variant": "danger",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "s2_title",
+          "action": "fadeIn",
+          "start": 0.0,
+          "duration": 0.6
+        },
+        {
+          "target": "family",
+          "action": "fadeIn",
+          "start": 0.2,
+          "duration": 0.6
+        },
+        {
+          "target": "risk_badge",
+          "action": "fadeIn",
+          "start": 0.5,
+          "duration": 0.5
+        },
+        {
+          "target": "expense_home",
+          "action": "fadeIn",
+          "start": 1.2,
+          "duration": 0.6
+        },
+        {
+          "target": "expense_education",
+          "action": "fadeIn",
+          "start": 2.8,
+          "duration": 0.6
+        },
+        {
+          "target": "callout_alert",
+          "action": "fadeIn",
+          "start": 4.5,
+          "duration": 0.6
+        },
+        {
+          "target": "risk_badge",
+          "action": "pulse",
+          "start": 6.0,
+          "duration": 2.0
+        }
+      ]
+    },
+    {
+      "id": "scene_03",
+      "duration": 6,
+      "background": {
+        "type": "gradient",
+        "gradient": {
+          "from": "#060D1F",
+          "to": "#0F284A",
+          "direction": "diagonal"
+        }
+      },
+      "elements": [
+        {
+          "id": "income_title",
+          "type": "text",
+          "text": "Household Cash Flow Baseline",
+          "position": "top_center",
+          "style": "heading",
+          "layer": 4
+        },
+        {
+          "id": "money_icon",
+          "type": "icon",
+          "icon": "money",
+          "position": "top_left",
+          "size": 90,
+          "layer": 3
+        },
+        {
+          "id": "growth_icon",
+          "type": "icon",
+          "icon": "growth",
+          "position": "top_right",
+          "size": 90,
+          "layer": 3
+        },
+        {
+          "id": "income_card",
+          "type": "metric",
+          "value": 1000000,
+          "label": "Annual Household Income",
+          "sublabel": "Primary Earnings Engine",
+          "prefix": "₹",
+          "position": "center_left",
+          "layer": 3
+        },
+        {
+          "id": "monthly_card",
+          "type": "metric",
+          "value": 83333,
+          "label": "Monthly Living Requirement",
+          "sublabel": "Recurring Family Outflow",
+          "prefix": "₹",
+          "position": "center_right",
+          "layer": 3
+        },
+        {
+          "id": "income_callout",
+          "type": "callout",
+          "text": "Every single month, ₹83,333 powers essential food, bills, and family goals.",
+          "variant": "info",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "income_title",
+          "action": "fadeIn",
+          "start": 0.0,
+          "duration": 0.5
+        },
+        {
+          "target": "money_icon",
+          "action": "fadeIn",
+          "start": 0.2,
+          "duration": 0.5
+        },
+        {
+          "target": "growth_icon",
+          "action": "fadeIn",
+          "start": 0.4,
+          "duration": 0.5
+        },
+        {
+          "target": "income_card",
+          "action": "counter",
+          "start": 0.6,
+          "duration": 1.8,
+          "from": 0,
+          "to": 1000000
+        },
+        {
+          "target": "monthly_card",
+          "action": "counter",
+          "start": 1.6,
+          "duration": 1.8,
+          "from": 0,
+          "to": 83333
+        },
+        {
+          "target": "income_callout",
+          "action": "fadeIn",
+          "start": 2.8,
+          "duration": 0.6
+        },
+        {
+          "target": "income_card",
+          "action": "pulse",
+          "start": 4.2,
+          "duration": 1.5
+        }
+      ]
+    },
+    {
+      "id": "scene_04",
+      "duration": 8,
+      "background": {
+        "type": "gradient",
+        "gradient": {
+          "from": "#070E22",
+          "to": "#1A2542",
+          "direction": "diagonal"
+        }
+      },
+      "elements": [
+        {
+          "id": "s4_title",
+          "type": "text",
+          "text": "10-Year Income Replacement Formula",
+          "position": "top_center",
+          "style": "heading",
+          "layer": 4
+        },
+        {
+          "id": "target_icon",
+          "type": "icon",
+          "icon": "target",
+          "position": "top_left",
+          "size": 90,
+          "layer": 3
+        },
+        {
+          "id": "calc_breakdown",
+          "type": "calculation",
+          "position": "center_left",
+          "layer": 3,
+          "lines": [
+            {
+              "id": "l1",
+              "label": "Annual Household Income",
+              "value": 1000000,
+              "prefix": "₹"
+            },
+            {
+              "id": "l2",
+              "label": "Years of Income Dependency",
+              "value": 10,
+              "operator": "×"
+            },
+            {
+              "id": "l3",
+              "label": "Gross Income Requirement",
+              "value": 10000000,
+              "prefix": "₹",
+              "operator": "=",
+              "highlighted": true,
+              "isResult": true
+            }
+          ]
+        },
+        {
+          "id": "target_metric",
+          "type": "metric",
+          "value": 10000000,
+          "prefix": "₹",
+          "label": "Total Gross Protection Need",
+          "sublabel": "10-Year Family Buffer",
+          "position": "center_right",
+          "layer": 4
+        },
+        {
+          "id": "calc_tip",
+          "type": "callout",
+          "text": "A 10-year income multiplier secures your children through school and university.",
+          "variant": "warning",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "s4_title",
+          "action": "fadeIn",
+          "start": 0.0,
+          "duration": 0.5
+        },
+        {
+          "target": "target_icon",
+          "action": "fadeIn",
+          "start": 0.2,
+          "duration": 0.5
+        },
+        {
+          "target": "calc_breakdown",
+          "action": "fadeIn",
+          "start": 0.4,
+          "duration": 0.8
+        },
+        {
+          "target": "target_metric",
+          "action": "counter",
+          "start": 1.4,
+          "duration": 2.0,
+          "from": 0,
+          "to": 10000000
+        },
+        {
+          "target": "calc_tip",
+          "action": "fadeIn",
+          "start": 3.2,
+          "duration": 0.6
+        },
+        {
+          "target": "target_metric",
+          "action": "highlight",
+          "start": 5.0,
+          "duration": 1.8
+        }
+      ]
+    },
+    {
+      "id": "scene_05",
+      "duration": 9,
+      "background": {
+        "type": "gradient",
+        "gradient": {
+          "from": "#050B1B",
+          "to": "#182645",
+          "direction": "diagonal"
+        }
+      },
+      "elements": [
+        {
+          "id": "s5_title",
+          "type": "text",
+          "text": "Determining the Net Protection Gap",
+          "position": "top_center",
+          "style": "heading",
+          "layer": 4
+        },
+        {
+          "id": "gap_chart",
+          "type": "chart",
+          "chartType": "bar",
+          "title": "Need vs Savings vs Net Gap",
+          "position": "center_left",
+          "width": 560,
+          "height": 380,
+          "layer": 3,
+          "data": {
+            "datasets": [
+              {
+                "label": "Financial Gap",
+                "data": [
+                  {
+                    "label": "Required Need",
+                    "value": 100,
+                    "color": "#EF4444"
+                  },
+                  {
+                    "label": "Savings & Assets",
+                    "value": 20,
+                    "color": "#10B981"
+                  },
+                  {
+                    "label": "Remaining Gap",
+                    "value": 80,
+                    "color": "#F59E0B"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "savings_metric",
+          "type": "metric",
+          "value": 2000000,
+          "label": "Existing Liquid Assets",
+          "sublabel": "Covers ~2 Years Living",
+          "prefix": "₹",
+          "position": "top_right",
+          "layer": 3
+        },
+        {
+          "id": "gap_metric",
+          "type": "metric",
+          "value": 8000000,
+          "label": "Net Protection Gap",
+          "sublabel": "Unprotected Family Vulnerability",
+          "prefix": "₹",
+          "position": "center_right",
+          "layer": 4
+        },
+        {
+          "id": "gap_callout",
+          "type": "callout",
+          "text": "Without insurance, the family faces an immediate ₹80 Lakh shortfall.",
+          "variant": "danger",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "s5_title",
+          "action": "fadeIn",
+          "start": 0.0,
+          "duration": 0.5
+        },
+        {
+          "target": "gap_chart",
+          "action": "fadeIn",
+          "start": 0.2,
+          "duration": 0.8
+        },
+        {
+          "target": "savings_metric",
+          "action": "fadeIn",
+          "start": 1.0,
+          "duration": 0.6
+        },
+        {
+          "target": "gap_metric",
+          "action": "counter",
+          "start": 1.8,
+          "duration": 2.0,
+          "from": 0,
+          "to": 8000000
+        },
+        {
+          "target": "gap_callout",
+          "action": "fadeIn",
+          "start": 3.8,
+          "duration": 0.6
+        },
+        {
+          "target": "gap_metric",
+          "action": "highlight",
+          "start": 5.5,
+          "duration": 2.0
+        }
+      ]
+    },
+    {
+      "id": "scene_06",
+      "duration": 7,
+      "background": {
+        "type": "gradient",
+        "gradient": {
+          "from": "#07142E",
+          "to": "#0D2E5C",
+          "direction": "diagonal"
+        }
+      },
+      "elements": [
+        {
+          "id": "s6_title",
+          "type": "text",
+          "text": "The Complete Solution: Pure Term Protection",
+          "position": "top_center",
+          "style": "heading",
+          "layer": 4
+        },
+        {
+          "id": "shield_icon",
+          "type": "icon",
+          "icon": "shield",
+          "position": "top_left",
+          "size": 90,
+          "layer": 3
+        },
+        {
+          "id": "trophy_icon",
+          "type": "icon",
+          "icon": "trophy",
+          "position": "top_right",
+          "size": 90,
+          "layer": 3
+        },
+        {
+          "id": "comparison_table",
+          "type": "comparison",
+          "title": "Why Pure Term Life Insurance Wins",
+          "position": "center",
+          "layer": 4,
+          "items": [
+            {
+              "label": "Without Coverage",
+              "value": "High Risk",
+              "highlighted": false,
+              "features": [
+                {
+                  "text": "Family bears loan liabilities",
+                  "present": false
+                },
+                {
+                  "text": "Future education goals derailed",
+                  "present": false
+                }
+              ]
+            },
+            {
+              "label": "With Term Insurance",
+              "value": "100% Protected",
+              "highlighted": true,
+              "features": [
+                {
+                  "text": "Full ₹1 Cr coverage guaranteed",
+                  "present": true
+                },
+                {
+                  "text": "Complete financial peace of mind",
+                  "present": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "final_callout",
+          "type": "callout",
+          "text": "Protect your family's future with ₹1 Crore cover for less than ₹800 a month.",
+          "variant": "success",
+          "position": "bottom_center",
+          "layer": 4
+        }
+      ],
+      "animations": [
+        {
+          "target": "s6_title",
+          "action": "fadeIn",
+          "start": 0.0,
+          "duration": 0.5
+        },
+        {
+          "target": "shield_icon",
+          "action": "fadeIn",
+          "start": 0.2,
+          "duration": 0.6
+        },
+        {
+          "target": "trophy_icon",
+          "action": "fadeIn",
+          "start": 0.4,
+          "duration": 0.6
+        },
+        {
+          "target": "comparison_table",
+          "action": "fadeIn",
+          "start": 0.6,
+          "duration": 0.8
+        },
+        {
+          "target": "final_callout",
+          "action": "fadeIn",
+          "start": 1.2,
+          "duration": 0.6
+        },
+        {
+          "target": "shield_icon",
+          "action": "pulse",
+          "start": 2.5,
+          "duration": 2.0
+        }
+      ]
+    }
+  ]
 }
-```

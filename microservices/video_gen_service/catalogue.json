@@ -1,34 +1,41 @@
 {
-  "version": "0.1-from-samples",
-  "note": "Seeded from Sample_video.json / Sample_audio.json until the rendering team supplies its own catalogue (Video_Gen.md, To decide 10). Scripts may only use what is listed here.",
-  "themes": ["insurance_training"],
+  "version": "2.0",
   "assets": {
-    "family_01": {"tags": ["family", "household", "dependents", "dependent", "nominee", "beneficiary", "loved ones"]},
-    "person_male_01": {"tags": ["father", "man", "husband", "earner", "policyholder", "customer", "life assured", "proposer"]},
-    "person_female_01": {"tags": ["mother", "woman", "wife", "spouse", "customer", "policyholder"]},
-    "child_01": {"tags": ["child", "children", "kid", "education", "son", "daughter", "minor"]},
-    "shield_01": {"tags": ["protection", "insurance", "cover", "coverage", "security", "safety", "death benefit", "sum assured", "guarantee", "guaranteed"]},
-    "money_01": {"tags": ["money", "income", "premium", "premiums", "savings", "payout", "benefit", "bonus", "maturity", "returns", "amount", "fund", "loan", "tax"]},
-    "house_01": {"tags": ["home", "house", "home loan", "property", "household expenses"]}
+    "illustrations": ["family_01", "advisor_01", "family_father", "family_mother", "family_child"],
+    "icons": [
+      "shield_01", "money_01", "house_01", "hospital_01", "calendar_01",
+      "education_01", "retirement_01", "document_01", "car_01", "risk_01",
+      "calculator_01", "chart_01", "heart_01", "umbrella_01", "coin_01",
+      "growth_01", "lightbulb_01", "target_01", "handshake_01", "clock_01",
+      "piggybank_01", "trophy_01", "checklist_01", "graph_up_01", "lock_01", "star_01"
+    ]
   },
-  "element_types": ["illustration", "text", "metric", "group"],
-  "positions": ["center", "left", "right", "top_center", "bottom_center"],
-  "styles": ["heading"],
-  "actions": {
-    "fadeIn": [],
-    "scale": ["from", "to"],
-    "move": ["to"],
-    "counter": ["from", "to"],
-    "pulse": [],
-    "highlight": []
-  },
-  "metric_prefixes": ["₹", ""],
-  "video": {"width": 1920, "height": 1080, "fps": 30},
-  "audio": {
-    "audiences": ["life_insurance_salesperson"],
-    "languages": ["en-IN"],
-    "styles": ["professional_friendly"],
-    "tones": ["conversational"],
-    "paces": {"slow": [1.6, 2.4], "moderate": [2.0, 3.0], "fast": [2.6, 3.4]}
+  "element_types": [
+    "text", "metric", "illustration", "icon", "callout", "question",
+    "chart", "comparison", "timeline", "process", "calculation",
+    "customer", "policy", "shield", "money", "financialGap",
+    "progressBar", "shape", "arrow", "highlight", "number"
+  ],
+  "positions": [
+    "top", "top_left", "top_center", "top_right",
+    "center_left", "center", "center_right",
+    "bottom_left", "bottom_center", "bottom_right"
+  ],
+  "animation_actions": [
+    "fadeIn", "fadeOut", "scale", "pulse", "shake",
+    "counter", "draw", "move", "highlight",
+    "cameraZoom", "cameraPan"
+  ],
+  "text_styles": ["title", "subtitle", "body", "caption", "label", "highlight"],
+  "callout_variants": ["info", "warning", "success", "danger"],
+  "chart_types": ["bar", "line", "donut", "progress", "comparison"],
+  "transition_types": ["fade", "wipe", "slide", "zoom", "blur"],
+  "limits": {
+    "max_elements_per_scene": 15,
+    "max_animations_per_scene": 30,
+    "title_max_chars": 60,
+    "subtitle_max_chars": 120,
+    "body_max_chars": 300,
+    "callout_max_chars": 200
   }
 }

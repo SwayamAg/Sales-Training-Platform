@@ -2,7 +2,7 @@ import type { AnimationProject, Scene } from '../../schemas'
 import { resolveTheme } from '../../themes'
 import { buildGlobalTimeline, CompiledSceneEntry, GlobalTimeline } from '../timeline'
 import { resolvePosition, BoundsRegistry, ElementBounds, ResolvedPosition } from './positionResolver'
-import { DEFAULT_SIZES } from './defaultSizes'
+import { DEFAULT_SIZES, getElementSize } from './defaultSizes'
 
 export type { BoundsRegistry, ElementBounds, ResolvedPosition } from './positionResolver'
 export type { CompiledSceneEntry, GlobalTimeline } from '../timeline'
@@ -47,12 +47,8 @@ export function compileScene(scene: Scene, canvas: { width: number; height: numb
   const sortedElements = [...scene.elements].sort((a, b) => (a.layer ?? 2) - (b.layer ?? 2))
 
   for (const el of sortedElements) {
-    const defaultSize = DEFAULT_SIZES[el.type] ?? { width: 300, height: 200 }
-    const size = {
-      width: ('width' in el && (el as any).width) ? (el as any).width : defaultSize.width,
-      height: ('height' in el && (el as any).height) ? (el as any).height : defaultSize.height
-    }
-    const pos = resolvePosition(el.position, size, canvas, boundsRegistry)
+    const size = getElementSize(el)
+    const pos = resolvePosition(el.position, size, canvas, boundsRegistry, el.id)
     boundsRegistry.set(el.id, computeElementBounds(
       pos.x - size.width / 2,
       pos.y - size.height / 2,
