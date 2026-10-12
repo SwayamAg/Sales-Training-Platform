@@ -435,16 +435,17 @@ def list_documents() -> list[dict[str, Any]]:
 
 @router.post("/documents/ingest")
 async def ingest_document(file: UploadFile = File(...)) -> dict[str, Any]:
-    if not file.filename.lower().endswith(".pdf"):
+    safe_filename = Path(file.filename).name
+    if not safe_filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF documents are supported for RAG ingestion.")
 
     settings = get_settings()
-    upload_path = settings.upload_dir / file.filename
+    upload_path = settings.upload_dir / safe_filename
     with open(upload_path, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
     rag = get_rag_service()
-    new_chunks = rag.extract_text_from_pdf(upload_path, doc_name=file.filename)
+    new_chunks = rag.extract_text_from_pdf(upload_path, doc_name=safe_filename)
     if not new_chunks:
         raise HTTPException(status_code=400, detail="Could not extract text from uploaded PDF.")
 
@@ -453,7 +454,7 @@ async def ingest_document(file: UploadFile = File(...)) -> dict[str, Any]:
 
     return {
         "ok": True,
-        "filename": file.filename,
+        "filename": safe_filename,
         "chunks_extracted": len(new_chunks),
         "total_index_size": len(rag.chunks),
     }

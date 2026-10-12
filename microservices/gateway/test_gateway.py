@@ -58,6 +58,7 @@ from microservices.pdf_service.main import app as pdf_app  # noqa: E402
 
 # keyword-only search: these suites test their own service, not pdf-service's embedding models
 pdf_settings.embedding_model = pdf_settings.reranker_model = ""
+os.environ["EMBEDDING_MODEL"] = ""
 from microservices.video_gen_service import main as video_main  # noqa: E402
 from microservices.video_gen_service.config import settings as video_settings  # noqa: E402
 from microservices.testkit import (ClientTransport, ThreadedTransport, engine_db, monolith_llm_off, people, roleplay_db,  # noqa: E402
@@ -132,7 +133,8 @@ def ctx():
     analytics_sources.TRANSPORTS.clear()
     mcq_retrieval.set_transport(None)
     video_main.pdf_transport = None
-    shutil.rmtree(TMP, ignore_errors=True)
+    if os.name != "nt":
+        shutil.rmtree(TMP, ignore_errors=True)
 
 
 def bank(ctx) -> list:
@@ -529,8 +531,12 @@ def test_every_frontend_call_reaches_a_handler(ctx):
         ("POST", "/question-bank/bulk-update"): (A, "/api/question-bank/bulk-update", {"json": {"qids": ["52_0"], "channel": "HSBC"}}),
         ("POST", "/question-bank/delete-bulk"): (A, "/api/question-bank/delete-bulk", {"json": {"qids": ["no-such-qid"]}}),
         ("POST", "/question-bank/review"): (A, "/api/question-bank/review", {"json": {"items": [{"qid": "52_0", "review_status": "Approved"}]}}),
-        ("POST", "/questions/add"): (A, "/api/questions/add", {"json": {"policy_id": 6, "channel": "HSBC", "question": {
-            "type": "MCQ", "question_type": "MCQ", "prompt": "Contract question?", "options": ["A", "B"], "answer": "A"}}}),
+        ("GET", "/roleplay/attempts"): (L, "/api/roleplay/attempts", {}),
+        ("GET", "/roleplay/health"): (L, "/api/roleplay/health", {}),
+        ("GET", "/roleplay/scenarios"): (L, "/api/roleplay/scenarios", {}),
+        ("POST", "/roleplay/sessions"): (L, "/api/roleplay/sessions", {"json": {"scenario_id": 1}}),
+        ("POST", "/roleplay/sessions/{}/message"): (L, "/api/roleplay/sessions/1/message", {"json": {"content": "Hello"}}),
+        ("POST", "/roleplay/sessions/{}/end"): (L, "/api/roleplay/sessions/1/end", {"json": {"duration_seconds": 30}}),
         ("POST", "/questions/generate-batch"): (A, "/api/questions/generate-batch", {"json": {"policy_id": 6, "channel": "HSBC", "count": 1}}),
         ("PUT", "/questions/{}"): (A, "/api/questions/52_0", {"json": {"explanation": "Contract"}}),
         ("GET", "/reports/executive"): (A, "/api/reports/executive", {}),

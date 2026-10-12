@@ -32,7 +32,7 @@ SERVICES = [
     ("backend.main:app", 8010), ("microservices.gateway.main:app", 8000),
 ]
 ADMIN_PAGES = ["dashboard", "upload", "videos", "questions", "tests", "leads", "reports", "users", "teams"]
-LEARNER_PAGES = ["dashboard", "learning", "assessments", "leads", "insights"]
+LEARNER_PAGES = ["dashboard", "learning", "assessments", "leads", "insights", "roleplay"]
 PASSWORD = "Smoke-Test-1"
 
 

@@ -18,6 +18,7 @@ import re
 from typing import Any, Optional
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("USE_TF", "0")
 import numpy as np
 import pypdf
 
@@ -27,6 +28,7 @@ logger = logging.getLogger("local_rag")
 
 INDEX_DIR = get_settings().generated_dir / "rag_index"
 INDEX_FILE = INDEX_DIR / "faiss.index"
+EMBEDDINGS_FILE = INDEX_DIR / "embeddings.npy"
 METADATA_FILE = INDEX_DIR / "chunks.json"
 
 
@@ -47,13 +49,20 @@ class LocalRAGService:
         self.chunks: list[DocumentChunk] = []
         self._embedding_model: Any = None
         self._faiss_index: Any = None
+        self._embeddings: Any = None
         self._is_initialized = False
 
     def _get_embedding_model(self) -> Any:
         if self._embedding_model is None:
-            import sentence_transformers
-            # Compact 384-dimensional model (~80MB), fast and local
-            self._embedding_model = sentence_transformers.SentenceTransformer("all-MiniLM-L6-v2")
+            if os.environ.get("EMBEDDING_MODEL") == "":
+                self._embedding_model = "token_fallback"
+                return self._embedding_model
+            try:
+                import sentence_transformers
+                self._embedding_model = sentence_transformers.SentenceTransformer("all-MiniLM-L6-v2")
+            except Exception as exc:
+                logger.warning(f"SentenceTransformers unavailable ({exc}). Using local token-matching.")
+                self._embedding_model = "token_fallback"
         return self._embedding_model
 
     def extract_text_from_pdf(self, pdf_path: Path, doc_name: Optional[str] = None) -> list[DocumentChunk]:
@@ -105,26 +114,43 @@ class LocalRAGService:
         if self._is_initialized and not force_rebuild:
             return
 
-        import faiss
+        try:
+            import faiss
+            has_faiss = True
+        except ImportError:
+            has_faiss = False
 
-        if not force_rebuild and INDEX_FILE.exists() and METADATA_FILE.exists():
-            try:
-                self._faiss_index = faiss.read_index(str(INDEX_FILE))
-                with open(METADATA_FILE, "r", encoding="utf-8") as f:
-                    raw_chunks = json.load(f)
-                    self.chunks = [DocumentChunk(**c) for c in raw_chunks]
-                self._is_initialized = True
-                logger.info(f"Loaded {len(self.chunks)} cached chunks from {INDEX_FILE}")
-                return
-            except Exception as exc:
-                logger.warning(f"Could not load cached FAISS index: {exc}. Rebuilding...")
+        if not force_rebuild and METADATA_FILE.exists():
+            if has_faiss and INDEX_FILE.exists():
+                try:
+                    self._faiss_index = faiss.read_index(str(INDEX_FILE))
+                    with open(METADATA_FILE, "r", encoding="utf-8") as f:
+                        raw_chunks = json.load(f)
+                        self.chunks = [DocumentChunk(**c) for c in raw_chunks]
+                    self._is_initialized = True
+                    logger.info(f"Loaded {len(self.chunks)} cached chunks from {INDEX_FILE}")
+                    return
+                except Exception as exc:
+                    logger.warning(f"Could not load cached FAISS index: {exc}. Rebuilding...")
+            elif EMBEDDINGS_FILE.exists():
+                try:
+                    self._embeddings = np.load(str(EMBEDDINGS_FILE))
+                    with open(METADATA_FILE, "r", encoding="utf-8") as f:
+                        raw_chunks = json.load(f)
+                        self.chunks = [DocumentChunk(**c) for c in raw_chunks]
+                    self._is_initialized = True
+                    logger.info(f"Loaded {len(self.chunks)} cached chunks with NumPy embeddings")
+                    return
+                except Exception as exc:
+                    logger.warning(f"Could not load cached embeddings: {exc}. Rebuilding...")
 
         # Ingest project PDFs (deduplicating identical files)
         root_dir = self.settings.upload_dir.parent
-        pdf_paths = [
-            root_dir / "SUN_7_JUNE.pdf",
-            self.settings.upload_dir / "SUN_7_JUNE-1.pdf",
-        ]
+        pdf_paths = [root_dir / "SUN_7_JUNE.pdf"]
+        if self.settings.upload_dir.exists():
+            for uploaded_pdf in sorted(self.settings.upload_dir.glob("*.pdf")):
+                if uploaded_pdf not in pdf_paths:
+                    pdf_paths.append(uploaded_pdf)
 
         all_chunks: list[DocumentChunk] = []
         seen_texts: set[str] = set()
@@ -148,39 +174,79 @@ class LocalRAGService:
             return
 
         model = self._get_embedding_model()
+        if model == "token_fallback" or not hasattr(model, "encode"):
+            logger.info("Using token-matching fallback for RAG index.")
+            with open(METADATA_FILE, "w", encoding="utf-8") as f:
+                json.dump([asdict(c) for c in all_chunks], f, indent=2)
+            self.chunks = all_chunks
+            self._is_initialized = True
+            return
+
         texts = [c.text for c in all_chunks]
         embeddings = model.encode(texts, convert_to_numpy=True, show_progress_bar=False).astype("float32")
-        faiss.normalize_L2(embeddings)
+        norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+        embeddings = embeddings / np.maximum(norms, 1e-12)
 
-        dim = embeddings.shape[1]
-        index = faiss.IndexFlatIP(dim)
-        index.add(embeddings)
+        if has_faiss:
+            dim = embeddings.shape[1]
+            index = faiss.IndexFlatIP(dim)
+            index.add(embeddings)
+            faiss.write_index(index, str(INDEX_FILE))
+            self._faiss_index = index
+        else:
+            np.save(str(EMBEDDINGS_FILE), embeddings)
+            self._embeddings = embeddings
 
-        # Save to disk
-        faiss.write_index(index, str(INDEX_FILE))
+        # Save metadata to disk
         with open(METADATA_FILE, "w", encoding="utf-8") as f:
             json.dump([asdict(c) for c in all_chunks], f, indent=2)
 
-        self._faiss_index = index
         self.chunks = all_chunks
         self._is_initialized = True
-        logger.info(f"Successfully indexed {len(all_chunks)} chunks into FAISS.")
+        logger.info(f"Successfully indexed {len(all_chunks)} chunks.")
 
     def search(self, query: str, top_k: int = 3) -> list[dict[str, Any]]:
         """Perform semantic search against indexed insurance documents."""
         self.build_or_load_index()
-        if not self._faiss_index or not self.chunks:
+        if not self.chunks:
             return []
 
-        import faiss
-
         model = self._get_embedding_model()
-        q_emb = model.encode([query], convert_to_numpy=True).astype("float32")
-        faiss.normalize_L2(q_emb)
+        if model == "token_fallback" or not hasattr(model, "encode") or (self._faiss_index is None and self._embeddings is None):
+            q_words = set(re.findall(r"\w+", query.lower()))
+            scored = []
+            for c in self.chunks:
+                c_words = set(re.findall(r"\w+", c.text.lower()))
+                overlap = len(q_words & c_words) / max(len(q_words), 1)
+                scored.append((overlap, c))
+            scored.sort(key=lambda x: x[0], reverse=True)
+            results = []
+            for score, chunk in scored[:top_k]:
+                results.append({
+                    "chunk_id": chunk.chunk_id,
+                    "doc_name": chunk.doc_name,
+                    "page": chunk.page_number,
+                    "text": chunk.text,
+                    "similarity_score": round(float(score), 4),
+                })
+            return results
 
-        distances, indices = self._faiss_index.search(q_emb, min(top_k, len(self.chunks)))
+        q_emb = model.encode([query], convert_to_numpy=True).astype("float32")
+        q_norm = np.linalg.norm(q_emb, axis=1, keepdims=True)
+        q_emb = q_emb / np.maximum(q_norm, 1e-12)
+
+        if self._faiss_index is not None:
+            distances, indices = self._faiss_index.search(q_emb, min(top_k, len(self.chunks)))
+            dists = distances[0]
+            idxs = indices[0]
+        else:
+            scores = np.dot(self._embeddings, q_emb[0])
+            top_k_indices = np.argsort(scores)[::-1][:min(top_k, len(self.chunks))]
+            dists = [float(scores[i]) for i in top_k_indices]
+            idxs = [int(i) for i in top_k_indices]
+
         results = []
-        for dist, idx in zip(distances[0], indices[0]):
+        for dist, idx in zip(dists, idxs):
             if idx < 0 or idx >= len(self.chunks):
                 continue
             chunk = self.chunks[idx]

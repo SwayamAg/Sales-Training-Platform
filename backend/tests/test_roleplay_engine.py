@@ -13,7 +13,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.main import app
+from backend.main import app, ensure_database
 from backend.auth import create_token
 from backend.models import RoleplayScenario, RoleplaySession, RoleplayEvaluation
 from backend.llm_provider import (
@@ -182,6 +182,7 @@ def test_cloud_provider_disabled_in_mvp():
 # ─── 6. END-TO-END API ROLEPLAY SESSION TESTS ─────────────────────────────────
 
 def test_api_roleplay_endpoints():
+    ensure_database()
     user = type("MockUser", (), {"id": 1, "role": "sales"})()
     token = create_token(user)
 

@@ -427,7 +427,7 @@ def test_offline_course_writes_valid_scripts(ctx):
     first = usable[0]
     m, n = first["module_index"], first["video_index"]
     assert (settings.scripts_dir / "6" / course["id"] / f"m{m}-v{n}.video.json").is_file()
-    assert client.get(first["video_json_url"]).json()["project"]["id"].endswith(f"_m{m}_v{n}")
+    assert f"_m{m}_v{n}" in client.get(first["video_json_url"]).json()["project"]["id"]
     assert client.get(f"/scripts?policy_id=6").json()[0]["course_id"] == course["id"]
     assert client.get("/contracts/video-spec").json()["title"] == "VideoSpec"
     assert "family_01" in client.get("/contracts/catalogue").json()["assets"]

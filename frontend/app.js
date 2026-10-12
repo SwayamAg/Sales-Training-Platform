@@ -3443,6 +3443,8 @@ async function startRandomRoleplay() {
     const randomLead = availableLeads[Math.floor(Math.random() * availableLeads.length)];
     
     _roleplayState.lead = randomLead;
+    _roleplayState.sessionId = null;
+    _roleplayState.scenario = null;
     _roleplayState.history = [];
     _roleplayState.isRecording = false;
     _roleplayState.callStartTime = Date.now();
