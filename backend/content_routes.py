@@ -1,6 +1,7 @@
 """Admin content creation: AI video/script modules and question bank authoring."""
 import json
 import re
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -21,7 +22,8 @@ DIFFICULTIES = {"Easy", "Medium", "Hard", "Mixed"}
 
 
 class ModuleCreateRequest(BaseModel):
-    policy_id: int
+    policy_id: Optional[int] = None
+    source_document_id: Optional[int] = None
     topic: str = Field(min_length=3)
     instructions: str = ""
     channel: Optional[str] = None
@@ -30,8 +32,9 @@ class ModuleCreateRequest(BaseModel):
 
 
 class QuestionBatchRequest(BaseModel):
-    policy_id: int
-    channel: str
+    policy_id: Optional[int] = 0
+    source_document_id: Optional[int] = None
+    channel: str = "HSBC"
     count: int = Field(default=5, ge=1, le=30)
     types: list[str] = ["MCQ"]
     difficulty: str = "Medium"
@@ -74,9 +77,26 @@ def _string_list(value) -> list[str]:
 @router.post("/api/content/module")
 async def create_module(payload: ModuleCreateRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
     """Generate one training module (script, talking points, takeaways, notes) and queue its video."""
-    policy = db.get(Policy, payload.policy_id)
+    policy = None
+    if payload.policy_id:
+        policy = db.get(Policy, payload.policy_id)
+    elif payload.source_document_id:
+        policy = db.query(Policy).filter(Policy.source_document_id == payload.source_document_id).first()
+        if not policy:
+            doc = db.get(Document, payload.source_document_id)
+            if doc:
+                policy = Policy(
+                    title=Path(doc.filename).stem,
+                    channel=payload.channel or "HSBC",
+                    summary=doc.extracted_text[:500] if doc.extracted_text else "",
+                    source_document_id=doc.id,
+                    approval_status="Needs Review"
+                )
+                db.add(policy)
+                db.commit()
+                db.refresh(policy)
     if not policy:
-        raise HTTPException(status_code=404, detail="Policy not found")
+        raise HTTPException(status_code=404, detail="Policy or Source Document not found")
 
     prompt = (
         f"Policy: {policy.title}\nModule topic: {payload.topic}\n"
@@ -203,8 +223,25 @@ def _normalize_generated(raw: dict, wanted_type: str, difficulty: str) -> dict |
 async def generate_question_batch(payload: QuestionBatchRequest, db: Session = Depends(get_db)) -> dict:
     """Generate questions with AI and add them to the bank as 'Needs Review'."""
     types = [t for t in payload.types if t in QUESTION_TYPES] or ["MCQ"]
-    policy = db.get(Policy, payload.policy_id) if payload.policy_id > 0 else None
-    if payload.policy_id > 0 and not policy:
+    policy = None
+    if payload.policy_id and payload.policy_id > 0:
+        policy = db.get(Policy, payload.policy_id)
+    elif payload.source_document_id:
+        policy = db.query(Policy).filter(Policy.source_document_id == payload.source_document_id).first()
+        if not policy:
+            doc = db.get(Document, payload.source_document_id)
+            if doc:
+                policy = Policy(
+                    title=Path(doc.filename).stem,
+                    channel=payload.channel or "HSBC",
+                    summary=doc.extracted_text[:500] if doc.extracted_text else "",
+                    source_document_id=doc.id,
+                    approval_status="Needs Review"
+                )
+                db.add(policy)
+                db.commit()
+                db.refresh(policy)
+    if payload.policy_id and payload.policy_id > 0 and not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
 
     spec = {

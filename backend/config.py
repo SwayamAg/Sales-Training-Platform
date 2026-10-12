@@ -18,9 +18,11 @@ class Settings(BaseSettings):
     # New output (rendered MP4s, scripts) goes to OUTPUT/, next to uploads/. Older files stay in a
     # sibling generated/ folder and are still served from there (media_dirs).
     generated_dir: Path = Field(default=ROOT_DIR / "OUTPUT")
-    ollama_model: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_MODEL", "llama3.2"))
+    llm_provider: str = Field(default_factory=lambda: os.getenv("LLM_PROVIDER", "ollama"))
+    ollama_base_url: str = Field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
+    ollama_model: str = Field(default_factory=lambda: os.getenv("OLLAMA_MODEL", os.getenv("TRAINING_OLLAMA_MODEL", "gemma4:e2b-it-qat")))
     ollama_mode: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_MODE", "local"))
-    local_ollama_endpoint: str = Field(default_factory=lambda: os.getenv("TRAINING_LOCAL_OLLAMA_ENDPOINT", "http://127.0.0.1:11434/api/chat"))
+    local_ollama_endpoint: str = Field(default_factory=lambda: os.getenv("TRAINING_LOCAL_OLLAMA_ENDPOINT", f"{os.getenv('OLLAMA_BASE_URL', 'http://127.0.0.1:11434')}/api/chat"))
     ollama_api_key: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_API_KEY", ""))
     ollama_endpoint: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_ENDPOINT", "https://api.ollama.com/v1/chat/completions"))
     allow_ai_fallback: bool = True

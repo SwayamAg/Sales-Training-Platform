@@ -27,12 +27,15 @@ from .video import package_from_body, render_preview_video
 from .ext_routes import router as ext_router
 from .content_routes import router as content_router
 from .internal_routes import router as internal_router
+from .roleplay_routes import router as roleplay_router
+from .roleplay_engine import seed_scenarios
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name)
 app.include_router(ext_router)
 app.include_router(content_router)
 app.include_router(internal_router)
+app.include_router(roleplay_router)
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -69,6 +72,7 @@ def ensure_database() -> None:
     db = SessionLocal()
     try:
         seed_database(db)
+        seed_scenarios(db)
         backfill_question_ids(db)
     finally:
         db.close()
@@ -105,6 +109,33 @@ def bootstrap(db: Session = Depends(get_db)) -> dict:
 
 # Users, teams, channels and logins moved to microservices/core_auth_service.
 # ─── Documents & Policies ─────────────────────────────────────────────────────
+@app.get("/api/documents")
+def list_documents(db: Session = Depends(get_db)) -> list[dict]:
+    docs = db.query(Document).order_by(Document.id.desc()).all()
+    results = []
+    for d in docs:
+        row = row_dict(d)
+        policy = db.query(Policy).filter(Policy.source_document_id == d.id).first()
+        row["policy_id"] = policy.id if policy else None
+        row["policy_title"] = policy.title if policy else None
+        row["channel"] = policy.channel if policy else "HSBC"
+        results.append(row)
+    return results
+
+
+@app.get("/api/documents/{document_id}")
+def get_document(document_id: int, db: Session = Depends(get_db)) -> dict:
+    doc = db.get(Document, document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    row = row_dict(doc)
+    policy = db.query(Policy).filter(Policy.source_document_id == doc.id).first()
+    row["policy_id"] = policy.id if policy else None
+    row["policy_title"] = policy.title if policy else None
+    row["channel"] = policy.channel if policy else "HSBC"
+    return row
+
+
 @app.post("/api/documents/upload")
 async def upload_document(
     file: UploadFile = File(...),
@@ -113,7 +144,7 @@ async def upload_document(
     channel: str = Form("HSBC"),
     product_type: str = Form("Term Insurance"),
     voice: str = Form("default"),
-    auto_generate: bool = Form(True),
+    auto_generate: bool = Form(False),
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ) -> dict:

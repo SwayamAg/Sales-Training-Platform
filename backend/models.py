@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -61,6 +61,84 @@ class UserProgress(Base):
 
 
 # Tests, attempts and proctoring live in microservices/assessment_engine; leads and practice calls in
-# microservices/roleplay_service. Each has its own database and copied its rows out of training.db once;
-# the old tables there are no longer read or written.
-# Users, teams and channels live in microservices/core_auth_service (own database).
+# microservices/roleplay_service. Users, teams and channels live in microservices/core_auth_service.
+
+
+class RoleplayScenario(Base):
+    __tablename__ = "roleplay_scenarios"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(180))
+    category: Mapped[str] = mapped_column(String(80), default="Term Life")
+    difficulty: Mapped[str] = mapped_column(String(40), default="Beginner")
+    customer_name: Mapped[str] = mapped_column(String(120))
+    customer_age: Mapped[int] = mapped_column(Integer)
+    customer_occupation: Mapped[str] = mapped_column(String(120))
+    customer_location: Mapped[str] = mapped_column(String(80))
+    family_profile: Mapped[str] = mapped_column(String(180))
+    annual_income: Mapped[int] = mapped_column(Integer)
+    monthly_budget: Mapped[int] = mapped_column(Integer, default=5000)
+    existing_coverage: Mapped[str] = mapped_column(String(240), default="None")
+    financial_goals: Mapped[str] = mapped_column(String(240), default="Family financial security")
+    concerns: Mapped[str] = mapped_column(String(240), default="Affordability & claim settlement")
+    objections_json: Mapped[str] = mapped_column(Text, default="[]")
+    learning_objectives_json: Mapped[str] = mapped_column(Text, default="[]")
+    initial_message: Mapped[str] = mapped_column(Text, default="Hello? Yes, who is this?")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class RoleplaySession(Base):
+    __tablename__ = "roleplay_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    scenario_id: Mapped[int] = mapped_column(ForeignKey("roleplay_scenarios.id"), index=True)
+    status: Mapped[str] = mapped_column(String(40), default="in_progress")
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    turn_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    scenario = relationship("RoleplayScenario")
+    messages = relationship("RoleplayMessage", back_populates="session", order_by="RoleplayMessage.order_index")
+    evaluation = relationship("RoleplayEvaluation", back_populates="session", uselist=False)
+
+
+class RoleplayMessage(Base):
+    __tablename__ = "roleplay_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("roleplay_sessions.id"), index=True)
+    role: Mapped[str] = mapped_column(String(20))  # "trainee" or "customer"
+    content: Mapped[str] = mapped_column(Text)
+    order_index: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    session = relationship("RoleplaySession", back_populates="messages")
+
+
+class RoleplayEvaluation(Base):
+    __tablename__ = "roleplay_evaluations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("roleplay_sessions.id"), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    overall_score: Mapped[float] = mapped_column(Float, default=0.0)
+    empathy_score: Mapped[float] = mapped_column(Float, default=0.0)
+    persuasion_score: Mapped[float] = mapped_column(Float, default=0.0)
+    product_knowledge_score: Mapped[float] = mapped_column(Float, default=0.0)
+    empathy_breakdown_json: Mapped[str] = mapped_column(Text, default="{}")
+    persuasion_breakdown_json: Mapped[str] = mapped_column(Text, default="{}")
+    product_breakdown_json: Mapped[str] = mapped_column(Text, default="{}")
+    strengths_json: Mapped[str] = mapped_column(Text, default="[]")
+    improvements_json: Mapped[str] = mapped_column(Text, default="[]")
+    missed_opportunities_json: Mapped[str] = mapped_column(Text, default="[]")
+    verified_claims_json: Mapped[str] = mapped_column(Text, default="[]")
+    incorrect_claims_json: Mapped[str] = mapped_column(Text, default="[]")
+    unverified_claims_json: Mapped[str] = mapped_column(Text, default="[]")
+    critical_misinformation_flag: Mapped[int] = mapped_column(Integer, default=0)
+    suggested_responses_json: Mapped[str] = mapped_column(Text, default="[]")
+    coach_feedback: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    session = relationship("RoleplaySession", back_populates="evaluation")

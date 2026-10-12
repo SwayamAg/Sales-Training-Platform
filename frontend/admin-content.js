@@ -1,23 +1,63 @@
 // ═══════════════════════════════════════════════════════════
-//  Admin: Create Content hub
-//  Upload a document · AI video/script module · Questions · Assessment
+//  CANARA HSBC LIFE — SALES TRAINING PLATFORM
+//  Admin: Create Content Workflow (Single Scrollable Flow)
 // ═══════════════════════════════════════════════════════════
 
-const CONTENT_TABS = [
-  { id: 'upload', icon: '📄', label: 'Upload Document', hint: 'Turn a policy PDF into modules and a question bank' },
-  { id: 'module', icon: '📹', label: 'Video / Script Module', hint: 'AI script, talking points, takeaways and notes' },
-  { id: 'questions', icon: '❓', label: 'Create Questions', hint: 'Generate with AI or write your own' },
-  { id: 'assessment', icon: '📝', label: 'Create Assessment', hint: 'Compose and publish a test' },
-];
+window._ccState = window._ccState || {
+  selectedDocId: null,
+  selectedFile: null,
+  uploading: false,
+  uploadError: null,
+  uploadSuccess: null,
+  genVideo: true,
+  genQuestions: false,
+  generatingVideo: false,
+  generatingQuestions: false,
+  videoResult: null,
+  videoError: null,
+  questionResult: null,
+  questionError: null,
+};
 
 function activePolicies() {
-  return (App.data.policies || []).filter(p => !p.is_archived);
+  return (App.data?.policies || []).filter(p => !p.is_archived);
+}
+
+function allDocuments() {
+  return App.data?.documents || [];
+}
+
+function getActiveDocument() {
+  const docs = allDocuments();
+  if (!docs.length) return null;
+  if (window._ccState.selectedDocId) {
+    const found = docs.find(d => String(d.id) === String(window._ccState.selectedDocId));
+    if (found) return found;
+  }
+  // Default to the first (most recent) document
+  window._ccState.selectedDocId = docs[0].id;
+  return docs[0];
+}
+
+function getPolicyForDocument(docId) {
+  if (!docId) return null;
+  return (App.data?.policies || []).find(p => String(p.source_document_id) === String(docId)) || null;
 }
 
 function policyOptions(selectedId, { allowGeneral = false } = {}) {
   const opts = activePolicies().map(p =>
-    `<option value="${p.id}" ${p.id === selectedId ? 'selected' : ''}>${escHtml(p.title)}</option>`).join('');
+    `<option value="${p.id}" ${String(p.id) === String(selectedId) ? 'selected' : ''}>${escHtml(p.title)}</option>`).join('');
   return (allowGeneral ? '<option value="0">General (no specific product)</option>' : '') + opts;
+}
+
+function documentOptions(selectedDocId) {
+  const docs = allDocuments();
+  if (!docs.length) return '<option value="">No documents available</option>';
+  return docs.map(d => {
+    const policy = getPolicyForDocument(d.id);
+    const label = `${d.filename}${policy ? ` — ${policy.title}` : ''}`;
+    return `<option value="${d.id}" ${String(d.id) === String(selectedDocId) ? 'selected' : ''}>${escHtml(label)}</option>`;
+  }).join('');
 }
 
 function channelOptions(selected) {
@@ -25,8 +65,8 @@ function channelOptions(selected) {
 }
 
 function firstChannelOf(policyId) {
-  const p = (App.data.policies || []).find(x => x.id === policyId);
-  return p ? (p.channel || 'HSBC').split(',')[0].trim() : CHANNELS[0];
+  const p = (App.data?.policies || []).find(x => x.id === policyId);
+  return p ? (p.channel || 'HSBC').split(',')[0].trim() : CHANNELS[0] || 'HSBC';
 }
 
 function setBusy(button, busy, busyLabel) {
@@ -41,310 +81,745 @@ function setBusy(button, busy, busyLabel) {
   }
 }
 
-function renderCreateContent(tab) {
-  if (tab) window._contentTab = tab;
-  const active = window._contentTab || 'upload';
+// ── Main Render: Single Scrollable Flow ───────────────────────
+function renderCreateContent() {
+  const s = window._ccState;
+  const activeDoc = getActiveDocument();
+  const linkedPolicy = activeDoc ? getPolicyForDocument(activeDoc.id) : null;
+  const policies = activePolicies();
+  const defaultPolicyId = linkedPolicy ? linkedPolicy.id : (policies[0] ? policies[0].id : 0);
+  const defaultChannel = linkedPolicy ? (linkedPolicy.channel || 'HSBC').split(',')[0].trim() : firstChannelOf(defaultPolicyId);
+  const docs = allDocuments();
+
+  const isBusyGenerating = s.generatingVideo || s.generatingQuestions;
+  const canGenerate = Boolean(activeDoc) && (s.genVideo || s.genQuestions) && !isBusyGenerating && !s.uploading;
+
+  let generateBtnLabel = 'Generate Selected Content';
+  if (s.genVideo && !s.genQuestions) generateBtnLabel = 'Generate Video / Script';
+  else if (!s.genVideo && s.genQuestions) generateBtnLabel = 'Generate Questions';
+
   $('#main-content').innerHTML = `
-    <div class="cc-selector" role="tablist" aria-label="What do you want to create?">
-      ${CONTENT_TABS.map(t => `
-        <button class="cc-option ${t.id === active ? 'active' : ''}" role="tab" aria-selected="${t.id === active}"
-                onclick="renderCreateContent('${t.id}')">
-          <span class="cc-option-icon" aria-hidden="true">${t.icon}</span>
-          <span><span class="cc-option-label">${t.label}</span><span class="cc-option-hint">${t.hint}</span></span>
-        </button>`).join('')}
-    </div>
-    <div id="cc-body"></div>`;
-  const body = $('#cc-body');
-  ({ upload: renderUpload, module: renderModulePanel, questions: renderQuestionPanel, assessment: renderAssessmentPanel }[active] || renderUpload)(body);
+    <div class="cc-workflow-container">
+
+      <!-- SECTION 1: UPLOAD DOCUMENT -->
+      <div class="card cc-workflow-card" id="cc-sec-upload">
+        <div class="card-header">
+          <div>
+            <div class="cc-step-badge">Step 1</div>
+            <div class="card-title">Upload Document</div>
+            <div class="card-subtitle">Upload a policy brochure or guideline (PDF, DOCX, TXT) to establish the source for AI training content.</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <form id="cc-upload-form" onsubmit="event.preventDefault(); handleCcUpload();">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="cc-content-name">Training Name <span class="required">*</span></label>
+                <input type="text" class="form-input" id="cc-content-name" placeholder="e.g. Canara Smart Life Protection" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cc-product-type">Product Type <span class="required">*</span></label>
+                <select class="form-select" id="cc-product-type">
+                  ${['Term Insurance','Unit Linked Insurance Plans','Tax Saving Plan','Retirement Plans','Saving Plans','Child Insurance Plans','Insurance Riders','GIFT City','Online Life Insurance','Group Insurance Plans'].map(t => `<option value="${t}">${t}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="cc-category">Category</label>
+                <select class="form-select" id="cc-category">
+                  ${['Product Training','Sales Pitch','Compliance Training','Onboarding','FAQ','Soft Skills'].map(c => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Channel(s) <span class="required">*</span></label>
+                <div class="checkbox-group" id="cc-channel-group">
+                  ${CHANNELS.map((c, i) => `
+                    <label class="checkbox-pill ${i === 0 ? 'checked' : ''}" id="cc-pill-${c.replace(/\s+/g,'_')}" onclick="toggleCcChannel(this, '${escHtml(c)}')">
+                      <input type="checkbox" class="cc-chan-input" value="${escHtml(c)}" ${i === 0 ? 'checked' : ''}> ${escHtml(c)}
+                    </label>`).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cc-upload-instructions">Additional Instructions for AI <span class="form-hint" style="display:inline">(Optional)</span></label>
+              <textarea id="cc-upload-instructions" class="form-input" rows="2" placeholder="e.g. Focus on dual-income couples and tax exemption under Section 80C..."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Policy Document <span class="required">*</span></label>
+              <div class="upload-zone" id="cc-dropzone" onclick="$('#cc-file-input').click()">
+                <div id="cc-dropzone-default" style="${s.selectedFile ? 'display:none' : 'display:flex;flex-direction:column;align-items:center'}">
+                  <div class="upload-zone-icon">${Icons.upload}</div>
+                  <div class="upload-zone-text">Drag and drop your file here, or click to browse</div>
+                  <div class="upload-zone-hint">Supported formats: PDF, DOCX, TXT (up to 50MB)</div>
+                </div>
+                <div id="cc-dropzone-selected" style="${s.selectedFile ? 'display:flex' : 'display:none'};align-items:center;justify-content:space-between;width:100%;padding:10px 20px;">
+                  <div style="display:flex;align-items:center;gap:15px">
+                    <div style="color:var(--blue)">${Icons.document}</div>
+                    <div style="text-align:left">
+                      <div id="cc-selected-filename" style="font-weight:700;color:var(--navy);font-size:15px">${escHtml(s.selectedFile?.name || '')}</div>
+                      <div id="cc-selected-filesize" style="color:var(--gray-500);font-size:13px">${s.selectedFile ? (Math.round(s.selectedFile.size / 1024) + ' KB') : ''}</div>
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); clearCcFile();">Remove</button>
+                </div>
+                <input type="file" id="cc-file-input" accept=".pdf,.doc,.docx,.txt" style="display:none" onchange="handleCcFileSelect(this.files)">
+              </div>
+            </div>
+
+            <div style="display:flex;gap:12px;align-items:center;margin-top:16px;">
+              <button type="submit" class="btn btn-primary" id="cc-upload-btn" ${s.uploading ? 'disabled' : ''}>
+                ${s.uploading ? '<span class="spinner spinner-sm"></span> Processing document…' : `${Icons.upload} Upload Document`}
+              </button>
+              ${s.uploading ? '<span style="font-size:13.5px;color:var(--gray-600);">Extracting text and preparing document for AI…</span>' : ''}
+            </div>
+          </form>
+
+          <div id="cc-upload-feedback" style="margin-top:16px">
+            ${s.uploadError ? `<div class="info-box rose">${Icons.crossCircle} ${escHtml(s.uploadError)}</div>` : ''}
+            ${s.uploadSuccess ? `<div class="info-box green">${Icons.checkCircle} ${escHtml(s.uploadSuccess)}</div>` : ''}
+          </div>
+
+          <!-- ACTIVE SOURCE DOCUMENT STATUS CARD -->
+          <div class="cc-source-status-box" style="margin-top:20px;">
+            ${activeDoc ? `
+              <div class="cc-source-card active">
+                <div class="cc-source-header">
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <div class="cc-source-icon">${Icons.document}</div>
+                    <div>
+                      <div class="cc-source-title">${escHtml(activeDoc.filename)}</div>
+                      <div class="cc-source-meta">
+                        <span>Product: <strong>${escHtml(linkedPolicy?.title || 'General')}</strong></span>
+                        <span>Channel: <strong>${escHtml(linkedPolicy?.channel || 'HSBC')}</strong></span>
+                        <span>Size: ${Math.round((activeDoc.extracted_text || '').length / 1024 * 10) / 10} KB extracted text</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <span class="badge badge-green">${Icons.check} Ready for Generation</span>
+                  </div>
+                </div>
+                <div class="cc-source-footer">
+                  <div style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--navy);font-weight:600">
+                    <span>${Icons.checkCircle} Document ready for AI generation.</span>
+                  </div>
+                  ${docs.length > 1 ? `
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <label for="cc-switch-doc" style="font-size:12.5px;color:var(--gray-600);white-space:nowrap">Switch source:</label>
+                      <select id="cc-switch-doc" class="form-select form-select-sm" style="min-width:220px" onchange="switchSourceDocument(this.value)">
+                        ${documentOptions(activeDoc.id)}
+                      </select>
+                    </div>` : ''}
+                </div>
+              </div>
+            ` : `
+              <div class="cc-source-card empty">
+                <div class="empty-icon" style="margin-bottom:8px">${Icons.emptyFolder}</div>
+                <div style="font-weight:700;color:var(--navy);font-size:15px;margin-bottom:4px">No source document selected yet</div>
+                <div style="font-size:13px;color:var(--gray-500);max-width:480px;line-height:1.5">
+                  Upload a policy document above or select an existing document below to enable AI video and question generation.
+                </div>
+                ${docs.length ? `
+                  <div style="margin-top:14px;display:flex;align-items:center;gap:10px">
+                    <label for="cc-select-existing-doc" style="font-size:13px;font-weight:600;color:var(--navy)">Select from uploaded:</label>
+                    <select id="cc-select-existing-doc" class="form-select" style="max-width:280px" onchange="switchSourceDocument(this.value)">
+                      <option value="">Choose an uploaded document…</option>
+                      ${documentOptions('')}
+                    </select>
+                  </div>` : ''}
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 2: SELECT WHAT TO GENERATE -->
+      <div class="card cc-workflow-card" id="cc-sec-select">
+        <div class="card-header">
+          <div>
+            <div class="cc-step-badge">Step 2</div>
+            <div class="card-title">Select What to Generate</div>
+            <div class="card-subtitle">Choose the content types to create from the selected source document. You can select either one or both.</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="cc-gen-selector">
+            <label class="cc-gen-type-card ${s.genVideo ? 'selected' : ''}" onclick="toggleGenType('video')">
+              <input type="checkbox" id="cc-chk-video" ${s.genVideo ? 'checked' : ''} onclick="event.stopPropagation(); toggleGenType('video');">
+              <div class="cc-gen-type-content">
+                <div class="cc-gen-type-header">
+                  <span class="cc-gen-type-icon">${Icons.video}</span>
+                  <span class="cc-gen-type-title">Training Video / Script</span>
+                </div>
+                <div class="cc-gen-type-desc">AI writes trainer narration, key talking points, objections &amp; rebuttals, and renders narrated preview video.</div>
+              </div>
+            </label>
+
+            <label class="cc-gen-type-card ${s.genQuestions ? 'selected' : ''}" onclick="toggleGenType('questions')">
+              <input type="checkbox" id="cc-chk-questions" ${s.genQuestions ? 'checked' : ''} onclick="event.stopPropagation(); toggleGenType('questions');">
+              <div class="cc-gen-type-content">
+                <div class="cc-gen-type-header">
+                  <span class="cc-gen-type-icon">${Icons.questions}</span>
+                  <span class="cc-gen-type-title">Questions</span>
+                </div>
+                <div class="cc-gen-type-desc">AI generates MCQs, True/False, and Scenario questions with rubrics and answers, saved directly to Question Bank.</div>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 3: VIDEO GENERATION CONFIGURATION (CONDITIONAL) -->
+      ${s.genVideo ? `
+        <div class="card cc-workflow-card" id="cc-sec-video-config">
+          <div class="card-header">
+            <div>
+              <div class="cc-step-badge">Configuration</div>
+              <div class="card-title">Video / Script Module Configuration</div>
+              <div class="card-subtitle">Configure module topic, audience channel, and narration voice.</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="cc-vid-source">Source Document</label>
+                <select class="form-select" id="cc-vid-source" onchange="switchSourceDocument(this.value)">
+                  ${documentOptions(activeDoc?.id)}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cc-vid-policy">Product / Policy <span class="required">*</span></label>
+                <select class="form-select" id="cc-vid-policy" onchange="$('#cc-vid-channel').value = firstChannelOf(parseInt(this.value))">
+                  ${policyOptions(defaultPolicyId)}
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="cc-vid-channel">Channel</label>
+                <select class="form-select" id="cc-vid-channel">${channelOptions(defaultChannel)}</select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cc-vid-voice">Narration Voice</label>
+                <select class="form-select" id="cc-vid-voice">
+                  <option value="indian" selected>Natural Indian Voice (Edge TTS)</option>
+                  <option value="default">Standard Voice (Edge TTS)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cc-vid-topic">Module Topic <span class="required">*</span></label>
+              <input class="form-input" id="cc-vid-topic" placeholder="e.g. Plan Overview, Benefits &amp; Objection Handling">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cc-vid-instructions">Instructions for AI <span class="form-hint" style="display:inline">(Optional)</span></label>
+              <textarea class="form-input" id="cc-vid-instructions" rows="2" placeholder="e.g. Emphasize death benefit options and customer eligibility rules..."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label class="cc-check">
+                <input type="checkbox" id="cc-vid-render" checked>
+                Render narrated preview video in background
+              </label>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- SECTION 4: QUESTION GENERATION CONFIGURATION (CONDITIONAL) -->
+      ${s.genQuestions ? `
+        <div class="card cc-workflow-card" id="cc-sec-q-config">
+          <div class="card-header">
+            <div>
+              <div class="cc-step-badge">Configuration</div>
+              <div class="card-title">Question Generation Configuration</div>
+              <div class="card-subtitle">Set question volume, difficulty, and question formats to create for the Question Bank.</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="cc-q-source">Source Document</label>
+                <select class="form-select" id="cc-q-source" onchange="switchSourceDocument(this.value)">
+                  ${documentOptions(activeDoc?.id)}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cc-q-policy">Product / Policy</label>
+                <select class="form-select" id="cc-q-policy" onchange="$('#cc-q-channel').value = firstChannelOf(parseInt(this.value))">
+                  ${policyOptions(defaultPolicyId, { allowGeneral: true })}
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="cc-q-channel">Channel</label>
+                <select class="form-select" id="cc-q-channel">${channelOptions(defaultChannel)}</select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cc-q-difficulty">Difficulty</label>
+                <select class="form-select" id="cc-q-difficulty">
+                  ${['Easy', 'Medium', 'Hard', 'Mixed'].map(d => `<option ${d === 'Medium' ? 'selected' : ''}>${d}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="cc-q-count">Number of Questions</label>
+                <div class="cc-count">
+                  <input class="form-input" id="cc-q-count" type="number" min="1" max="30" value="10">
+                  ${[5, 10, 20].map(n => `<button type="button" class="chip" onclick="$('#cc-q-count').value=${n}">${n}</button>`).join('')}
+                </div>
+              </div>
+              <div class="form-group">
+                <span class="form-label">Question Types</span>
+                <div class="cc-checks">
+                  <label class="cc-check"><input type="checkbox" class="cc-q-type" value="MCQ" checked> Multiple Choice</label>
+                  <label class="cc-check"><input type="checkbox" class="cc-q-type" value="TrueFalse"> True / False</label>
+                  <label class="cc-check"><input type="checkbox" class="cc-q-type" value="Scenario"> Scenario-based</label>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cc-q-instructions">Focus / Additional Instructions <span class="form-hint" style="display:inline">(Optional)</span></label>
+              <textarea class="form-input" id="cc-q-instructions" rows="2" placeholder="e.g. Focus on grace periods, surrender values, and exclusions..."></textarea>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- SECTION 5: GENERATE ACTION & RESULTS -->
+      <div class="card cc-workflow-card" id="cc-sec-generate">
+        <div class="card-header">
+          <div>
+            <div class="cc-step-badge">Step 3</div>
+            <div class="card-title">Generate Content</div>
+            <div class="card-subtitle">AI will process the extracted document text and draft the selected materials.</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-lg" id="cc-generate-btn" ${canGenerate ? '' : 'disabled'} onclick="executeGeneration()">
+              ${Icons.sparkles} ${generateBtnLabel}
+            </button>
+            ${!activeDoc ? `<span style="font-size:13.5px;color:var(--rose);font-weight:600">${Icons.alert} Please upload or select a source document above to enable generation.</span>` : ''}
+            ${activeDoc && !s.genVideo && !s.genQuestions ? `<span style="font-size:13.5px;color:var(--amber);font-weight:600">${Icons.info} Select at least one content type in Step 2 above.</span>` : ''}
+          </div>
+
+          <!-- GENERATION PROGRESS DISPLAY -->
+          <div id="cc-gen-progress-container" style="margin-top:20px;display:${isBusyGenerating ? 'block' : 'none'}">
+            <div class="cc-progress-card">
+              <div style="font-weight:700;color:var(--navy);font-size:14.5px;margin-bottom:12px;display:flex;align-items:center;gap:8px">
+                <span class="spinner spinner-sm"></span> Generating Content from ${escHtml(activeDoc?.filename || 'Document')}…
+              </div>
+              ${s.generatingVideo ? `
+                <div class="cc-progress-item">
+                  <div class="cc-progress-icon">${Icons.video}</div>
+                  <div class="cc-progress-text">
+                    <div style="font-weight:600">Training Video / Script</div>
+                    <div style="font-size:12.5px;color:var(--gray-500)">Drafting script, talking points, and queueing video render…</div>
+                  </div>
+                  <span class="spinner spinner-sm"></span>
+                </div>` : ''}
+              ${s.generatingQuestions ? `
+                <div class="cc-progress-item">
+                  <div class="cc-progress-icon">${Icons.questions}</div>
+                  <div class="cc-progress-text">
+                    <div style="font-weight:600">Questions</div>
+                    <div style="font-size:12.5px;color:var(--gray-500)">Writing assessment questions with answer rubrics and explanations…</div>
+                  </div>
+                  <span class="spinner spinner-sm"></span>
+                </div>` : ''}
+            </div>
+          </div>
+
+          <!-- GENERATION RESULTS DISPLAY -->
+          <div id="cc-results-container" style="margin-top:20px">
+            <!-- Video Result -->
+            ${s.videoResult ? `
+              <div class="card cc-result-card success" style="margin-bottom:16px">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                      <span style="color:var(--emerald)">${Icons.checkCircle}</span> Training Video / Script Generated
+                    </div>
+                    <div class="card-subtitle">${escHtml(s.videoResult.title)} — Saved as <strong>Needs Review</strong> in Training Videos</div>
+                  </div>
+                  <button class="btn btn-primary btn-sm" onclick="renderAdmin('videos')">View in Training Videos →</button>
+                </div>
+                <div class="card-body">
+                  <div class="cc-section-title">Objective</div>
+                  <p class="cc-text">${escHtml(s.videoResult.objective || '—')}</p>
+                  
+                  <div class="cc-section-title">Key Talking Points</div>
+                  <ul class="cc-list">
+                    ${(s.videoResult.talking_points || []).map(tp => `<li>${escHtml(tp)}</li>`).join('')}
+                  </ul>
+
+                  <details class="cc-details">
+                    <summary>View Narration Script &amp; Summary Notes</summary>
+                    <div class="cc-script">${escHtml(s.videoResult.script || '')}</div>
+                  </details>
+                </div>
+              </div>` : ''}
+
+            ${s.videoError ? `
+              <div class="info-box rose" style="margin-bottom:16px;display:flex;align-items:center;justify-content:space-between">
+                <div><strong>Training Video Generation Failed:</strong> ${escHtml(s.videoError)}</div>
+                <button class="btn btn-secondary btn-sm" onclick="executeGeneration(['video'])">Retry Video</button>
+              </div>` : ''}
+
+            <!-- Questions Result -->
+            ${s.questionResult ? `
+              <div class="card cc-result-card success">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                      <span style="color:var(--emerald)">${Icons.checkCircle}</span> Questions Generated
+                    </div>
+                    <div class="card-subtitle">${s.questionResult.added} questions created and saved to Question Bank under <strong>Pending Review</strong></div>
+                  </div>
+                  <button class="btn btn-primary btn-sm" onclick="openQuestionBank({ status: 'Needs Review' })">Review in Question Bank →</button>
+                </div>
+                <div class="card-body">
+                  <div class="cc-preview-list">
+                    ${(s.questionResult.questions || []).map(q => `
+                      <div class="cc-preview-item">
+                        <span class="badge badge-gray">${q.format === 'TrueFalse' ? 'True/False' : escHtml(q.question_type || q.type)}</span>
+                        <span>${escHtml(q.prompt)}</span>
+                      </div>`).join('')}
+                  </div>
+                </div>
+              </div>` : ''}
+
+            ${s.questionError ? `
+              <div class="info-box rose" style="margin-bottom:16px;display:flex;align-items:center;justify-content:space-between">
+                <div><strong>Question Generation Failed:</strong> ${escHtml(s.questionError)}</div>
+                <button class="btn btn-secondary btn-sm" onclick="executeGeneration(['questions'])">Retry Questions</button>
+              </div>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 6: UPLOADED DOCUMENTS REPOSITORY TABLE -->
+      <div class="card cc-workflow-card" id="cc-sec-doc-table">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Uploaded Document Library</div>
+            <div class="card-subtitle">All documents uploaded and available as sources for AI content generation.</div>
+          </div>
+        </div>
+        <div class="card-body" style="padding:0">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Document</th>
+                  <th>Linked Product</th>
+                  <th>Channel</th>
+                  <th>Status</th>
+                  <th>Extracted Size</th>
+                  <th>Uploaded</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${docs.length === 0 ? `
+                  <tr><td colspan="7"><div class="empty-state"><div class="empty-icon">${Icons.emptyFolder}</div><div class="empty-title">No documents uploaded yet</div></div></td></tr>
+                ` : docs.map(d => {
+                  const policy = getPolicyForDocument(d.id);
+                  const isCurrent = String(d.id) === String(activeDoc?.id);
+                  return `
+                    <tr class="${isCurrent ? 'tr-highlight' : ''}">
+                      <td class="td-bold">
+                        <div style="display:flex;align-items:center;gap:8px">
+                          <span style="color:var(--blue)">${Icons.document}</span>
+                          ${escHtml(d.filename)}
+                          ${isCurrent ? '<span class="badge badge-blue">Active Source</span>' : ''}
+                        </div>
+                      </td>
+                      <td>${escHtml(policy?.title || '—')}</td>
+                      <td>${statusBadge(policy?.channel || 'HSBC')}</td>
+                      <td>${statusBadge(d.status || 'Processed')}</td>
+                      <td>${Math.round((d.extracted_text || '').length / 1024 * 10) / 10} KB</td>
+                      <td>${fmtDate(d.created_at)}</td>
+                      <td>
+                        <button class="btn ${isCurrent ? 'btn-ghost' : 'btn-secondary'} btn-sm" onclick="switchSourceDocument(${d.id})">
+                          ${isCurrent ? 'Selected' : 'Use as Source'}
+                        </button>
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>`;
+
+  setupDragAndDrop();
 }
 
-// ── Video / script module ─────────────────────────────────
-function renderModulePanel(container) {
-  const policies = activePolicies();
-  if (!policies.length) {
-    container.innerHTML = `<div class="card"><div class="card-body"><div class="empty-state">
-      <div class="empty-icon">${Icons.emptyFolder}</div><div class="empty-title">Upload a product document first</div>
-      <div class="empty-subtitle">Modules are written from a product's brochure or policy document.</div>
-      <button class="btn btn-primary" style="margin-top:16px" onclick="renderCreateContent('upload')">Upload Document</button></div></div></div>`;
+// ── File Selection & Drag-and-Drop ────────────────────────────
+function setupDragAndDrop() {
+  const zone = $('#cc-dropzone');
+  if (!zone) return;
+
+  ['dragenter', 'dragover'].forEach(name => {
+    zone.addEventListener(name, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      zone.classList.add('dragover');
+    });
+  });
+
+  ['dragleave', 'drop'].forEach(name => {
+    zone.addEventListener(name, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      zone.classList.remove('dragover');
+    });
+  });
+
+  zone.addEventListener('drop', (e) => {
+    if (e.dataTransfer && e.dataTransfer.files.length) {
+      handleCcFileSelect(e.dataTransfer.files);
+    }
+  });
+}
+
+function handleCcFileSelect(files) {
+  if (!files || !files.length) return;
+  const file = files[0];
+  const allowed = ['.pdf', '.doc', '.docx', '.txt'];
+  const ext = '.' + file.name.split('.').pop().toLowerCase();
+  if (!allowed.includes(ext)) {
+    toast('Please select a PDF, DOCX, or TXT file', 'error');
     return;
   }
-  container.innerHTML = `
-    <div class="cc-grid">
-      <div class="card">
-        <div class="card-header"><div><div class="card-title">Generate a training module</div>
-          <div class="card-subtitle">AI writes the narration script, talking points, key takeaways and summary notes for one topic.</div></div></div>
-        <div class="card-body">
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label" for="mod-policy">Product / Policy <span class="required">*</span></label>
-              <select class="form-select" id="mod-policy" onchange="$('#mod-channel').value = firstChannelOf(parseInt(this.value))">${policyOptions(policies[0].id)}</select>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="mod-channel">Channel</label>
-              <select class="form-select" id="mod-channel">${channelOptions(firstChannelOf(policies[0].id))}</select>
-            </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="mod-topic">Module topic <span class="required">*</span></label>
-            <input class="form-input" id="mod-topic" placeholder="e.g. Handling the 'premium is too high' objection">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="mod-instructions">Instructions for the AI <span class="form-hint" style="display:inline">(optional)</span></label>
-            <textarea class="form-input" id="mod-instructions" rows="3" placeholder="e.g. Focus on salaried customers aged 30–40 and the waiver-of-premium rider"></textarea>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label" for="mod-voice">Narration voice</label>
-              <select class="form-select" id="mod-voice">
-                <option value="indian" selected>Natural Indian voice</option>
-                <option value="default">Standard voice</option>
-              </select>
-            </div>
-            <div class="form-group" style="display:flex;align-items:flex-end">
-              <label class="cc-check"><input type="checkbox" id="mod-render" checked> Render a narrated preview video</label>
-            </div>
-          </div>
-          <button class="btn btn-primary" id="mod-btn" onclick="generateModule()">${Icons.sparkles} Generate Module</button>
-          <div id="mod-msg" class="cc-msg" aria-live="polite"></div>
-        </div>
-      </div>
-      <div id="mod-result" class="cc-result-slot">
-        <div class="cc-placeholder">${Icons.video}<div>Your generated module will appear here for a quick review.<br>It is saved as <strong>Needs Review</strong> under Training Videos.</div></div>
-      </div>
-    </div>`;
-}
+  window._ccState.selectedFile = file;
 
-async function generateModule() {
-  const topic = $('#mod-topic').value.trim();
-  if (topic.length < 3) { toast('Enter a module topic', 'error'); $('#mod-topic').focus(); return; }
-  const btn = $('#mod-btn');
-  setBusy(btn, true, 'Writing script…');
-  $('#mod-msg').innerHTML = `<div class="cc-progress"><span class="spinner spinner-sm"></span> The AI is drafting the script and notes. This usually takes 20–60 seconds.</div>`;
-  try {
-    const res = await api('/content/module', {
-      method: 'POST',
-      body: JSON.stringify({
-        policy_id: parseInt($('#mod-policy').value),
-        topic,
-        instructions: $('#mod-instructions').value.trim(),
-        channel: $('#mod-channel').value,
-        voice: $('#mod-voice').value,
-        render_video: $('#mod-render').checked,
-      }),
-    });
-    $('#mod-msg').innerHTML = `<div class="info-box green">✓ Module created. ${res.render_status === 'Processing' ? 'The preview video is rendering in the background.' : ''}</div>`;
-    $('#mod-result').innerHTML = moduleResultCard(res);
-    toast('Module generated', 'success');
-    loadData();
-  } catch (e) {
-    $('#mod-msg').innerHTML = `<div class="info-box rose">✕ ${escHtml(e.message)}</div>`;
-  } finally {
-    setBusy(btn, false);
+  // Pre-fill content name if empty
+  const nameInput = $('#cc-content-name');
+  if (nameInput && !nameInput.value.trim()) {
+    nameInput.value = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
   }
+
+  // Update dropzone UI
+  const def = $('#cc-dropzone-default');
+  const sel = $('#cc-dropzone-selected');
+  if (def) def.style.display = 'none';
+  if (sel) sel.style.display = 'flex';
+  const fname = $('#cc-selected-filename');
+  const fsize = $('#cc-selected-filesize');
+  if (fname) fname.textContent = file.name;
+  if (fsize) fsize.textContent = Math.round(file.size / 1024) + ' KB';
 }
 
-function moduleResultCard(m) {
-  const list = (items) => items.length ? `<ul class="cc-list">${items.map(i => `<li>${escHtml(i)}</li>`).join('')}</ul>` : '<p class="form-hint">None returned.</p>';
-  return `
-    <div class="card cc-result">
-      <div class="card-header"><div><div class="card-title">${escHtml(m.title)}</div>
-        <div class="card-subtitle">${escHtml(m.objective || '')}</div></div>${statusBadge('Needs Review')}</div>
-      <div class="card-body">
-        <div class="cc-section-title">Talking points</div>${list(m.talking_points || [])}
-        <div class="cc-section-title">Key takeaways</div>${list(m.key_takeaways || [])}
-        <div class="cc-section-title">Summary notes</div><p class="cc-text">${escHtml(m.summary_notes || '—')}</p>
-        <details class="cc-details"><summary>Full narration script</summary><div class="cc-script">${escHtml(m.script)}</div></details>
-      </div>
-      <div class="card-footer" style="display:flex;gap:10px;flex-wrap:wrap">
-        <button class="btn btn-primary btn-sm" onclick="renderAdmin('videos')">Review in Training Videos →</button>
-        <button class="btn btn-secondary btn-sm" onclick="renderCreateContent('module')">Create another</button>
-      </div>
-    </div>`;
+function clearCcFile() {
+  window._ccState.selectedFile = null;
+  const input = $('#cc-file-input');
+  if (input) input.value = '';
+  const def = $('#cc-dropzone-default');
+  const sel = $('#cc-dropzone-selected');
+  if (def) def.style.display = 'flex';
+  if (sel) sel.style.display = 'none';
 }
 
-// ── Questions: AI generation + manual entry ───────────────
-function renderQuestionPanel(container) {
-  const policies = activePolicies();
-  const firstId = policies[0] ? policies[0].id : 0;
-  container.innerHTML = `
-    <div class="cc-grid">
-      <div class="card">
-        <div class="card-header"><div><div class="card-title">${Icons.sparkles} Generate with AI</div>
-          <div class="card-subtitle">Questions are added to the bank as <strong>Pending Review</strong>.</div></div></div>
-        <div class="card-body">
-          <div class="form-row">
-            <div class="form-group"><label class="form-label" for="gq-policy">Product / Policy</label>
-              <select class="form-select" id="gq-policy" onchange="$('#gq-channel').value = firstChannelOf(parseInt(this.value))">${policyOptions(firstId, { allowGeneral: true })}</select></div>
-            <div class="form-group"><label class="form-label" for="gq-channel">Channel</label>
-              <select class="form-select" id="gq-channel">${channelOptions(firstChannelOf(firstId))}</select></div>
-          </div>
-          <div class="form-row">
-            <div class="form-group"><label class="form-label" for="gq-count">How many</label>
-              <div class="cc-count">
-                <input class="form-input" id="gq-count" type="number" min="1" max="30" value="10">
-                ${[5, 10, 20].map(n => `<button type="button" class="chip" onclick="$('#gq-count').value=${n}">${n}</button>`).join('')}
-              </div></div>
-            <div class="form-group"><label class="form-label" for="gq-difficulty">Difficulty</label>
-              <select class="form-select" id="gq-difficulty">${['Easy', 'Medium', 'Hard', 'Mixed'].map(d => `<option ${d === 'Medium' ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
-          </div>
-          <div class="form-group"><span class="form-label">Question types</span>
-            <div class="cc-checks">
-              <label class="cc-check"><input type="checkbox" class="gq-type" value="MCQ" checked> Multiple choice</label>
-              <label class="cc-check"><input type="checkbox" class="gq-type" value="TrueFalse"> True / False</label>
-              <label class="cc-check"><input type="checkbox" class="gq-type" value="Scenario"> Scenario-based</label>
-            </div></div>
-          <div class="form-group"><label class="form-label" for="gq-instructions">Focus (optional)</label>
-            <textarea class="form-input" id="gq-instructions" rows="2" placeholder="e.g. Test maturity benefits and the grace period rules"></textarea></div>
-          <button class="btn btn-primary" id="gq-btn" onclick="generateQuestionBatch()">${Icons.sparkles} Generate Questions</button>
-          <div id="gq-result" class="cc-msg" aria-live="polite"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><div><div class="card-title">${Icons.edit} Write your own</div>
-          <div class="card-subtitle">Questions you write are approved straight away.</div></div></div>
-        <div class="card-body" id="mq-form"></div>
-      </div>
-    </div>`;
-  renderManualQuestionForm('MCQ');
+function toggleCcChannel(pill, channel) {
+  const cb = pill.querySelector('input');
+  if (cb) cb.checked = !cb.checked;
+  pill.classList.toggle('checked', cb?.checked);
 }
 
-async function generateQuestionBatch() {
-  const types = [...$$('.gq-type:checked')].map(cb => cb.value);
-  if (!types.length) { toast('Pick at least one question type', 'error'); return; }
-  const count = Math.max(1, Math.min(30, parseInt($('#gq-count').value) || 10));
-  const btn = $('#gq-btn');
-  setBusy(btn, true, `Generating ${count}…`);
-  $('#gq-result').innerHTML = `<div class="cc-progress"><span class="spinner spinner-sm"></span> Writing ${count} questions from the product document…</div>`;
+function toggleGenType(type) {
+  if (type === 'video') {
+    window._ccState.genVideo = !window._ccState.genVideo;
+  } else if (type === 'questions') {
+    window._ccState.genQuestions = !window._ccState.genQuestions;
+  }
+  renderCreateContent();
+}
+
+function switchSourceDocument(docId) {
+  if (!docId) return;
+  window._ccState.selectedDocId = parseInt(docId);
+  renderCreateContent();
+  toast('Source document switched', 'info');
+}
+
+// ── Upload Document Action ────────────────────────────────────
+async function handleCcUpload() {
+  const s = window._ccState;
+  if (!s.selectedFile) {
+    toast('Please select a file to upload', 'error');
+    return;
+  }
+  const contentName = ($('#cc-content-name')?.value || '').trim();
+  if (!contentName) {
+    toast('Please enter a Training Name', 'error');
+    $('#cc-content-name')?.focus();
+    return;
+  }
+
+  const channels = [...$$('.cc-chan-input:checked')].map(cb => cb.value);
+  if (!channels.length) {
+    toast('Select at least one channel', 'error');
+    return;
+  }
+
+  s.uploading = true;
+  s.uploadError = null;
+  s.uploadSuccess = null;
+  renderCreateContent();
+
+  const formData = new FormData();
+  formData.append('file', s.selectedFile);
+  formData.append('content_name', contentName);
+  formData.append('product_type', $('#cc-product-type')?.value || 'Term Insurance');
+  formData.append('category', $('#cc-category')?.value || 'Product Training');
+  formData.append('channel', channels.join(', '));
+  formData.append('auto_generate', 'false');
+
+  const instructions = ($('#cc-upload-instructions')?.value || '').trim();
+  if (instructions) {
+    formData.append('additional_prompt', instructions);
+  }
+
   try {
-    const res = await api('/questions/generate-batch', {
-      method: 'POST',
-      body: JSON.stringify({
-        policy_id: parseInt($('#gq-policy').value), channel: $('#gq-channel').value, count, types,
-        difficulty: $('#gq-difficulty').value, instructions: $('#gq-instructions').value.trim(),
-      }),
-    });
+    const res = await apiForm('/documents/upload', formData);
     await loadData();
-    $('#gq-result').innerHTML = `
-      <div class="info-box green">✓ ${res.added} question${res.added === 1 ? '' : 's'} added for review.</div>
-      <div class="cc-preview-list">${res.questions.map(q => `
-        <div class="cc-preview-item"><span class="badge badge-gray">${q.format === 'TrueFalse' ? 'True/False' : escHtml(q.question_type)}</span> ${escHtml(q.prompt)}</div>`).join('')}</div>
-      <button class="btn btn-primary btn-sm" style="margin-top:12px" onclick="openQuestionBank({ status: 'Needs Review' })">Review &amp; approve in Question Bank →</button>`;
-    toast(`${res.added} questions generated`, 'success');
-  } catch (e) {
-    $('#gq-result').innerHTML = `<div class="info-box rose">✕ ${escHtml(e.message)}</div>`;
+    s.selectedDocId = res.document_id;
+    s.uploadSuccess = `"${res.filename || s.selectedFile.name}" processed successfully and ready for AI generation.`;
+    s.selectedFile = null;
+    toast('Document uploaded and processed', 'success');
+  } catch (err) {
+    s.uploadError = err.message || 'Upload failed. Please check the file and try again.';
+    toast('Upload failed: ' + s.uploadError, 'error');
   } finally {
-    setBusy(btn, false);
+    s.uploading = false;
+    renderCreateContent();
   }
 }
 
-function renderManualQuestionForm(type) {
-  const policies = activePolicies();
-  const firstId = policies[0] ? policies[0].id : 0;
-  const keep = (id, fallback) => ($(id) ? $(id).value : fallback);
-  const policyId = parseInt(keep('#mq-policy', firstId));
-  const channel = keep('#mq-channel', firstChannelOf(policyId));
-  const optionRows = type === 'TrueFalse' ? ['True', 'False'] : ['', '', '', ''];
-  $('#mq-form').innerHTML = `
-    <div class="form-row">
-      <div class="form-group"><label class="form-label" for="mq-policy">Product / Policy</label>
-        <select class="form-select" id="mq-policy">${policyOptions(policyId, { allowGeneral: true })}</select></div>
-      <div class="form-group"><label class="form-label" for="mq-channel">Channel</label>
-        <select class="form-select" id="mq-channel">${channelOptions(channel)}</select></div>
-    </div>
-    <div class="form-group"><span class="form-label">Type</span>
-      <div class="seg" role="radiogroup" aria-label="Question type">
-        ${[['MCQ', 'Multiple choice'], ['TrueFalse', 'True / False'], ['Scenario', 'Scenario']].map(([v, l]) =>
-          `<button type="button" role="radio" aria-checked="${v === type}" class="seg-btn ${v === type ? 'active' : ''}" onclick="renderManualQuestionForm('${v}')">${l}</button>`).join('')}
-      </div></div>
-    <div class="form-group"><label class="form-label" for="mq-prompt">Question <span class="required">*</span></label>
-      <textarea class="form-input" id="mq-prompt" rows="3" placeholder="${type === 'Scenario' ? 'Describe the customer situation and what the learner should do…' : 'Type the question…'}"></textarea></div>
-    ${type === 'Scenario' ? `
-      <div class="form-group"><label class="form-label" for="mq-ideal">Ideal answer</label>
-        <textarea class="form-input" id="mq-ideal" rows="3" placeholder="What a strong answer covers"></textarea></div>
-      <div class="form-group"><label class="form-label" for="mq-rubric">Keywords a good answer must mention</label>
-        <input class="form-input" id="mq-rubric" placeholder="Comma separated, e.g. affordability, family protection, policy term"></div>` : `
-      <div class="form-group"><span class="form-label">Options — select the correct one</span>
-        <div class="mq-options">
-          ${optionRows.map((o, i) => `
-            <label class="mq-option">
-              <input type="radio" name="mq-correct" value="${i}" ${i === 0 ? 'checked' : ''} aria-label="Mark option ${i + 1} correct">
-              <input class="form-input mq-opt" value="${o}" ${type === 'TrueFalse' ? 'readonly' : ''} placeholder="Option ${String.fromCharCode(65 + i)}">
-            </label>`).join('')}
-        </div></div>`}
-    <div class="form-group"><label class="form-label" for="mq-explanation">Explanation <span class="form-hint" style="display:inline">(shown after the test)</span></label>
-      <textarea class="form-input" id="mq-explanation" rows="2" placeholder="Why this is the right answer"></textarea></div>
-    <div class="form-row">
-      <div class="form-group"><label class="form-label" for="mq-difficulty">Difficulty</label>
-        <select class="form-select" id="mq-difficulty">${['Easy', 'Medium', 'Hard'].map(d => `<option ${d === 'Medium' ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
-      <div class="form-group"><label class="form-label" for="mq-marks">Marks</label>
-        <input class="form-input" id="mq-marks" type="number" min="1" max="10" value="${type === 'Scenario' ? 2 : 1}"></div>
-    </div>
-    <button class="btn btn-primary" id="mq-btn" onclick="saveManualQuestion('${type}')">Save Question</button>`;
-}
-
-async function saveManualQuestion(type) {
-  const prompt = $('#mq-prompt').value.trim();
-  if (!prompt) { toast('Write the question first', 'error'); $('#mq-prompt').focus(); return; }
-  const question = {
-    prompt,
-    explanation: $('#mq-explanation').value.trim(),
-    difficulty: $('#mq-difficulty').value,
-    marks: parseInt($('#mq-marks').value) || 1,
-    topic: 'Custom',
-  };
-  if (type === 'Scenario') {
-    Object.assign(question, {
-      type: 'Scenario', question_type: 'Scenario',
-      ideal_answer: $('#mq-ideal').value.trim(), answer: $('#mq-ideal').value.trim(),
-      rubric: $('#mq-rubric').value.split(',').map(s => s.trim()).filter(Boolean),
-    });
-  } else {
-    const options = [...$$('.mq-opt')].map(i => i.value.trim());
-    const correct = options[parseInt(($('input[name="mq-correct"]:checked') || {}).value || 0)];
-    if (options.filter(Boolean).length < 2 || !correct) { toast('Fill in the options and mark the correct one', 'error'); return; }
-    Object.assign(question, { type: 'MCQ', question_type: 'MCQ', options: options.filter(Boolean), answer: correct, correct_answer: correct });
-    if (type === 'TrueFalse') question.format = 'TrueFalse';
+// ── Generate Selected Content Action ──────────────────────────
+async function executeGeneration(onlyTypes = null) {
+  const s = window._ccState;
+  const activeDoc = getActiveDocument();
+  if (!activeDoc) {
+    toast('Please upload or select a source document first', 'error');
+    return;
   }
-  const btn = $('#mq-btn');
-  setBusy(btn, true, 'Saving…');
-  try {
-    await api('/questions/add', {
-      method: 'POST',
-      body: JSON.stringify({ policy_id: parseInt($('#mq-policy').value), channel: $('#mq-channel').value, question }),
-    });
-    await loadData();
-    toast('Question saved and approved', 'success');
-    renderManualQuestionForm(type);
-  } catch (e) {
-    toast('Could not save: ' + e.message, 'error');
-    setBusy(btn, false);
-  }
-}
+  const linkedPolicy = getPolicyForDocument(activeDoc.id);
+  const policyId = linkedPolicy ? linkedPolicy.id : 0;
 
-// ── Assessment entry points ───────────────────────────────
-function renderAssessmentPanel(container) {
-  const recent = [...(App.data.assessments || [])].sort((a, b) => b.id - a.id).slice(0, 5);
-  container.innerHTML = `
-    <div class="cc-cards">
-      <button class="cc-card" onclick="openTestComposer()">
-        <span class="cc-card-icon" aria-hidden="true">🧩</span>
-        <span class="cc-card-title">Compose from the question bank</span>
-        <span class="cc-card-text">Pick approved questions or auto-select 10 / 20, set the window and audience, then publish.</span>
-      </button>
-      <button class="cc-card" onclick="openTestComposer({ generate: true })">
-        <span class="cc-card-icon" aria-hidden="true">✨</span>
-        <span class="cc-card-title">Generate a fresh test with AI</span>
-        <span class="cc-card-text">Write new questions for a product, review them in the composer, and publish in one flow.</span>
-      </button>
-    </div>
-    <div class="card" style="margin-top:20px">
-      <div class="card-header"><div class="card-title">Recent tests</div>
-        <button class="btn btn-ghost btn-sm" onclick="renderAdmin('tests')">All tests →</button></div>
-      <div class="card-body" style="padding:0">
-        ${recent.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Test</th><th>Audience</th><th>Questions</th><th>Pass mark</th></tr></thead><tbody>
-          ${recent.map(t => `<tr><td class="td-bold">${escHtml(t.title)}</td><td>${testAudienceLabel(t)}</td><td>${t.question_count || 0}</td><td>${passPercentFor(t)}%</td></tr>`).join('')}
-        </tbody></table></div>` : '<div class="empty-state" style="padding:30px"><div class="empty-subtitle">No tests yet.</div></div>'}
-      </div>
-    </div>`;
+  const doVideo = onlyTypes ? onlyTypes.includes('video') : s.genVideo;
+  const doQuestions = onlyTypes ? onlyTypes.includes('questions') : s.genQuestions;
+
+  if (!doVideo && !doQuestions) {
+    toast('Please select Video and/or Questions to generate', 'error');
+    return;
+  }
+
+  // Validate video fields if video is selected
+  let videoPayload = null;
+  if (doVideo) {
+    const topic = ($('#cc-vid-topic')?.value || '').trim() || `${linkedPolicy?.title || 'Product'} Overview and Benefits`;
+    videoPayload = {
+      policy_id: parseInt($('#cc-vid-policy')?.value || policyId),
+      source_document_id: activeDoc.id,
+      topic,
+      instructions: ($('#cc-vid-instructions')?.value || '').trim(),
+      channel: $('#cc-vid-channel')?.value || linkedPolicy?.channel || 'HSBC',
+      voice: $('#cc-vid-voice')?.value || 'indian',
+      render_video: $('#cc-vid-render')?.checked !== false,
+    };
+  }
+
+  // Validate question fields if questions are selected
+  let questionPayload = null;
+  if (doQuestions) {
+    const types = [...$$('.cc-q-type:checked')].map(cb => cb.value);
+    if (!types.length) {
+      toast('Select at least one question type', 'error');
+      return;
+    }
+    const count = Math.max(1, Math.min(30, parseInt($('#cc-q-count')?.value) || 10));
+    questionPayload = {
+      policy_id: parseInt($('#cc-q-policy')?.value || policyId),
+      source_document_id: activeDoc.id,
+      channel: $('#cc-q-channel')?.value || linkedPolicy?.channel || 'HSBC',
+      count,
+      types,
+      difficulty: $('#cc-q-difficulty')?.value || 'Medium',
+      instructions: ($('#cc-q-instructions')?.value || '').trim(),
+    };
+  }
+
+  // Reset errors for requested tasks
+  if (doVideo) {
+    s.generatingVideo = true;
+    s.videoError = null;
+  }
+  if (doQuestions) {
+    s.generatingQuestions = true;
+    s.questionError = null;
+  }
+  renderCreateContent();
+
+  // Run generation tasks in parallel
+  const tasks = [];
+
+  if (doVideo && videoPayload) {
+    tasks.push(
+      api('/content/module', {
+        method: 'POST',
+        body: JSON.stringify(videoPayload),
+      })
+      .then(res => {
+        s.videoResult = res;
+        toast('Training video module generated', 'success');
+      })
+      .catch(err => {
+        s.videoError = err.message || 'Video generation failed';
+      })
+      .finally(() => {
+        s.generatingVideo = false;
+      })
+    );
+  }
+
+  if (doQuestions && questionPayload) {
+    tasks.push(
+      api('/questions/generate-batch', {
+        method: 'POST',
+        body: JSON.stringify(questionPayload),
+      })
+      .then(res => {
+        s.questionResult = res;
+        toast(`${res.added} questions generated`, 'success');
+      })
+      .catch(err => {
+        s.questionError = err.message || 'Question generation failed';
+      })
+      .finally(() => {
+        s.generatingQuestions = false;
+      })
+    );
+  }
+
+  await Promise.all(tasks);
+  await loadData();
+  renderCreateContent();
 }

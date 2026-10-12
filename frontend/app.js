@@ -43,7 +43,7 @@ window.confirmAsync = function(title, message) {
     overlay.className = 'confirm-modal-overlay';
     overlay.innerHTML = `
       <div class="confirm-modal-content">
-        <div class="confirm-icon">${Icons.warning || '⚠️'}</div>
+        <div class="confirm-icon">${Icons.warning}</div>
         <h3>${title}</h3>
         <p>${message}</p>
         <div class="confirm-actions">
@@ -208,19 +208,19 @@ async function loadData() {
 
 // ── SVG Icons ────────────────────────────────────────────
 const Icons = {
-  dashboard: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>`,
-  upload: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>`,
-  video: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`,
-  test: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>`,
-  questions: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
-  reports: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>`,
-  leads: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>`,
-  users: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>`,
-  book: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>`,
-  target: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>`,
-  check: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
+  dashboard: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>`,
+  upload: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>`,
+  video: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`,
+  test: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>`,
+  questions: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
+  reports: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>`,
+  leads: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>`,
+  users: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>`,
+  book: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>`,
+  target: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>`,
+  check: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
   lock: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`,
-  chat: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>`,
+  chat: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>`,
   send: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`,
   clock: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`,
   eye: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`,
@@ -233,14 +233,20 @@ const Icons = {
   settings: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`,
   play: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`,
   sparkles: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-12.728l.707.707m11.314 11.314l.707.707M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"></path></svg>`,
-  trophy: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.45 1-1 1H4v2h16v-2h-5c-.55 0-1-.45-1-1v-2.34M12 2a4 4 0 0 0-4 4v7h8V6a4 4 0 0 0-4-4z"></path></svg>`,
+  trophy: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.45 1-1 1H4v2h16v-2h-5c-.55 0-1-.45-1-1v-2.34M12 2a4 4 0 0 0-4 4v7h8V6a4 4 0 0 0-4-4z"></path></svg>`,
   bulb: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 0 0-7-7z"></path></svg>`,
   map: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon><line x1="9" y1="3" x2="9" y2="18"></line><line x1="15" y1="6" x2="15" y2="21"></line></svg>`,
-  cross: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
+  cross: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
   alert: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`,
-  refresh: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path></svg>`,
-  emptyFolder: `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`,
-  mic: `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line><line x1="8" y1="22" x2="16" y2="22"></line></svg>`,
+  refresh: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path></svg>`,
+  emptyFolder: `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`,
+  mic: `<svg width="18" height="18" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line><line x1="8" y1="22" x2="16" y2="22"></line></svg>`,
+  document: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><line x1="10" y1="9" x2="8" y2="9"></line></svg>`,
+  search: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>`,
+  arrowRight: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>`,
+  warning: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
+  checkCircle: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`,
+  crossCircle: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`,
 };
 
 // ── Videos ───────────────────────────────────────────────
@@ -557,192 +563,9 @@ function renderAdminDashboard() {
     </div>`;
 }
 
-// ── Admin: Upload PDF ─────────────────────────────────────
-function renderUpload(container = $('#main-content')) {
-  const docs = App.data.documents || [];
-  container.innerHTML = `
-    <div class="card section-gap">
-      <div class="card-header"><div><div class="card-title">Upload a PDF to generate training videos, questions and assessments using AI</div></div></div>
-      <div class="card-body">
-        <form id="upload-form">
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label">Training Name <span class="required">*</span></label>
-              <input type="text" class="form-input" id="contentName" placeholder="e.g., HSBC Term Insurance Module" required>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Product Type <span class="required">*</span></label>
-              <select class="form-select" id="productType">
-                ${['Term Insurance','Unit Linked Insurance Plans','Tax Saving Plan','Retirement Plans','Saving Plans','Child Insurance Plans','Insurance Riders','GIFT City','Online Life Insurance','Group Insurance Plans'].map(t => `<option>${t}</option>`).join('')}
-              </select>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label">Category</label>
-              <select class="form-select" id="category">
-                ${['Product Training','Sales Pitch','Compliance Training','Onboarding','FAQ','Soft Skills'].map(c => `<option>${c}</option>`).join('')}
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Voice for AI Narration</label>
-              <select class="form-select" id="voice">
-                <option value="indian" selected>Natural Indian Voice (Edge TTS)</option>
-                <option value="default">Standard Voice (Edge TTS)</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Channel(s) <span class="required">*</span></label>
-            <div class="checkbox-group" id="channel-group">
-              ${CHANNELS.map((c, i) => `
-                <label class="checkbox-pill ${i === 0 ? 'checked' : ''}" id="pill-${c.replace(/ /g,'_')}" onclick="toggleChannel(this, '${c}')">
-                  <input type="checkbox" value="${c}" ${i === 0 ? 'checked' : ''}> ${c}
-                </label>`).join('')}
-            </div>
-            <p class="form-hint">Select which sales channels will see this content</p>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Additional Instructions for AI (Optional)</label>
-            <textarea id="additional_prompt" class="form-input" placeholder="e.g. Focus specifically on the premium waiver clauses..." style="min-height:80px"></textarea>
-          </div>
-          <div class="form-group">
-            <label class="form-label">PDF Document <span class="required">*</span></label>
-            <div class="upload-zone" id="upload-zone">
-              <div id="upload-zone-default">
-                <div class="upload-zone-icon">${Icons.upload}</div>
-                <div class="upload-zone-text">Drag & drop your PDF here</div>
-                <div class="upload-zone-hint">or click to browse — PDF, DOCX, TXT supported</div>
-              </div>
-              <div id="upload-zone-selected" style="display:none;align-items:center;justify-content:space-between;width:100%;padding:10px 20px;">
-                <div style="display:flex;align-items:center;gap:15px">
-                  <div style="font-size:32px;color:var(--blue)">📄</div>
-                  <div style="text-align:left">
-                    <div id="selected-file-name" style="font-weight:700;color:var(--navy-700);font-size:16px"></div>
-                    <div id="selected-file-size" style="color:var(--gray-500);font-size:13px"></div>
-                  </div>
-                </div>
-                <button type="button" class="btn" style="background:var(--rose-light);color:var(--rose);padding:6px 12px;font-size:13px" onclick="clearFile(event)">Remove</button>
-              </div>
-              <input type="file" id="file-input" accept=".pdf,.doc,.docx,.txt" style="display:none">
-            </div>
-            <p class="form-hint" id="file-info" style="display:none">No file selected</p>
-          </div>
-
-          <div style="display:flex;gap:12px">
-            <button type="button" class="btn btn-secondary" onclick="doUpload(false)">Upload (Defer AI Generation)</button>
-            <button type="button" class="btn btn-primary" id="upload-btn" onclick="doUpload(true)">Upload & Generate Now</button>
-          </div>
-        </form>
-        <div id="upload-msg" style="margin-top:16px"></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-header"><div class="card-title">Uploaded Documents</div></div>
-      <div class="card-body" style="padding:0">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Filename</th><th>Status</th><th>Extracted Text</th><th>Uploaded</th></tr></thead>
-            <tbody>
-              ${docs.length === 0 ? `<tr><td colspan="4"><div class="empty-state"><div class="empty-icon">${Icons.emptyFolder}</div><div class="empty-title">No documents yet</div></div></td></tr>` :
-                docs.map(d => `<tr>
-                  <td class="td-bold">${d.filename}</td>
-                  <td>${statusBadge(d.status)}</td>
-                  <td>${Math.round((d.extracted_text || '').length / 100)} KB</td>
-                  <td>${fmtDate(d.created_at)}</td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>`;
-
-  setupUploadZone();
-}
-
-function toggleChannel(pill, channel) {
-  const cb = pill.querySelector('input[type=checkbox]');
-  cb.checked = !cb.checked;
-  pill.classList.toggle('checked', cb.checked);
-}
-
-function setupUploadZone() {
-  const zone = $('#upload-zone');
-  const input = $('#file-input');
-  if (!zone || !input) return;
-  zone.addEventListener('click', () => input.click());
-  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
-  zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
-  zone.addEventListener('drop', e => {
-    e.preventDefault(); zone.classList.remove('dragover');
-    if (e.dataTransfer.files.length) { input.files = e.dataTransfer.files; updateFileInfo(); }
-  });
-  input.addEventListener('change', updateFileInfo);
-}
-
-window.clearFile = function(e) {
-  if (e) e.stopPropagation();
-  const input = $('#file-input');
-  if (input) input.value = '';
-  $('#upload-zone-default').style.display = 'block';
-  $('#upload-zone-selected').style.display = 'none';
-  $('#file-info').textContent = 'No file selected';
-};
-
-function updateFileInfo() {
-  const input = $('#file-input');
-  if (input && input.files.length) {
-    const file = input.files[0];
-    $('#upload-zone-default').style.display = 'none';
-    $('#upload-zone-selected').style.display = 'flex';
-    $('#selected-file-name').textContent = file.name;
-    $('#selected-file-size').textContent = (file.size / 1024).toFixed(1) + ' KB';
-    $('#file-info').textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-  } else {
-    window.clearFile();
-  }
-}
-
-async function doUpload(autoGen) {
-  const input = $('#file-input');
-  const name = $('#contentName').value.trim();
-  const msg = $('#upload-msg');
-
-  if (!input || !input.files.length) { toast('Please select a file', 'error'); return; }
-  if (!name) { toast('Please enter a training name', 'error'); return; }
-
-  const channels = [...$$('#channel-group input:checked')].map(cb => cb.value);
-  if (!channels.length) { toast('Select at least one channel', 'error'); return; }
-
-  const btn = $('#upload-btn');
-  btn.classList.add('loading');
-  msg.innerHTML = '<div style="display:flex;align-items:center;gap:8px;color:var(--gray-500)"><div class="spinner spinner-sm"></div> Processing document… this may take a minute</div>';
-
-  const form = new FormData();
-  form.append('file', input.files[0]);
-  form.append('content_name', name);
-  form.append('category', $('#category').value);
-  form.append('channel', channels.join(','));
-  form.append('product_type', $('#productType').value);
-  form.append('voice', $('#voice').value);
-  form.append('auto_generate', String(autoGen));
-  const ap = $('#additional_prompt');
-  if (ap && ap.value.trim()) { form.append('additional_prompt', ap.value.trim()); }
-
-  try {
-    await apiForm('/documents/upload', form);
-    await loadData();
-    toast(autoGen ? 'Document uploaded and processed! AI content generated.' : 'Document uploaded. AI generation deferred.', 'success', 5000);
-    msg.innerHTML = `<div class="info-box green">✓ ${autoGen ? 'Document processed and AI content generated successfully!' : 'Document uploaded. Use Test Management to trigger AI generation.'}</div>`;
-    renderCreateContent('upload');
-  } catch (e) {
-    toast(`Upload failed: ${e.message}`, 'error');
-    msg.innerHTML = `<div class="info-box rose">✕ Upload failed: ${e.message}</div>`;
-  }
-  btn.classList.remove('loading');
+// ── Admin: Create Content ─────────────────────────────────
+function renderUpload() {
+  renderCreateContent();
 }
 
 // ── Admin: Training Content (Video Approval Rebuild) ──────
@@ -1140,214 +963,238 @@ function renderReportsOverview() {
   const topPerformers = [...allStaff].filter(u => u.ua > 0).sort((a, b) => b.avg - a.avg || b.best - a.best).slice(0, 3);
 
   $('#reports-body').innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:24px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:20px">
       ${CHANNELS.map(ch => `
-        <div style="padding:20px;border-radius:16px;background:white;cursor:pointer;transition:all 0.2s;border:1px solid var(--gray-200)" onmouseover="this.style.transform='translateY(-4px)';this.style.boxShadow='0 12px 24px rgba(0,0,0,0.06)'" onmouseout="this.style.transform='none';this.style.boxShadow='none'" onclick="window.adminFilters.channel='${ch}'; document.getElementById('report-channel').value='${ch}'; window.updateReportTable()">
-          <div style="margin-bottom:8px">${statusBadge(ch)}</div>
-          <div style="font-size:22px;font-weight:800;color:var(--gray-900)">${channelStats[ch].users}</div>
-          <div style="font-size:12px;color:var(--gray-500)">Learners</div>
-          <div style="margin-top:12px;font-size:13px">
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px">
-                <span><span style="color:var(--emerald);font-weight:600">${channelStats[ch].passed}</span>/${channelStats[ch].users} passed</span>
-                <span style="color:var(--gray-500);font-weight:600">${channelStats[ch].avgScore}% avg score</span>
+        <div class="card" style="padding:18px;cursor:pointer;transition:all var(--t-fast)" onmouseover="this.style.borderColor='var(--blue)';this.style.boxShadow='var(--shadow-md)'" onmouseout="this.style.borderColor='var(--gray-200)';this.style.boxShadow='var(--shadow-sm)'" onclick="window.adminFilters.channel='${ch}'; document.getElementById('report-channel').value='${ch}'; window.updateReportTable()">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <span style="font-size:12px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.04em">${ch} Channel</span>
+            ${statusBadge(ch)}
+          </div>
+          <div style="font-size:24px;font-weight:800;color:var(--gray-900);line-height:1">${channelStats[ch].users} <span style="font-size:13px;font-weight:500;color:var(--gray-500)">learners</span></div>
+          <div style="margin-top:14px;font-size:12.5px">
+            <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+              <span><span style="color:var(--emerald);font-weight:700">${channelStats[ch].passed}</span>/${channelStats[ch].users} passed</span>
+              <span style="color:var(--gray-500);font-weight:600">${channelStats[ch].avgScore}% avg</span>
             </div>
-            <div style="height:6px;background:rgba(0,0,0,0.05);border-radius:3px;overflow:hidden">
-                <div style="height:100%;background:var(--emerald);width:${channelStats[ch].users ? (channelStats[ch].passed/channelStats[ch].users)*100 : 0}%"></div>
+            <div style="height:6px;background:var(--gray-100);border-radius:3px;overflow:hidden">
+              <div style="height:100%;background:var(--blue);width:${channelStats[ch].users ? (channelStats[ch].passed/channelStats[ch].users)*100 : 0}%"></div>
             </div>
           </div>
         </div>`).join('')}
     </div>
 
     <!-- Filters Section -->
-    <div style="display:flex;flex-wrap:wrap;gap:16px;margin-bottom:24px;background:white;padding:20px;border-radius:var(--r-xl);box-shadow:var(--shadow-sm);border:1px solid var(--gray-200);align-items:center;">
-        <div style="flex:1;min-width:250px">
-            <input type="text" id="report-search" placeholder="Search employee..." value="${window.adminFilters.search}" class="form-input" style="width:100%" oninput="window.adminFilters.search=this.value; window.updateReportTable()">
+    <div class="card" style="margin-bottom:20px;padding:16px 20px">
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+        <div style="flex:1;min-width:240px">
+          <input type="text" id="report-search" placeholder="Search learner by name or email…" value="${window.adminFilters.search}" class="form-input" style="width:100%" oninput="window.adminFilters.search=this.value; window.updateReportTable()">
         </div>
-        
-        <div style="width:180px">
-            <select id="report-channel" class="form-select" style="width:100%;cursor:pointer" onchange="window.adminFilters.channel=this.value; window.updateReportTable()">
-                <option value="All">All Channels</option>
-                ${CHANNELS.map(ch => `<option value="${ch}" ${window.adminFilters.channel === ch ? 'selected' : ''}>${ch}</option>`).join('')}
-            </select>
+        <div style="width:170px">
+          <select id="report-channel" class="form-select" style="width:100%;cursor:pointer" onchange="window.adminFilters.channel=this.value; window.updateReportTable()">
+            <option value="All">All Channels</option>
+            ${CHANNELS.map(ch => `<option value="${ch}" ${window.adminFilters.channel === ch ? 'selected' : ''}>${ch}</option>`).join('')}
+          </select>
         </div>
-        
-        <div style="width:180px">
-            <select id="report-status" class="form-select" style="width:100%;cursor:pointer" onchange="window.adminFilters.status=this.value; window.updateReportTable()">
-                <option value="All">All Statuses</option>
-                <option value="Passed" ${window.adminFilters.status === 'Passed' ? 'selected' : ''}>Passed</option>
-                <option value="Needs Review" ${window.adminFilters.status === 'Needs Review' ? 'selected' : ''}>Needs Review</option>
-                <option value="Pending" ${window.adminFilters.status === 'Pending' ? 'selected' : ''}>Pending</option>
-            </select>
+        <div style="width:170px">
+          <select id="report-status" class="form-select" style="width:100%;cursor:pointer" onchange="window.adminFilters.status=this.value; window.updateReportTable()">
+            <option value="All">All Statuses</option>
+            <option value="Passed" ${window.adminFilters.status === 'Passed' ? 'selected' : ''}>Passed</option>
+            <option value="Needs Review" ${window.adminFilters.status === 'Needs Review' ? 'selected' : ''}>Needs Review</option>
+            <option value="Pending" ${window.adminFilters.status === 'Pending' ? 'selected' : ''}>Pending</option>
+          </select>
         </div>
-        
-        <div style="width:200px">
-            <select id="report-sort" class="form-select" style="width:100%;cursor:pointer" onchange="window.adminFilters.sort=this.value; window.updateReportTable()">
-                <option value="Highest Score" ${window.adminFilters.sort === 'Highest Score' ? 'selected' : ''}>Sort: Highest Score</option>
-                <option value="Lowest Score" ${window.adminFilters.sort === 'Lowest Score' ? 'selected' : ''}>Sort: Lowest Score</option>
-                <option value="Worst Fail Rate" ${window.adminFilters.sort === 'Worst Fail Rate' ? 'selected' : ''}>Sort: Worst Fail Rate</option>
-            </select>
-        </div>
-    </div>
-
-    <style>
-      .bold-table { border-collapse: separate; border-spacing: 0; width: 100%; }
-      .bold-table th { background: #f8fafc; padding: 12px 16px; font-weight: 700; color: #475569; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #e2e8f0; border-top: 1px solid #e2e8f0; text-align: left; }
-      .bold-table td { padding: 12px 16px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
-    </style>
-    <div style="margin-bottom:24px; background:white; border-radius:12px; border:1px solid #e2e8f0; box-shadow:var(--shadow-sm); overflow:hidden;">
-      <div style="padding:16px 20px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center;">
-        <div>
-            <div style="display:flex;align-items:center;gap:8px; font-size:17px; font-weight:700; color:#0f172a;">
-                <span style="background:#f8fafc; padding:6px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:14px;">📊</span> 
-                Sales Staff Performance
-            </div>
-            <div style="color:#64748b; font-size:13px; margin-top:4px;">Comprehensive training and capability analytics</div>
+        <div style="width:190px">
+          <select id="report-sort" class="form-select" style="width:100%;cursor:pointer" onchange="window.adminFilters.sort=this.value; window.updateReportTable()">
+            <option value="Highest Score" ${window.adminFilters.sort === 'Highest Score' ? 'selected' : ''}>Sort: Highest Score</option>
+            <option value="Lowest Score" ${window.adminFilters.sort === 'Lowest Score' ? 'selected' : ''}>Sort: Lowest Score</option>
+            <option value="Worst Fail Rate" ${window.adminFilters.sort === 'Worst Fail Rate' ? 'selected' : ''}>Sort: Worst Fail Rate</option>
+          </select>
         </div>
       </div>
-      <div style="padding:0; overflow-x:auto;">
-          <table class="bold-table">
-            <thead><tr><th>Learner</th><th>Channel</th><th>Branch</th><th style="text-align:center">Total Attempts</th><th style="text-align:right">Fail Rate</th><th style="text-align:right">Avg Score</th><th style="text-align:center">Violations Count</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody id="report-table-body"></tbody>
-          </table>
+    </div>
+
+    <!-- Staff Performance Table -->
+    <div class="card" style="margin-bottom:24px">
+      <div class="card-header" style="padding:18px 24px;border-bottom:1px solid var(--gray-200);display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div class="card-title" style="display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700">
+            <span style="color:var(--blue)">${Icons.reports}</span> Sales Staff Performance
+          </div>
+          <div class="card-subtitle">Comprehensive training progress, pass rates, and evaluation metrics</div>
+        </div>
+      </div>
+      <div class="table-wrap" style="border:none">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Learner</th>
+              <th>Channel</th>
+              <th>Branch</th>
+              <th style="text-align:center">Attempts</th>
+              <th style="text-align:right">Fail Rate</th>
+              <th style="text-align:right">Avg Score</th>
+              <th style="text-align:center">Violations</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="report-table-body"></tbody>
+        </table>
       </div>
     </div>
     
-    <!-- Insight Boxes -->
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;">
-        <div style="padding:24px;border-radius:16px;background:rgba(34,197,94,0.1);border:2px solid rgba(34,197,94,0.7);transition:all 0.2s;cursor:pointer" onmouseover="this.style.transform='translateY(-4px)';this.style.boxShadow='0 12px 30px rgba(34,197,94,0.2)'" onmouseout="this.style.transform='none';this.style.boxShadow='none'">
-           <h3 style="margin:0 0 16px 0;font-size:16px;font-weight:700;color:#16a34a;display:flex;align-items:center;gap:6px">Top Performers</h3>
-           ${topPerformers.length ? topPerformers.map(u => `
-             <div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid rgba(34,197,94,0.2)">
-                 <div><strong style="display:block;font-size:14px;color:var(--gray-900)">${u.name}</strong><span style="font-size:12px;color:var(--gray-600)">${u.ua} tests completed</span></div>
-                 <div style="display:flex;align-items:center">
-                    <strong style="color:#15803d;font-size:15px;background:rgba(34,197,94,0.2);padding:4px 10px;border-radius:6px">${u.avg}%</strong>
-                 </div>
-             </div>
-           `).join('') : '<div style="color:var(--gray-500);font-size:13px;padding:20px 0;text-align:center">No sufficient data yet.</div>'}
+    <!-- Insight Summary Cards -->
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;margin-bottom:24px">
+      <div class="card" style="padding:20px">
+        <div class="card-title" style="margin-bottom:14px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;color:var(--emerald-800)">
+          <span style="width:8px;height:8px;border-radius:50%;background:var(--emerald);display:inline-block"></span> Top Performers
         </div>
-        
-        <div style="padding:24px;border-radius:16px;background:rgba(239,68,68,0.1);border:2px solid rgba(239,68,68,0.7);transition:all 0.2s;cursor:pointer" onmouseover="this.style.transform='translateY(-4px)';this.style.boxShadow='0 12px 30px rgba(239,68,68,0.2)'" onmouseout="this.style.transform='none';this.style.boxShadow='none'">
-           <h3 style="margin:0 0 16px 0;font-size:16px;font-weight:700;color:#dc2626;display:flex;align-items:center;gap:6px">High-Risk Learners</h3>
-           ${highRisk.length ? highRisk.map(u => `
-             <div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid rgba(239,68,68,0.2)">
-                 <div><strong style="display:block;font-size:14px;color:var(--gray-900)">${u.name}</strong><span style="font-size:12px;color:var(--gray-600)">Avg score: ${u.avg}%</span></div>
-                 <div style="display:flex;align-items:center">
-                    <strong style="color:#b91c1c;font-size:15px;background:rgba(239,68,68,0.2);padding:4px 10px;border-radius:6px">${u.failRate}% Fail</strong>
-                 </div>
-             </div>
-           `).join('') : '<div style="color:var(--gray-500);font-size:13px;padding:20px 0;text-align:center">No sufficient data yet.</div>'}
+        ${topPerformers.length ? topPerformers.map(u => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--gray-100)">
+            <div>
+              <div style="font-size:13.5px;font-weight:600;color:var(--gray-900)">${escHtml(u.name)}</div>
+              <div style="font-size:12px;color:var(--gray-500)">${u.ua} tests completed · ${u.channel}</div>
+            </div>
+            <div style="font-size:14px;font-weight:800;color:var(--emerald-700);background:var(--emerald-50);padding:3px 8px;border-radius:var(--r-sm);border:1px solid var(--emerald-200)">
+              ${u.avg}%
+            </div>
+          </div>
+        `).join('') : '<div style="color:var(--gray-500);font-size:13px;padding:16px 0;text-align:center">No graded attempts recorded yet.</div>'}
+      </div>
+      
+      <div class="card" style="padding:20px">
+        <div class="card-title" style="margin-bottom:14px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;color:var(--rose-800)">
+          <span style="width:8px;height:8px;border-radius:50%;background:var(--rose);display:inline-block"></span> High-Risk Learners
         </div>
-        
-        <div style="padding:24px;border-radius:16px;background:rgba(59,130,246,0.1);border:2px solid rgba(59,130,246,0.7);transition:all 0.2s;cursor:pointer" onclick="showPlatformAggregatesModal()" onmouseover="this.style.transform='translateY(-4px)';this.style.boxShadow='0 12px 30px rgba(59,130,246,0.2)'" onmouseout="this.style.transform='none';this.style.boxShadow='none'">
-           <h3 style="margin:0 0 16px 0;font-size:15px;color:var(--blue);display:flex;align-items:center;gap:6px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg> Platform Aggregates</h3>
-           <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px">
-               <div style="background:linear-gradient(135deg, var(--gray-50), var(--gray-100));padding:16px;border-radius:var(--r-md);text-align:center;box-shadow:inset 0 2px 4px rgba(0,0,0,0.02)">
-                   <div style="font-size:26px;font-weight:800;color:var(--gray-900)">${avgPlatformScore}%</div>
-                   <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:0.5px">Platform Avg</div>
-               </div>
-               <div style="background:linear-gradient(135deg, var(--rose-50), white);padding:16px;border-radius:var(--r-md);text-align:center;border:1px solid var(--rose-100)">
-                   <div style="font-size:26px;font-weight:800;color:var(--rose)">${avgFailRate}%</div>
-                   <div style="font-size:11px;color:var(--rose-600);text-transform:uppercase;font-weight:800;letter-spacing:0.5px">Fail Rate</div>
-               </div>
-               <div style="background:linear-gradient(135deg, var(--emerald-50), white);padding:16px;border-radius:var(--r-md);text-align:center;border:1px solid var(--emerald-100)">
-                   <div style="font-size:26px;font-weight:800;color:var(--emerald-600)">${totalTestsCompleted}</div>
-                   <div style="font-size:11px;color:var(--emerald-700);text-transform:uppercase;font-weight:800;letter-spacing:0.5px">Tests Done</div>
-               </div>
-               <div style="background:linear-gradient(135deg, var(--amber-50), white);padding:16px;border-radius:var(--r-md);text-align:center;border:1px solid var(--amber-100)">
-                   <div style="font-size:26px;font-weight:800;color:var(--amber-700)">${pendingStaff}</div>
-                   <div style="font-size:11px;color:var(--amber-800);text-transform:uppercase;font-weight:800;letter-spacing:0.5px">Pending Users</div>
-               </div>
-           </div>
+        ${highRisk.length ? highRisk.map(u => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--gray-100)">
+            <div>
+              <div style="font-size:13.5px;font-weight:600;color:var(--gray-900)">${escHtml(u.name)}</div>
+              <div style="font-size:12px;color:var(--gray-500)">Avg score: ${u.avg}% · ${u.channel}</div>
+            </div>
+            <div style="font-size:13px;font-weight:800;color:var(--rose-700);background:var(--rose-50);padding:3px 8px;border-radius:var(--r-sm);border:1px solid var(--rose-200)">
+              ${u.failRate}% Fail
+            </div>
+          </div>
+        `).join('') : '<div style="color:var(--gray-500);font-size:13px;padding:16px 0;text-align:center">No high-risk learners identified.</div>'}
+      </div>
+      
+      <div class="card" style="padding:20px;cursor:pointer;transition:border-color var(--t-fast)" onclick="showPlatformAggregatesModal()" onmouseover="this.style.borderColor='var(--blue)'" onmouseout="this.style.borderColor='var(--gray-200)'">
+        <div class="card-title" style="margin-bottom:14px;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:space-between">
+          <span style="display:flex;align-items:center;gap:8px;color:var(--gray-900)">
+            <span style="color:var(--blue)">${Icons.analytics}</span> Platform Aggregates
+          </span>
+          <span style="font-size:12px;color:var(--blue);font-weight:600">Details &rarr;</span>
         </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div style="background:var(--gray-50);border:1px solid var(--gray-200);padding:12px;border-radius:var(--r-md);text-align:center">
+            <div style="font-size:22px;font-weight:800;color:var(--gray-900)">${avgPlatformScore}%</div>
+            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-top:2px">Platform Avg</div>
+          </div>
+          <div style="background:var(--gray-50);border:1px solid var(--gray-200);padding:12px;border-radius:var(--r-md);text-align:center">
+            <div style="font-size:22px;font-weight:800;color:var(--rose)">${avgFailRate}%</div>
+            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-top:2px">Fail Rate</div>
+          </div>
+          <div style="background:var(--gray-50);border:1px solid var(--gray-200);padding:12px;border-radius:var(--r-md);text-align:center">
+            <div style="font-size:22px;font-weight:800;color:var(--emerald)">${totalTestsCompleted}</div>
+            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-top:2px">Tests Done</div>
+          </div>
+          <div style="background:var(--gray-50);border:1px solid var(--gray-200);padding:12px;border-radius:var(--r-md);text-align:center">
+            <div style="font-size:22px;font-weight:800;color:var(--amber)">${pendingStaff}</div>
+            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-top:2px">Pending</div>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <!-- Premium Analytics Charts -->
-    <div style="display:grid;grid-template-columns:2fr 1fr;gap:24px;margin-top:24px">
-        <!-- Phase Distribution Bar Chart -->
-        <div class="card" style="padding:24px">
-           <h3 style="margin:0 0 24px 0;font-size:16px;color:var(--gray-900);display:flex;align-items:center;gap:8px">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg> Learner Phase Distribution
-           </h3>
-           <div style="display:flex;flex-direction:column;gap:16px">
-              ${[
-                { p: 1, name: 'Phase 1: Knowledge Acquisition', desc: 'Currently watching video modules', color: 'var(--blue)', bg: 'var(--blue-50)' },
-                { p: 2, name: 'Phase 2: AI Assessments', desc: 'Cleared to take AI roleplay tests', color: 'var(--amber)', bg: 'var(--amber-50)' },
-                { p: 3, name: 'Phase 3: Lead Practice', desc: 'Fully cleared for live lead practice', color: 'var(--emerald)', bg: 'var(--emerald-50)' }
-              ].map(ph => {
-                 const count = allStaff.filter(u => u.phase === ph.p).length;
-                 const pct = allStaff.length ? (count / allStaff.length) * 100 : 0;
-                 return `
-                 <div onclick="showPhaseModal(${ph.p})" style="cursor:pointer;background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);padding:18px;transition:all 0.2s;position:relative;overflow:hidden" onmouseover="this.style.background='white';this.style.borderColor='${ph.color}';this.style.boxShadow='var(--shadow-sm);transform:translateY(-2px)'" onmouseout="this.style.background='var(--gray-50)';this.style.borderColor='var(--gray-200)';this.style.boxShadow='none';this.style.transform='none'">
-                    <div style="display:flex;justify-content:space-between;margin-bottom:14px;align-items:flex-start">
-                       <div>
-                          <strong style="font-size:15px;color:var(--gray-900);display:block;margin-bottom:4px">${ph.name}</strong>
-                          <span style="font-size:12px;color:var(--gray-500)">${ph.desc}</span>
-                       </div>
-                       <span style="background:${ph.bg};color:${ph.color};padding:4px 10px;border-radius:20px;font-size:13px;font-weight:800;box-shadow:0 0 0 1px rgba(255,255,255,0.5)">${count} Learners</span>
-                    </div>
-                    <div style="width:100%;height:10px;background:var(--gray-200);border-radius:5px;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,0.05)">
-                       <div style="width:${pct}%;height:100%;background:${ph.color};border-radius:5px;transition:width 1.5s cubic-bezier(0.1, 0.8, 0.2, 1);background-image:linear-gradient(45deg,rgba(255,255,255,0.15) 25%,transparent 25%,transparent 50%,rgba(255,255,255,0.15) 50%,rgba(255,255,255,0.15) 75%,transparent 75%,transparent);background-size:1rem 1rem"></div>
-                    </div>
-                 </div>`;
-              }).join('')}
-           </div>
+    <!-- Analytics Charts -->
+    <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:20px">
+      <!-- Phase Distribution -->
+      <div class="card" style="padding:24px">
+        <div class="card-title" style="margin-bottom:6px;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px">
+          <span style="color:var(--blue)">${Icons.target}</span> Learner Phase Distribution
         </div>
-
-        <!-- Assessment Outcomes Donut -->
-        <div class="card" style="padding:24px;display:flex;flex-direction:column;align-items:center">
-           <h3 style="margin:0 0 24px 0;font-size:16px;color:var(--gray-900);align-self:flex-start;display:flex;align-items:center;gap:8px">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 10 10"/><path d="M12 12L2 12"/></svg> Assessment Outcomes
-           </h3>
-           ${(() => {
-              const pass = allStaff.filter(u => u.status === 'Passed').length;
-              const fail = allStaff.filter(u => u.status === 'Needs Review').length;
-              const pend = allStaff.filter(u => u.status === 'Pending').length;
-              const total = allStaff.length || 1;
-              const pp = (pass/total)*100, fp = (fail/total)*100, pndp = (pend/total)*100;
-              
-              const pndOffset = 100;
-              const failOffset = 100 - pndp;
-              const passOffset = 100 - pndp - fp;
-              
-              const getTextCoord = (percentPos) => {
-                  const angle = (percentPos / 100) * 2 * Math.PI;
-                  const x = 21 + 15.91549430918954 * Math.cos(angle);
-                  const y = 21 + 15.91549430918954 * Math.sin(angle);
-                  return {x, y};
-              };
-              
-              const pndPos = getTextCoord(pndp / 2);
-              const failPos = getTextCoord(pndp + fp / 2);
-              const passPos = getTextCoord(pndp + fp + pp / 2);
-              
-              const renderText = (pos, val) => {
-                  if (val === 0) return '';
-                  return `<text x="${pos.x}" y="${pos.y}" fill="white" font-size="3" font-weight="900" text-anchor="middle" dominant-baseline="central" transform="rotate(90, ${pos.x}, ${pos.y})">${val.toFixed(0)}%</text>`;
-              };
-              
-              return `
-              <div style="position:relative;width:220px;height:220px;margin:10px 0 30px 0;animation:spinIn 1s cubic-bezier(0.1, 0.8, 0.2, 1)">
-                 <svg viewBox="0 0 42 42" style="width:100%;height:100%;transform:rotate(-90deg);overflow:visible;filter:drop-shadow(0px 10px 20px rgba(0,0,0,0.1))">
-                    <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="var(--gray-100)" stroke-width="7"></circle>
-                    <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="var(--amber)" stroke-width="7" stroke-dasharray="${pndp} ${100-pndp}" stroke-dashoffset="${pndOffset}" stroke-linecap="butt" style="transition:stroke-dasharray 1s ease-out"></circle>
-                    <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="var(--rose)" stroke-width="7" stroke-dasharray="${fp} ${100-fp}" stroke-dashoffset="${failOffset}" stroke-linecap="butt" style="transition:stroke-dasharray 1s ease-out"></circle>
-                    <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="var(--emerald)" stroke-width="7" stroke-dasharray="${pp} ${100-pp}" stroke-dashoffset="${passOffset}" stroke-linecap="butt" style="transition:stroke-dasharray 1s ease-out"></circle>
-                    ${renderText(pndPos, pndp)}
-                    ${renderText(failPos, fp)}
-                    ${renderText(passPos, pp)}
-                 </svg>
-                 <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
-                    <div style="font-size:48px;font-weight:900;color:var(--gray-900);line-height:1;letter-spacing:-2px;text-shadow:0 2px 10px rgba(0,0,0,0.05)">${total}</div>
-                    <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:1px;margin-top:8px">Total Staff</div>
-                 </div>
+        <div class="card-subtitle" style="margin-bottom:18px">Tracking progression through knowledge acquisition and live practice</div>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          ${[
+            { p: 1, name: 'Phase 1: Knowledge Acquisition', desc: 'Watching video modules & completing coursework', color: 'var(--blue)', bg: 'var(--blue-50)' },
+            { p: 2, name: 'Phase 2: AI Assessments', desc: 'Taking proctored AI product & roleplay assessments', color: 'var(--amber)', bg: 'var(--amber-50)' },
+            { p: 3, name: 'Phase 3: Lead Practice', desc: 'Cleared for simulated real-time customer calls', color: 'var(--emerald)', bg: 'var(--emerald-50)' }
+          ].map(ph => {
+            const count = allStaff.filter(u => u.phase === ph.p).length;
+            const pct = allStaff.length ? (count / allStaff.length) * 100 : 0;
+            return `
+            <div onclick="showPhaseModal(${ph.p})" style="cursor:pointer;background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);padding:14px 16px;transition:all var(--t-fast)" onmouseover="this.style.background='white';this.style.borderColor='${ph.color}'" onmouseout="this.style.background='var(--gray-50)';this.style.borderColor='var(--gray-200)'">
+              <div style="display:flex;justify-content:space-between;margin-bottom:10px;align-items:flex-start">
+                <div>
+                  <strong style="font-size:14px;color:var(--gray-900);display:block;margin-bottom:2px">${ph.name}</strong>
+                  <span style="font-size:12px;color:var(--gray-500)">${ph.desc}</span>
+                </div>
+                <span class="badge" style="background:${ph.bg};color:${ph.color};font-weight:700">${count} Learners</span>
               </div>
-              <div style="width:100%;display:flex;flex-direction:column;gap:14px">
-                 <div style="display:flex;justify-content:space-between;align-items:center;background:var(--emerald-50);padding:10px 16px;border-radius:var(--r-md)"><div style="display:flex;align-items:center;gap:10px"><div style="width:12px;height:12px;border-radius:50%;background:var(--emerald);box-shadow:0 0 0 3px white"></div><span style="color:var(--emerald-800);font-weight:700;font-size:14px">Passed</span></div><div style="display:flex;align-items:baseline;gap:6px"><strong style="color:var(--emerald-900);font-size:16px">${pass}</strong><span style="color:var(--emerald-600);font-size:12px;font-weight:600">(${pp.toFixed(0)}%)</span></div></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;background:var(--rose-50);padding:10px 16px;border-radius:var(--r-md)"><div style="display:flex;align-items:center;gap:10px"><div style="width:12px;height:12px;border-radius:50%;background:var(--rose);box-shadow:0 0 0 3px white"></div><span style="color:var(--rose-800);font-weight:700;font-size:14px">Failed</span></div><div style="display:flex;align-items:baseline;gap:6px"><strong style="color:var(--rose-900);font-size:16px">${fail}</strong><span style="color:var(--rose-600);font-size:12px;font-weight:600">(${fp.toFixed(0)}%)</span></div></div>
-                 <div style="display:flex;justify-content:space-between;align-items:center;background:var(--amber-50);padding:10px 16px;border-radius:var(--r-md)"><div style="display:flex;align-items:center;gap:10px"><div style="width:12px;height:12px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 3px white"></div><span style="color:var(--amber-800);font-weight:700;font-size:14px">Pending</span></div><div style="display:flex;align-items:baseline;gap:6px"><strong style="color:var(--amber-900);font-size:16px">${pend}</strong><span style="color:var(--amber-600);font-size:12px;font-weight:600">(${pndp.toFixed(0)}%)</span></div></div>
-              </div>`;
-           })()}
+              <div style="width:100%;height:8px;background:var(--gray-200);border-radius:4px;overflow:hidden">
+                <div style="width:${pct}%;height:100%;background:${ph.color};border-radius:4px;transition:width 0.6s ease"></div>
+              </div>
+            </div>`;
+          }).join('')}
         </div>
+      </div>
+
+      <!-- Assessment Outcomes -->
+      <div class="card" style="padding:24px;display:flex;flex-direction:column;align-items:center">
+        <div class="card-title" style="margin-bottom:6px;font-size:16px;font-weight:700;align-self:flex-start;display:flex;align-items:center;gap:8px">
+          <span style="color:var(--blue)">${Icons.check}</span> Assessment Outcomes
+        </div>
+        <div class="card-subtitle" style="margin-bottom:16px;align-self:flex-start">Overall learner pass vs fail distribution</div>
+        ${(() => {
+          const pass = allStaff.filter(u => u.status === 'Passed').length;
+          const fail = allStaff.filter(u => u.status === 'Needs Review').length;
+          const pend = allStaff.filter(u => u.status === 'Pending').length;
+          const total = allStaff.length || 1;
+          const pp = (pass/total)*100, fp = (fail/total)*100, pndp = (pend/total)*100;
+          
+          const pndOffset = 100;
+          const failOffset = 100 - pndp;
+          const passOffset = 100 - pndp - fp;
+          
+          return `
+          <div style="position:relative;width:180px;height:180px;margin:8px 0 20px 0">
+            <svg viewBox="0 0 42 42" style="width:100%;height:100%;transform:rotate(-90deg);overflow:visible">
+              <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="var(--gray-100)" stroke-width="6"></circle>
+              <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="var(--amber)" stroke-width="6" stroke-dasharray="${pndp} ${100-pndp}" stroke-dashoffset="${pndOffset}" stroke-linecap="butt"></circle>
+              <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="var(--rose)" stroke-width="6" stroke-dasharray="${fp} ${100-fp}" stroke-dashoffset="${failOffset}" stroke-linecap="butt"></circle>
+              <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="var(--emerald)" stroke-width="6" stroke-dasharray="${pp} ${100-pp}" stroke-dashoffset="${passOffset}" stroke-linecap="butt"></circle>
+            </svg>
+            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
+              <div style="font-size:36px;font-weight:800;color:var(--gray-900);line-height:1">${total}</div>
+              <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:700;letter-spacing:0.04em;margin-top:4px">Total Staff</div>
+            </div>
+          </div>
+          <div style="width:100%;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;background:var(--emerald-50);padding:8px 14px;border-radius:var(--r-md);border:1px solid var(--emerald-200)">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div style="width:10px;height:10px;border-radius:50%;background:var(--emerald)"></div>
+                <span style="color:var(--emerald-900);font-weight:700;font-size:13px">Passed</span>
+              </div>
+              <div style="font-size:13px;font-weight:700;color:var(--emerald-900)">${pass} <span style="font-weight:500;font-size:12px;color:var(--emerald-700)">(${pp.toFixed(0)}%)</span></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;background:var(--rose-50);padding:8px 14px;border-radius:var(--r-md);border:1px solid var(--rose-200)">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div style="width:10px;height:10px;border-radius:50%;background:var(--rose)"></div>
+                <span style="color:var(--rose-900);font-weight:700;font-size:13px">Needs Review</span>
+              </div>
+              <div style="font-size:13px;font-weight:700;color:var(--rose-900)">${fail} <span style="font-weight:500;font-size:12px;color:var(--rose-700)">(${fp.toFixed(0)}%)</span></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;background:var(--amber-50);padding:8px 14px;border-radius:var(--r-md);border:1px solid var(--amber-200)">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div style="width:10px;height:10px;border-radius:50%;background:var(--amber)"></div>
+                <span style="color:var(--amber-900);font-weight:700;font-size:13px">Pending</span>
+              </div>
+              <div style="font-size:13px;font-weight:700;color:var(--amber-900)">${pend} <span style="font-weight:500;font-size:12px;color:var(--amber-700)">(${pndp.toFixed(0)}%)</span></div>
+            </div>
+          </div>`;
+        })()}
+      </div>
     </div>
   `;
 
@@ -1782,7 +1629,7 @@ async function renderSales(section) {
     learning: renderLearning,
     assessments: renderAssessments,
     leads: renderLeadPractice,
-    roleplay: startRandomRoleplay,
+    roleplay: renderRoleplayPortal,
     insights: () => renderSalesInsights(phases),
   };
   (sections[App.salesSection] || (() => renderSalesDashboard(phases)))();
@@ -1831,25 +1678,91 @@ function shiftCalendar(delta) {
 
 // Assigned tests with their live status (same rules as the Assessments page)
 function myTestsCardHtml() {
-  const mine = App.data.assessments
+  const mine = (App.data.assessments || [])
     .filter(a => window.isAssessmentForUser(a, App.user) && (a.status || 'Approved') === 'Approved')
-    .sort((a, b) => b.id - a.id);
-  const attempts = App.data.attempts.filter(x => x.user_id === App.user.id && x.attempt_type === 'assessment');
-  const labels = { Available: 'Available to Start', Pass: 'Completed: Pass', Fail: 'Completed: Fail' };
-  const rows = mine.slice(0, 5).map(a => {
-    const st = assessmentState(a, attempts.filter(x => x.assessment_id === a.id));
-    return `<div class="dash-test" onclick="renderSales('assessments')">
-      <div><div class="dash-test-title">${escHtml(a.title)}</div>
-        <div class="dash-test-sub">${a.question_count || 0} questions · ${a.duration_minutes || 60} min${a.active_window_end ? ` · closes ${fmtDate(a.active_window_end)}` : ''}</div></div>
-      ${statusBadge(st.label, labels[st.label])}
-    </div>`;
-  }).join('');
+    .sort((a, b) => {
+      // Sort: available first, then by id desc
+      const at_a = (App.data.attempts || []).filter(x => x.user_id === App.user.id && x.assessment_id === a.id);
+      const at_b = (App.data.attempts || []).filter(x => x.user_id === App.user.id && x.assessment_id === b.id);
+      const st_a = assessmentState(a, at_a);
+      const st_b = assessmentState(b, at_b);
+      if (st_a.canStart && !st_b.canStart) return -1;
+      if (!st_a.canStart && st_b.canStart) return 1;
+      return b.id - a.id;
+    });
+  const attempts = (App.data.attempts || []).filter(x => x.user_id === App.user.id && x.attempt_type === 'assessment');
+
+  let bodyContent = '';
+  if (!mine.length) {
+    bodyContent = `
+      <div class="dash-test-empty">
+        <div class="dash-test-empty-title">No tests assigned yet.</div>
+        <div class="dash-test-empty-sub">When assessments are assigned to your channel or profile, they will appear here.</div>
+      </div>
+    `;
+  } else {
+    const rows = mine.slice(0, 6).map(a => {
+      const at = attempts.filter(x => x.assessment_id === a.id);
+      const st = assessmentState(a, at);
+      const best = at.length ? at.reduce((b, x) => x.score_percent > b.score_percent ? x : b) : null;
+      const passed = best && attemptPassed(best);
+
+      let actionHtml = '';
+      if (st.canStart && !passed) {
+        actionHtml = `<button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); renderSales('assessments')" style="white-space:nowrap;flex-shrink:0">${at.length > 0 ? 'Retry Test' : 'Take Test'}</button>`;
+      } else if (passed) {
+        actionHtml = `<div style="text-align:right;flex-shrink:0"><span class="badge badge-green">${best.score_percent.toFixed(0)}% Passed</span></div>`;
+      } else if (st.label === 'Upcoming') {
+        actionHtml = `<span class="badge badge-amber" style="white-space:nowrap;flex-shrink:0">Opens ${a.active_window_start ? fmtDate(a.active_window_start) : 'soon'}</span>`;
+      } else {
+        actionHtml = statusBadge(st.label);
+      }
+
+      return `
+        <div class="dash-test-row" onclick="renderSales('assessments')">
+          <div class="dash-test-col main">
+            <div class="dash-test-name">${escHtml(a.title)}</div>
+            <div class="dash-test-meta">
+              <span class="chip chip-static">${a.policy_title ? escHtml(a.policy_title) : 'General'}</span>
+              <span>${a.question_count || 0} Questions</span>
+              <span>·</span>
+              <span>${a.duration_minutes || 60} mins</span>
+              <span>·</span>
+              <span>Pass mark: ${passPercentFor(a)}%</span>
+            </div>
+          </div>
+          <div class="dash-test-col due">
+            <div class="dash-test-meta-label">Due Date</div>
+            <div class="dash-test-meta-val">${a.active_window_end ? fmtDate(a.active_window_end) : 'No deadline'}</div>
+          </div>
+          <div class="dash-test-col status">
+            <div class="dash-test-meta-label">Status</div>
+            <div>${statusBadge(st.label)}</div>
+          </div>
+          <div class="dash-test-col action">
+            ${actionHtml}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    bodyContent = `<div class="dash-test-list">${rows}</div>`;
+  }
+
   return `<div class="card">
-    <div class="card-header"><div class="card-title">My Tests</div>
-      ${mine.length > 5 ? `<button class="btn btn-ghost btn-sm" onclick="renderSales('assessments')">All ${mine.length} →</button>` : ''}</div>
-    <div class="card-body">${rows || '<div style="text-align:center;padding:20px;color:var(--gray-400)">No tests assigned to you yet.</div>'}</div>
+    <div class="card-header">
+      <div>
+        <div class="card-title">My Tests</div>
+        <div class="card-subtitle">Assigned tests and evaluation status</div>
+      </div>
+      ${mine.length > 6 ? `<button class="btn btn-ghost btn-sm" onclick="renderSales('assessments')">All (${mine.length}) →</button>` : ''}
+    </div>
+    <div class="card-body" style="padding:0">
+      ${bodyContent}
+    </div>
   </div>`;
 }
+
 
 async function renderSalesDashboard(phases = null) {
   if (!phases) {
@@ -1858,174 +1771,196 @@ async function renderSalesDashboard(phases = null) {
   }
 
   const attempts = App.data.attempts.filter(a => a.user_id === App.user.id && a.attempt_type === 'assessment');
-  const passedAttempts = attempts.filter(a => attemptPassed(a)).length;
-  const bestScore = attempts.length ? Math.max(...attempts.map(a => a.score_percent || 0)) : 0;
-  
-  const u = App.user;
-  const pers = Math.round(u.persuasion_score || 0);
-  const emp = Math.round(u.empathy_score || 0);
-  const pk = Math.round(u.product_knowledge_score || 0);
-  
-  const overallScore = Math.round((pk + pers + emp) / 3) || 0;
-  
-  const skillsHtml = `
-    <div class="card">
-      <div class="card-header"><div class="card-title">My Skills Profile</div></div>
-      <div class="card-body">
-        <div style="text-align:center;margin-bottom:24px;padding-bottom:16px;border-bottom:1px dashed var(--gray-200)">
-            <div style="font-size:36px;font-weight:800;color:var(--navy-800);line-height:1">${overallScore}%</div>
-            <div style="font-size:11px;color:var(--gray-500);text-transform:uppercase;font-weight:700;letter-spacing:0.5px;margin-top:4px">Overall Readiness</div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:12px">
-          <div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:13px;font-weight:600"><span style="color:var(--gray-600)">Product Knowledge</span><span style="color:var(--blue)">${pk}%</span></div>
-            <div style="height:8px;background:var(--gray-100);border-radius:4px;overflow:hidden"><div style="width:${pk}%;height:100%;background:var(--blue)"></div></div>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:13px;font-weight:600"><span style="color:var(--gray-600)">Persuasion & Handling</span><span style="color:var(--emerald)">${pers}%</span></div>
-            <div style="height:8px;background:var(--gray-100);border-radius:4px;overflow:hidden"><div style="width:${pers}%;height:100%;background:var(--emerald)"></div></div>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:13px;font-weight:600"><span style="color:var(--gray-600)">Empathy & Tone</span><span style="color:var(--amber)">${emp}%</span></div>
-            <div style="height:8px;background:var(--gray-100);border-radius:4px;overflow:hidden"><div style="width:${emp}%;height:100%;background:var(--amber)"></div></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
 
+  // ── Phase steps data ──────────────────────────────────────
   const phaseData = [
     { label: 'Phase 1', sub: 'Watch Videos', icon: Icons.video, done: phases.phase1.complete, active: true, locked: false, detail: `${phases.phase1.watched}/${phases.phase1.total} watched` },
     { label: 'Phase 2', sub: 'Assessments', icon: Icons.test, done: phases.phase2.complete, active: true, locked: false, detail: phases.phase2.complete ? 'Passed' : `Best: ${(phases.phase2.best_score || 0).toFixed(0)}%` },
     { label: 'Phase 3', sub: 'Lead Practice', icon: Icons.target, done: phases.phase3.complete, active: true, locked: false, detail: 'Sales Simulation' },
   ];
 
+  // ── Active Learning Hub: data-driven "next action" ────────
   const myVideos = App.data.assets.filter(a => a.asset_type === 'video_package' && a.status === 'Approved');
-  const myProgress = App.data.user_progress.filter(p => p.user_id === App.user.id && p.progress_type === 'video_watched');
-  const watchedIds = new Set(myProgress.map(p => p.asset_id));
+  const watchedIds = new Set(App.data.user_progress.filter(p => p.user_id === App.user.id && p.progress_type === 'video_watched').map(p => p.asset_id));
+  const nextVideo = myVideos.find(v => !watchedIds.has(v.id));
 
-  const recentAttemptRows = attempts.slice(0, 4).map(a => {
-    const assessment = App.data.assessments.find(x => x.id === a.assessment_id);
-    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--gray-100)">
-      <div>
-        <div style="font-size:13.5px;font-weight:600;color:var(--gray-900)">${assessment ? assessment.title : 'Lead Practice'}</div>
-        <div style="font-size:11.5px;color:var(--gray-400);">${fmtDate(a.created_at)}</div>
-      </div>
-      <div style="text-align:right">
-        <div style="font-size:16px;font-weight:800;color:${attemptPassed(a) ? 'var(--emerald)' : 'var(--rose)'}">${(a.score_percent||0).toFixed(0)}%</div>
-        ${statusBadge(attemptPassed(a) ? 'Pass' : 'Fail')}
-      </div>
-    </div>`;
-  }).join('');
+  const myAssessments = App.data.assessments
+    .filter(a => window.isAssessmentForUser(a, App.user) && (a.status || 'Approved') === 'Approved');
 
-  let continueSection = 'learning';
-  let continueText = 'Continue Learning';
-  let continueIcon = Icons.play;
-  if (phases.phase2.complete) { continueSection = 'leads'; continueText = 'Practice Lead Conversations'; continueIcon = Icons.target; }
-  else if (phases.phase1.complete) { continueSection = 'assessments'; continueText = 'Take an Assessment'; continueIcon = Icons.test; }
+  // First: find an assessment that can be started and is not yet passed
+  const nextAssessment = myAssessments.find(a => {
+    const at = attempts.filter(x => x.assessment_id === a.id);
+    const best = at.length ? at.reduce((b, x) => x.score_percent > b.score_percent ? x : b) : null;
+    const st = assessmentState(a, at);
+    return st.canStart && !attemptPassed(best);
+  }) || myAssessments.find(a => assessmentState(a, attempts.filter(x => x.assessment_id === a.id)).canStart);
 
+  // Determine hub content based on current phase
+  let hubPhaseLabel, hubActivityTitle, hubActivitySub, hubCtaLabel, hubCtaAction, hubCtaIcon, hubBadgeClass;
+
+  if (!phases.phase1.complete && nextVideo) {
+    // Still in Phase 1 — point to next unwatched video
+    let videoChapter = '';
+    try { videoChapter = JSON.parse(nextVideo.body || '{}').chapter || ''; } catch(e) {}
+    hubPhaseLabel = 'Phase 1: Training Videos';
+    hubActivityTitle = nextVideo.title || 'Training Video';
+    hubActivitySub = videoChapter;
+    hubCtaLabel = 'Continue Watching';
+    hubCtaAction = "renderSales('learning')";
+    hubCtaIcon = Icons.play;
+    hubBadgeClass = 'badge-blue';
+  } else if (!phases.phase2.complete) {
+    // Phase 2 — point to specific assessment if available
+    hubPhaseLabel = 'Phase 2: Assessments';
+    hubActivityTitle = nextAssessment ? nextAssessment.title : 'Assessments';
+    hubActivitySub = nextAssessment
+      ? `${nextAssessment.question_count || 0} questions · ${nextAssessment.duration_minutes || 60} min`
+      : 'Complete your assessments to advance';
+    hubCtaLabel = nextAssessment ? 'Start Assessment' : 'Go to Assessments';
+    hubCtaAction = "renderSales('assessments')";
+    hubCtaIcon = Icons.test;
+    hubBadgeClass = 'badge-amber';
+  } else {
+    // Phase 3 — lead practice
+    hubPhaseLabel = 'Phase 3: Lead Practice';
+    hubActivityTitle = 'Sales Simulation';
+    hubActivitySub = 'Practice your pitch with real lead profiles';
+    hubCtaLabel = 'Practice a Lead Conversation';
+    hubCtaAction = "renderSales('leads')";
+    hubCtaIcon = Icons.target;
+    hubBadgeClass = 'badge-green';
+  }
+
+  const progressDesc = phases.phase2.complete
+    ? 'You have completed both videos and assessments. Practice with real lead profiles to finish your training.'
+    : (!phases.phase1.complete
+      ? `You have watched <strong>${phases.phase1.watched} of ${phases.phase1.total}</strong> training video${phases.phase1.total !== 1 ? 's' : ''}. Keep going to unlock assessments.`
+      : (nextAssessment
+        ? `Phase 1 complete. Your next step is <strong>${escHtml(nextAssessment.title)}</strong>.`
+        : 'Phase 1 complete. Take your assigned assessments to advance to Phase 3.'));
+
+  // ── Calendar ──────────────────────────────────────────────
   const calendar = buildTrainingCalendar();
-  const upcomingDeadlines = calendar.upcoming;
-  const deadlineListHtml = upcomingDeadlines.slice(0, 3).map(d => `
+  const deadlineListHtml = calendar.upcoming.slice(0, 4).map(d => `
     <div class="deadline-item">
       <div class="deadline-date">${d.date}</div>
       <div class="deadline-title">${d.title}</div>
-    </div>
-  `).join('');
+    </div>`).join('');
 
   $('#main-content').innerHTML = `
-    <div class="card section-gap">
-      <div class="card-header"><div class="card-title">Your Training Journey</div><div class="card-subtitle">Channel: ${App.user.channel || 'HSBC'}</div></div>
-      <div class="card-body">
-        <div class="phase-track">
-          ${phaseData.map(p => `
-            <div class="phase-step ${p.done ? 'done' : ''}">
-              <div class="phase-dot ${p.done ? 'done' : p.active ? 'active' : 'locked'}">${p.done ? Icons.check : p.locked ? Icons.lock : p.icon}</div>
-              <div class="phase-label ${p.active ? 'active' : ''}">${p.label}</div>
-              <div class="phase-sublabel">${p.sub}</div>
-              <div class="phase-sublabel" style="color:${p.done ? 'var(--emerald)' : 'var(--gray-400)'}">${p.detail}</div>
-            </div>`).join('')}
-        </div>
-        <div style="margin-top:20px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <span style="font-size:13px;font-weight:600;color:var(--gray-700)">Overall Progress</span>
-            <span style="font-size:14px;font-weight:800;color:var(--blue)">${phases.overall_progress || 0}%</span>
-          </div>
-          <div class="progress-bar-wrap"><div class="progress-bar" style="width:${phases.overall_progress || 0}%"></div></div>
-        </div>
-      </div>
-    </div>
+    <div style="display:flex;flex-direction:column;gap:20px">
 
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px;margin-bottom:24px">
-      <div class="stat-card" onclick="renderSales('learning')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap blue">${Icons.video}</div><div class="stat-value">${phases.phase1.watched}/${phases.phase1.total}</div><div class="stat-label">Videos Watched</div></div>
-      <div class="stat-card ${passedAttempts ? 'success' : ''}" onclick="renderSales('insights')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap ${passedAttempts ? 'green' : 'amber'}">${Icons.test}</div><div class="stat-value">${bestScore.toFixed(0)}%</div><div class="stat-label">Best Score</div></div>
-      <div class="stat-card" onclick="renderSales('assessments')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap violet">${Icons.test}</div><div class="stat-value">${attempts.length}</div><div class="stat-label">Attempts</div></div>
-      <div class="stat-card success" onclick="renderSales('assessments')" style="cursor:pointer;transition:transform 0.2s" onmouseover="this.style.transform='translateY(-4px)'" onmouseout="this.style.transform='none'"><div class="stat-icon-wrap green">${Icons.check}</div><div class="stat-value">${passedAttempts}</div><div class="stat-label">Tests Passed</div></div>
-    </div>
-
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px">
+      <!-- Training Journey -->
       <div class="card">
-        <div class="card-header"><div class="card-title">Recent Results</div></div>
+        <div class="card-header">
+          <div>
+            <div class="card-title">Your Training Journey</div>
+            <div class="card-subtitle">Channel: ${App.user.channel || 'HSBC'}</div>
+          </div>
+          <div style="font-size:13.5px;font-weight:700;color:var(--blue)">${phases.overall_progress || 0}% complete</div>
+        </div>
         <div class="card-body">
-          ${recentAttemptRows || '<div style="text-align:center;padding:20px;color:var(--gray-400)">No attempts yet — take your first assessment!</div>'}
+          <div class="phase-track">
+            ${phaseData.map(p => `
+              <div class="phase-step ${p.done ? 'done' : ''}">
+                <div class="phase-dot ${p.done ? 'done' : p.active ? 'active' : 'locked'}">${p.done ? Icons.check : p.locked ? Icons.lock : p.icon}</div>
+                <div class="phase-label ${p.active ? 'active' : ''}">${p.label}</div>
+                <div class="phase-sublabel">${p.sub}</div>
+                <div class="phase-sublabel" style="color:${p.done ? 'var(--emerald-dark)' : 'var(--gray-400)'}">${p.detail}</div>
+              </div>`).join('')}
+          </div>
+          <div style="margin-top:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--gray-700)">Overall Progress</span>
+              <span style="font-size:13px;font-weight:700;color:var(--blue)">${phases.overall_progress || 0}%</span>
+            </div>
+            <div class="progress-bar-wrap"><div class="progress-bar" style="width:${phases.overall_progress || 0}%"></div></div>
+          </div>
         </div>
       </div>
+
+      <!-- Training Calendar + Active Learning Hub -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+
+        <!-- Training Calendar -->
+        <div class="card">
+          <div class="card-header"><div class="card-title">Training Calendar</div></div>
+          <div class="card-body calendar-card">
+            <div class="calendar-header">
+              <button class="cal-nav" onclick="shiftCalendar(-1)" aria-label="Previous month">&lt;</button>
+              <span id="cal-title">${calendar.title}</span>
+              <button class="cal-nav" onclick="shiftCalendar(1)" aria-label="Next month">&gt;</button>
+            </div>
+            <div class="calendar-grid" id="cal-grid">${calendar.gridHtml}</div>
+            <div class="calendar-legend">
+              <div class="legend-item"><div class="legend-dot today"></div> Today</div>
+              <div class="legend-item"><div class="legend-dot deadline"></div> Assessment Deadline</div>
+            </div>
+            <div class="deadline-list">
+              ${deadlineListHtml || '<div style="text-align:center;color:var(--gray-400);font-size:12px;padding:8px 0">No upcoming assessment deadlines</div>'}
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Learning Hub -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Active Learning</div>
+              <div class="card-subtitle">Continue where you left off</div>
+            </div>
+            <span class="badge ${hubBadgeClass}">${hubPhaseLabel}</span>
+          </div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:14px">
+            <div style="background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);padding:14px">
+              <div style="display:flex;align-items:flex-start;gap:12px">
+                <div style="width:36px;height:36px;border-radius:var(--r-md);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--navy);background:var(--chsl-blue)">
+                  ${hubCtaIcon}
+                </div>
+                <div style="flex:1;min-width:0">
+                  <div style="font-size:14px;font-weight:600;color:var(--navy);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(hubActivityTitle)}">${escHtml(hubActivityTitle)}</div>
+                  ${hubActivitySub ? `<div style="font-size:12px;color:var(--gray-500);margin-top:2px">${escHtml(hubActivitySub)}</div>` : ''}
+                </div>
+              </div>
+            </div>
+            <div style="font-size:12.5px;color:var(--gray-600);line-height:1.5">${progressDesc}</div>
+            <button class="btn btn-primary" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;font-size:13.5px;font-weight:600;border-radius:var(--r-md)" onclick="${hubCtaAction}">
+              ${hubCtaIcon} ${hubCtaLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- My Tests -->
       ${myTestsCardHtml()}
-      ${skillsHtml}
-      <div class="card">
-        <div class="card-header"><div class="card-title">Training Calendar</div></div>
-        <div class="card-body calendar-card">
-          <div class="calendar-header">
-            <button class="cal-nav" onclick="shiftCalendar(-1)" aria-label="Previous month">&lt;</button><span id="cal-title">${calendar.title}</span><button class="cal-nav" onclick="shiftCalendar(1)" aria-label="Next month">&gt;</button>
-          </div>
-          <div class="calendar-grid" id="cal-grid">${calendar.gridHtml}</div>
-          <div class="calendar-legend">
-            <div class="legend-item"><div class="legend-dot today"></div> Today</div>
-            <div class="legend-item"><div class="legend-dot deadline"></div> Assessment</div>
-          </div>
-          <div class="deadline-list">
-            ${deadlineListHtml || '<div style="text-align:center;color:var(--gray-400);font-size:12px">No upcoming tests</div>'}
-          </div>
-        </div>
-      </div>
-      <div class="card" style="border:1px solid var(--blue); background: var(--blue-light);">
-        <div class="card-header" style="border-bottom:none"><div class="card-title" style="color:var(--blue-dark)">Active Learning Hub</div></div>
-        <div class="card-body" style="display:flex;flex-direction:column;gap:15px;justify-content:center;align-items:center;text-align:center;">
-          <div style="font-size:40px;color:var(--blue);margin-bottom:10px">${continueIcon}</div>
-          <div style="font-size:14px;color:var(--navy-700)">You are currently on <strong>${continueSection === 'learning' ? 'Phase 1: Videos' : continueSection === 'assessments' ? 'Phase 2: Assessments' : 'Phase 3: Leads'}</strong>.</div>
-          <button class="btn btn-primary btn-full" onclick="renderSales('${continueSection}')" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px;font-size:15px;border-radius:8px;box-shadow:0 4px 12px rgba(37,99,235,0.2)">
-            ${continueIcon} ${continueText}
-          </button>
-        </div>
-      </div>
+
     </div>`;
 }
 
+
 // ── Sales: Insights Dashboard ───────────────────────────────
 window.generateMotivation = function(type) {
-    const data = window.InsightsData || { motivations: [], tips: [], words: [] };
-    const motivations = data.motivations;
-    const tips = data.tips;
-    const words = data.words;
-    
-    const target = $('#insight-dynamic-box');
-    if (!target) return;
-    
-    target.style.animation = 'none';
-    setTimeout(() => { target.style.animation = 'fadeIn 0.5s ease-out'; }, 10);
-    
-    if (type === 'motivation') {
-        const item = motivations.length ? motivations[Math.floor(Math.random()*motivations.length)] : "Loading...";
-        target.innerHTML = `<div style="font-size:18px;font-weight:700;color:#f0f9ff;font-style:italic;text-align:center;width:100%">"${item}"</div>`;
-    }
-    if (type === 'tip') {
-        const item = tips.length ? tips[Math.floor(Math.random()*tips.length)] : "Loading...";
-        target.innerHTML = `<div style="font-size:15px;font-weight:600;color:#d1fae5;line-height:1.5;text-align:center;width:100%">💡 <strong style="color:white">Quick Tip:</strong> ${item}</div>`;
-    }
-    if (type === 'word') {
-        const item = words.length ? words[Math.floor(Math.random()*words.length)] : "Loading...";
-        target.innerHTML = `<div style="font-size:14px;color:#e0e7ff;line-height:1.5;text-align:center;width:100%">📖 <strong style="color:white">Learn a Word:</strong><br>${item}</div>`;
-    }
+  const data = window.InsightsData || { motivations: [], tips: [], words: [] };
+  const motivations = data.motivations || [];
+  const tips = data.tips || [];
+  const words = data.words || [];
+  
+  const target = $('#insight-dynamic-box');
+  if (!target) return;
+  
+  target.style.animation = 'none';
+  setTimeout(() => { target.style.animation = 'fadeIn 0.3s ease-out'; }, 10);
+  
+  if (type === 'motivation') {
+    const item = motivations.length ? motivations[Math.floor(Math.random()*motivations.length)] : "Consistent practice creates customer trust and sales mastery.";
+    target.innerHTML = `<div style="font-size:13.5px;font-weight:600;color:var(--navy);font-style:italic;line-height:1.5">"${escHtml(item)}"</div>`;
+  } else if (type === 'tip') {
+    const item = tips.length ? tips[Math.floor(Math.random()*tips.length)] : "Always lead with suitability before proposing specific coverage.";
+    target.innerHTML = `<div style="font-size:13px;color:var(--gray-800);line-height:1.5"><strong style="color:var(--blue)">Sales Tip:</strong> ${escHtml(item)}</div>`;
+  } else if (type === 'word') {
+    const item = words.length ? words[Math.floor(Math.random()*words.length)] : "Underwriting — the process of evaluating the risk of insuring a client.";
+    target.innerHTML = `<div style="font-size:13px;color:var(--gray-800);line-height:1.5"><strong style="color:var(--navy)">Term of the Day:</strong> ${escHtml(item)}</div>`;
+  }
 };
 
 function renderSalesInsights(phases) {
@@ -2036,235 +1971,255 @@ function renderSalesInsights(phases) {
   const pers = Math.round(u.persuasion_score || 0);
   const emp = Math.round(u.empathy_score || 0);
   const pk = Math.round(u.product_knowledge_score || 0);
-  
 
   const getScoreColor = (score) => score >= 80 ? 'var(--emerald)' : score >= 60 ? 'var(--amber)' : 'var(--rose)';
   
   let actualStatus = 'Pending';
   if (attempts.length > 0) actualStatus = attempts.some(attemptPassed) ? 'Passed' : 'Needs Review';
-  const statusColor = actualStatus === 'Passed' ? 'var(--emerald)' : actualStatus === 'Needs Review' ? 'var(--rose)' : 'var(--amber)';
   
   const traits = [
-    { name: "Persuasion", score: pers, strength: "Strong ability to close and persuade clients.", weakness: "Needs to work on closing statements and confidence." },
-    { name: "Empathy", score: emp, strength: "Excellent empathy when discussing sensitive needs.", weakness: "Can sometimes sound robotic or lack emotional connection." },
-{ name: "Product", score: pk, strength: "Deep understanding of policy terms and conditions.", weakness: "Often forgets key policy features or riders." }
+    { name: "Persuasion", score: pers, strength: "Strong ability to close and present value propositions.", weakness: "Needs to work on closing statements and confidence." },
+    { name: "Empathy", score: emp, strength: "Excellent active listening when discussing family needs.", weakness: "Can sometimes rush past customer emotional concerns." },
+    { name: "Product Knowledge", score: pk, strength: "Deep understanding of policy terms, coverage and conditions.", weakness: "Needs revision on optional riders and tax disclosures." }
   ];
   traits.sort((a,b) => b.score - a.score);
   
-  const topStrengths = bestScore > 0 ? traits.slice(0, 1).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:20px;position:relative;line-height:1.4;color:#064e3b;font-weight:600"><span style="position:absolute;left:0;color:#059669;font-weight:900;font-size:14px;top:1px">✓</span>${t.strength}</li>`).join('') : '<li style="font-size:13px;color:#064e3b;padding-left:16px">Complete assessments to see your strengths.</li>';
-  const bottomWeaknesses = bestScore > 0 ? traits.slice(-1).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:20px;position:relative;line-height:1.4;color:#881337;font-weight:600"><span style="position:absolute;left:0;color:#e11d48;font-weight:900;font-size:12px;top:2px">✕</span>${t.weakness}</li>`).join('') : '<li style="font-size:13px;color:#881337;padding-left:16px">Complete assessments to see areas for improvement.</li>';
+  const topStrengths = bestScore > 0 ? traits.slice(0, 1).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:22px;position:relative;line-height:1.5;color:var(--emerald-900);font-weight:600"><span style="position:absolute;left:0;color:var(--emerald);font-weight:900;font-size:13px;top:0">✓</span>${escHtml(t.strength)}</li>`).join('') : '<li style="font-size:13px;color:var(--gray-600);padding-left:4px">Complete assessments to unlock your strengths.</li>';
+  const bottomWeaknesses = bestScore > 0 ? traits.slice(-1).map(t => `<li style="font-size:13px;margin-bottom:8px;padding-left:22px;position:relative;line-height:1.5;color:var(--rose-900);font-weight:600"><span style="position:absolute;left:0;color:var(--rose);font-weight:900;font-size:13px;top:0">✕</span>${escHtml(t.weakness)}</li>`).join('') : '<li style="font-size:13px;color:var(--gray-600);padding-left:4px">Complete assessments to see areas for improvement.</li>';
 
-  const profileMatch = (pk > 80 && pers > 70) ? "Urban & HNI (High-Net-Worth)" : (emp > 75) ? "Families & Rural Protection" : "Standard Mass Market";
-  const profileDesc = (profileMatch === "Urban & HNI (High-Net-Worth)") ? "Your strong product knowledge and formal tone resonate well with analytical buyers." : (profileMatch === "Families & Rural Protection") ? "Your high empathy and rapport building make you perfect for sensitive family protection pitches." : "You have a balanced profile suitable for standard term and savings plans.";
+  const profileMatch = (pk > 80 && pers > 70) ? "Urban & HNI (High-Net-Worth)" : (emp > 75) ? "Families & Rural Protection" : "Standard Protection & Savings";
+  const profileDesc = (profileMatch === "Urban & HNI (High-Net-Worth)") ? "Your strong product knowledge and formal tone resonate well with analytical buyers." : (profileMatch === "Families & Rural Protection") ? "Your high empathy and rapport building make you well-suited for sensitive family protection pitches." : "You have a balanced profile suitable for standard term and savings plans.";
 
   let aiAdvice = "";
   if (actualStatus === 'Needs Review') {
-      aiAdvice = "<strong>AI Recommendation:</strong> Your recent scores indicate a need for deeper product understanding. Go back to the Learning Console and review the fundamental policy videos. Practice shadow speaking with the objections module before attempting another roleplay.";
+    aiAdvice = "Your recent test scores indicate areas for deeper product review. Revisit the core video modules and practice scenario roleplays to reinforce policy knowledge.";
   } else if (actualStatus === 'Pending') {
-      aiAdvice = "<strong>AI Recommendation:</strong> You haven't taken an assessment yet. Watch the mandatory training videos and then jump into your first AI roleplay to establish your baseline!";
+    aiAdvice = "You haven't completed an assessment yet. Watch the mandatory video lessons and complete your first test to establish your baseline!";
   } else {
-      aiAdvice = "<strong>AI Recommendation:</strong> Excellent work. You are ready to handle live conversations! To improve your closing rate further, focus on pitching add-on riders and practicing advanced tax benefit objections.";
+    aiAdvice = "Excellent work. You are cleared for live conversations! To boost your conversion rate, focus on pitching optional riders and handling advanced objections.";
   }
 
   const adviceHtml = `
-  <div style="background:linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);border:1px solid #bfdbfe;border-left:4px solid #3b82f6;padding:24px 32px;border-radius:var(--r-lg);display:flex;align-items:center;gap:24px;margin-bottom:24px;box-shadow:0 10px 25px -5px rgba(59,130,246,0.1);position:relative;overflow:hidden">
-      <div style="position:absolute;top:-50px;right:-50px;width:150px;height:150px;background:radial-gradient(circle, rgba(59,130,246,0.1) 0%, rgba(255,255,255,0) 70%);border-radius:50%"></div>
-      <div style="width:56px;height:56px;background:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0;box-shadow:0 4px 12px rgba(59,130,246,0.2);border:2px solid #eff6ff;position:relative;z-index:1">
-          💡
+  <div class="card" style="margin-bottom:20px;padding:20px 24px;border-left:4px solid var(--blue)">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap">
+      <div style="display:flex;align-items:flex-start;gap:14px;flex:1;min-width:280px">
+        <div style="width:36px;height:36px;border-radius:var(--r-md);background:var(--blue-50);border:1px solid var(--blue-200);color:var(--blue);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+          ${Icons.bulb}
+        </div>
+        <div>
+          <div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--blue);font-weight:700;margin-bottom:3px">Curated Action Plan</div>
+          <div style="font-size:13.5px;line-height:1.5;color:var(--gray-700)">${aiAdvice}</div>
+        </div>
       </div>
-      <div style="color:var(--gray-900);flex:1;position:relative;z-index:1">
-          <div style="font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:#2563eb;font-weight:900;margin-bottom:8px;display:flex;align-items:center;gap:6px">⚡ Curated Action Plan</div>
-          <div style="font-size:15px;line-height:1.6;color:var(--gray-700)">${aiAdvice}</div>
-      </div>
-      <button class="btn" style="flex-shrink:0;padding:12px 28px;border-radius:30px;font-weight:800;background:linear-gradient(135deg, #3b82f6, #2563eb);color:white;border:none;box-shadow:0 4px 12px rgba(37,99,235,0.3);transition:all 0.2s;position:relative;z-index:1" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 6px 16px rgba(37,99,235,0.4)'" onmouseout="this.style.transform='translateY(0)';this.style.boxShadow='0 4px 12px rgba(37,99,235,0.3)'" onclick="renderSales('learning')">Go to Learning</button>
-  </div>
-  `;
+      <button class="btn btn-secondary" style="flex-shrink:0" onclick="renderSales('learning')">Go to Learning &rarr;</button>
+    </div>
+  </div>`;
 
   const historyHtml = attempts.length > 0 ? attempts.sort((a,b) => new Date(b.created_at) - new Date(a.created_at)).map(a => {
-      const isPass = attemptPassed(a);
-      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:16px;border-bottom:1px solid var(--gray-100)">
-          <div>
-              <div style="font-weight:800;color:var(--blue-600);font-size:14px;display:flex;align-items:center;gap:6px"><span style="width:16px;height:16px;display:flex;align-items:center;justify-content:center">${Icons.reports}</span> ${escHtml((App.data.assessments.find(x => x.id === a.assessment_id) || {}).title || 'Assessment')}</div>
-              <div style="font-size:12px;color:var(--gray-500);margin-top:4px">${new Date(a.created_at).toLocaleString()}</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:16px">
-              <div style="font-weight:900;font-size:18px;color:${getScoreColor(a.score_percent)}">${a.score_percent.toFixed(0)}%</div>
-              <div style="font-size:12px;font-weight:800;padding:6px 12px;border-radius:20px;background:${isPass?'var(--emerald-50)':'var(--rose-50)'};color:${isPass?'var(--emerald-700)':'var(--rose-700)'}">${isPass?'Passed':'Failed'}</div>
-          </div>
-      </div>`;
-  }).join('') : '<div style="padding:24px;text-align:center;color:var(--gray-500);font-size:14px">No assessment history yet. Complete an AI test to see your history.</div>';
+    const isPass = attemptPassed(a);
+    return `
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--gray-100)">
+      <div>
+        <div style="font-weight:600;color:var(--gray-900);font-size:13.5px;display:flex;align-items:center;gap:6px">
+          <span style="color:var(--blue);width:14px;height:14px;display:inline-flex">${Icons.reports}</span>
+          ${escHtml((App.data.assessments.find(x => x.id === a.assessment_id) || {}).title || 'Assessment')}
+        </div>
+        <div style="font-size:12px;color:var(--gray-500);margin-top:2px">${fmtDate(a.created_at)}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="font-weight:800;font-size:15px;color:${getScoreColor(a.score_percent)}">${(a.score_percent || 0).toFixed(0)}%</div>
+        <span class="badge ${isPass ? 'badge-green' : 'badge-rose'}">${isPass ? 'Passed' : 'Failed'}</span>
+      </div>
+    </div>`;
+  }).join('') : '<div style="padding:24px;text-align:center;color:var(--gray-500);font-size:13.5px">No assessment history recorded yet. Complete an assessment to see your progress.</div>';
+
   const chronoAttempts = [...attempts].reverse();
   let graphHtml = '';
   if (chronoAttempts.length > 1) {
-      const w = 1000, h = 250;
-      const xStep = w / (chronoAttempts.length - 1);
-      
-      const points = chronoAttempts.map((a, i) => {
-          const x = i * xStep;
-          const y = h - ((a.score_percent / 100) * h);
-          return `${x},${y}`;
-      });
-      const polylinePoints = points.join(' ');
-      
-      const circles = chronoAttempts.map((a, i) => {
-          const x = i * xStep;
-          const y = h - ((a.score_percent / 100) * h);
-          const color = getScoreColor(a.score_percent);
-          return `<circle cx="${x}" cy="${y}" r="6" fill="${color}" stroke="white" stroke-width="3" style="filter:drop-shadow(0 2px 4px rgba(0,0,0,0.1))" />
-                  <text x="${x}" y="${y - 18}" font-size="14" font-weight="900" fill="var(--navy-800)" text-anchor="middle">${a.score_percent.toFixed(0)}%</text>`;
-      }).join('');
-      
-      const labels = chronoAttempts.map((a, i) => {
-          const x = i * xStep;
-          const d = new Date(a.created_at);
-          const label = d.getDate() + '/' + (d.getMonth()+1);
-          return `<text x="${x}" y="${h + 28}" font-size="12" font-weight="800" fill="var(--gray-500)" text-anchor="middle">${label}</text>`;
-      }).join('');
-      
-      const areaPoints = `0,${h} ${polylinePoints} ${w},${h}`;
-      
-      graphHtml = `
-      <div class="card" style="margin-top:24px;margin-bottom:40px;padding:32px;overflow-x:auto">
-          <div class="card-title" style="margin-bottom:40px;font-size:20px;color:var(--navy-800)">Score Progression Trend</div>
-          <div style="min-width:1000px;height:250px;position:relative">
-              <svg width="100%" height="100%" viewBox="-40 -40 1080 340" style="overflow:visible">
-                  <defs>
-                      <linearGradient id="lineGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.2"/>
-                          <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
-                      </linearGradient>
-                  </defs>
-                  
-                  <line x1="0" y1="0" x2="1000" y2="0" stroke="var(--gray-200)" stroke-width="1.5" stroke-dasharray="6" />
-                  <line x1="0" y1="125" x2="1000" y2="125" stroke="var(--gray-200)" stroke-width="1.5" stroke-dasharray="6" />
-                  <line x1="0" y1="250" x2="1000" y2="250" stroke="var(--gray-300)" stroke-width="2" />
-                  
-                  <text x="-20" y="5" font-size="12" font-weight="800" fill="var(--gray-400)" text-anchor="end">100</text>
-                  <text x="-20" y="130" font-size="12" font-weight="800" fill="var(--gray-400)" text-anchor="end">50</text>
-                  <text x="-20" y="255" font-size="12" font-weight="800" fill="var(--gray-400)" text-anchor="end">0</text>
+    const w = 900, h = 220;
+    const xStep = w / (chronoAttempts.length - 1);
+    
+    const points = chronoAttempts.map((a, i) => {
+      const x = i * xStep;
+      const y = h - ((a.score_percent / 100) * h);
+      return `${x},${y}`;
+    });
+    const polylinePoints = points.join(' ');
+    
+    const circles = chronoAttempts.map((a, i) => {
+      const x = i * xStep;
+      const y = h - ((a.score_percent / 100) * h);
+      const color = getScoreColor(a.score_percent);
+      return `<circle cx="${x}" cy="${y}" r="5" fill="${color}" stroke="white" stroke-width="2.5" />
+              <text x="${x}" y="${y - 12}" font-size="12" font-weight="700" fill="var(--gray-800)" text-anchor="middle">${a.score_percent.toFixed(0)}%</text>`;
+    }).join('');
+    
+    const labels = chronoAttempts.map((a, i) => {
+      const x = i * xStep;
+      const d = new Date(a.created_at);
+      const label = d.getDate() + '/' + (d.getMonth()+1);
+      return `<text x="${x}" y="${h + 22}" font-size="11" font-weight="600" fill="var(--gray-400)" text-anchor="middle">${label}</text>`;
+    }).join('');
+    
+    const areaPoints = `0,${h} ${polylinePoints} ${w},${h}`;
+    
+    graphHtml = `
+    <div class="card" style="margin-top:20px;padding:24px;overflow-x:auto">
+      <div class="card-title" style="margin-bottom:6px;font-size:15px;font-weight:700">Score Progression Trend</div>
+      <div class="card-subtitle" style="margin-bottom:24px">Assessment scores achieved over time</div>
+      <div style="min-width:700px;height:220px;position:relative">
+        <svg width="100%" height="100%" viewBox="-30 -30 960 290" style="overflow:visible">
+          <line x1="0" y1="0" x2="900" y2="0" stroke="var(--gray-200)" stroke-width="1" stroke-dasharray="4" />
+          <line x1="0" y1="110" x2="900" y2="110" stroke="var(--gray-200)" stroke-width="1" stroke-dasharray="4" />
+          <line x1="0" y1="220" x2="900" y2="220" stroke="var(--gray-200)" stroke-width="1" />
+          
+          <text x="-12" y="4" font-size="11" font-weight="600" fill="var(--gray-400)" text-anchor="end">100%</text>
+          <text x="-12" y="114" font-size="11" font-weight="600" fill="var(--gray-400)" text-anchor="end">50%</text>
+          <text x="-12" y="224" font-size="11" font-weight="600" fill="var(--gray-400)" text-anchor="end">0%</text>
 
-                  <polyline points="${areaPoints}" fill="url(#lineGrad)" />
-                  <polyline points="${polylinePoints}" fill="none" stroke="#3b82f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 4px 6px rgba(59,130,246,0.2))" />
-                  ${circles}
-                  ${labels}
-              </svg>
-          </div>
+          <polyline points="${areaPoints}" fill="rgba(83,165,219,0.08)" />
+          <polyline points="${polylinePoints}" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          ${circles}
+          ${labels}
+        </svg>
       </div>
-      `;
+    </div>`;
   } else if (chronoAttempts.length === 1) {
-      graphHtml = `<div class="card" style="margin-top:24px;margin-bottom:40px;padding:24px;text-align:center;color:var(--gray-500);font-size:14px;background:var(--blue-50);border:1px dashed var(--blue-200)">Take one more assessment to unlock your Score Progression Trend!</div>`;
+    graphHtml = `<div class="card" style="margin-top:20px;padding:20px;text-align:center;color:var(--gray-500);font-size:13.5px;background:var(--gray-50);border:1px dashed var(--gray-300)">Complete one more assessment to unlock your Score Progression Trend chart.</div>`;
   }
 
   $('#main-content').innerHTML = `
-    <div style="background:linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);border-radius:var(--r-lg);padding:30px;color:white;margin-bottom:24px;box-shadow:var(--shadow-md)">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start">
-          <div>
-              <h2 style="font-size:24px;font-weight:800;margin-bottom:8px">Hello, ${u.name}! 👋</h2>
-              <p style="font-size:15px;color:var(--blue-100);max-width:500px;line-height:1.5">Welcome to your personal insights dashboard. Track your AI evaluation scores, discover your core strengths, and uncover actionable feedback to continuously elevate your customer conversations.</p>
+    <!-- Header Welcome Card -->
+    <div class="card" style="margin-bottom:20px;padding:24px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap">
+        <div style="flex:1;min-width:280px">
+          <div style="font-size:20px;font-weight:800;color:var(--gray-900);margin-bottom:4px">Welcome back, ${escHtml(u.name)}</div>
+          <p style="font-size:13.5px;color:var(--gray-500);line-height:1.5;margin:0;max-width:540px">
+            Track your AI evaluation scores, core competencies, and targeted coaching tips to elevate your customer conversations.
+          </p>
+        </div>
+        <div style="background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);padding:16px 20px;width:380px;display:flex;flex-direction:column;gap:12px">
+          <div id="insight-dynamic-box" style="min-height:48px;display:flex;align-items:center;justify-content:center;text-align:center">
+            <div style="font-size:13.5px;font-weight:600;color:var(--gray-700)">Click a prompt below for daily inspiration</div>
           </div>
-          <div style="background:rgba(255,255,255,0.08);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,0.2);padding:28px;border-radius:var(--r-lg);width:480px;height:260px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 30px -10px rgba(0,0,0,0.3)">
-              <div id="insight-dynamic-box" style="flex:1;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden">
-                  <div style="font-size:16px;font-weight:600;color:white;opacity:0.9">Click below to get inspired!</div>
-              </div>
-              <div style="display:flex;gap:10px;margin-top:20px;justify-content:center">
-                  <button class="btn" style="background:linear-gradient(135deg, #f59e0b, #ea580c);color:white;border:none;border-radius:24px;flex:1;font-weight:800;font-size:14px;padding:12px 6px;box-shadow:0 4px 10px rgba(245,158,11,0.3);transition:transform 0.2s" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'" onclick="generateMotivation('motivation')">🚀 Level Up Today</button>
-                  <button class="btn" style="background:linear-gradient(135deg, #10b981, #059669);color:white;border:none;border-radius:24px;flex:1;font-weight:800;font-size:14px;padding:12px 6px;box-shadow:0 4px 10px rgba(16,185,129,0.3);transition:transform 0.2s" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'" onclick="generateMotivation('tip')">💡 Quick Tip</button>
-                  <button class="btn" style="background:linear-gradient(135deg, #8b5cf6, #6d28d9);color:white;border:none;border-radius:24px;flex:1;font-weight:800;font-size:14px;padding:12px 6px;box-shadow:0 4px 10px rgba(139,92,246,0.3);transition:transform 0.2s" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'" onclick="generateMotivation('word')">🧠 Learn a Word</button>
-              </div>
+          <div style="display:flex;gap:8px;justify-content:center">
+            <button class="btn btn-secondary btn-sm" style="flex:1;font-size:11.5px;font-weight:700" onclick="generateMotivation('motivation')">Level Up</button>
+            <button class="btn btn-secondary btn-sm" style="flex:1;font-size:11.5px;font-weight:700" onclick="generateMotivation('tip')">Quick Tip</button>
+            <button class="btn btn-secondary btn-sm" style="flex:1;font-size:11.5px;font-weight:700" onclick="generateMotivation('word')">Word of the Day</button>
           </div>
+        </div>
       </div>
     </div>
     
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-bottom:24px">
-        <div class="card" style="padding:24px;display:flex;align-items:center;gap:20px;border-radius:20px;border:1px solid #f1f5f9;box-shadow:0 10px 25px -5px rgba(0,0,0,0.02), 0 4px 10px -5px rgba(0,0,0,0.02);transition:transform 0.2s, box-shadow 0.2s" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 20px 25px -5px rgba(0,0,0,0.05)'" onmouseout="this.style.transform='translateY(0)';this.style.boxShadow='0 10px 25px -5px rgba(0,0,0,0.02), 0 4px 10px -5px rgba(0,0,0,0.02)'">
-            <div style="width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg, #eff6ff, #dbeafe);color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:32px;box-shadow:inset 0 2px 4px rgba(255,255,255,0.6), 0 4px 12px rgba(37,99,235,0.1)">
-                <div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center">${Icons.test}</div>
-            </div>
-            <div>
-                <div style="font-size:32px;font-weight:900;color:var(--gray-900);line-height:1;letter-spacing:-0.5px">${attempts.length}</div>
-                <div style="font-size:13px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:1px;margin-top:6px">Total Attempts</div>
-            </div>
+    <!-- KPI Metric Tiles -->
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:20px">
+      <div class="card" style="padding:18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+          <span style="font-size:12px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.04em">Total Attempts</span>
+          <div style="width:28px;height:28px;border-radius:var(--r-md);background:var(--blue-50);color:var(--blue);display:flex;align-items:center;justify-content:center">
+            ${Icons.test}
+          </div>
         </div>
-        <div class="card" style="padding:24px;display:flex;align-items:center;gap:20px;border-radius:20px;border:1px solid #f1f5f9;box-shadow:0 10px 25px -5px rgba(0,0,0,0.02), 0 4px 10px -5px rgba(0,0,0,0.02);transition:transform 0.2s, box-shadow 0.2s" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 20px 25px -5px rgba(0,0,0,0.05)'" onmouseout="this.style.transform='translateY(0)';this.style.boxShadow='0 10px 25px -5px rgba(0,0,0,0.02), 0 4px 10px -5px rgba(0,0,0,0.02)'">
-            <div style="width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg, #ecfdf5, #d1fae5);color:#059669;display:flex;align-items:center;justify-content:center;font-size:32px;box-shadow:inset 0 2px 4px rgba(255,255,255,0.6), 0 4px 12px rgba(5,150,105,0.1)">
-                <div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center">${Icons.trophy}</div>
-            </div>
-            <div>
-                <div style="font-size:32px;font-weight:900;color:${getScoreColor(bestScore)};line-height:1;letter-spacing:-0.5px">${bestScore}%</div>
-                <div style="font-size:13px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:1px;margin-top:6px">Highest Score</div>
-            </div>
+        <div style="font-size:26px;font-weight:800;color:var(--gray-900);line-height:1">${attempts.length}</div>
+        <div style="font-size:12px;color:var(--gray-500);margin-top:4px">Completed assessments</div>
+      </div>
+
+      <div class="card" style="padding:18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+          <span style="font-size:12px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.04em">Highest Score</span>
+          <div style="width:28px;height:28px;border-radius:var(--r-md);background:var(--emerald-50);color:var(--emerald);display:flex;align-items:center;justify-content:center">
+            ${Icons.trophy}
+          </div>
         </div>
-        <div class="card" style="padding:24px;display:flex;align-items:center;gap:20px;border-radius:20px;border:1px solid #f1f5f9;box-shadow:0 10px 25px -5px rgba(0,0,0,0.02), 0 4px 10px -5px rgba(0,0,0,0.02);transition:transform 0.2s, box-shadow 0.2s" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 20px 25px -5px rgba(0,0,0,0.05)'" onmouseout="this.style.transform='translateY(0)';this.style.boxShadow='0 10px 25px -5px rgba(0,0,0,0.02), 0 4px 10px -5px rgba(0,0,0,0.02)'">
-            <div style="width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg, #fffbeb, #fef3c7);color:#d97706;display:flex;align-items:center;justify-content:center;font-size:32px;box-shadow:inset 0 2px 4px rgba(255,255,255,0.6), 0 4px 12px rgba(217,119,6,0.1)">
-                <div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center">${Icons.target}</div>
-            </div>
-            <div>
-                <div style="font-size:22px;font-weight:900;color:var(--gray-900);line-height:1.2;letter-spacing:-0.5px">${!phases.phase1.complete ? 'Complete Videos' : (!phases.phase2.complete ? 'Clear Assessments' : 'Lead Practice')}</div>
-                <div style="font-size:13px;color:var(--gray-500);text-transform:uppercase;font-weight:800;letter-spacing:1px;margin-top:6px">Next To Do</div>
-            </div>
+        <div style="font-size:26px;font-weight:800;color:${getScoreColor(bestScore)};line-height:1">${bestScore}%</div>
+        <div style="font-size:12px;color:var(--gray-500);margin-top:4px">Personal best result</div>
+      </div>
+
+      <div class="card" style="padding:18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+          <span style="font-size:12px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.04em">Current Stage</span>
+          <div style="width:28px;height:28px;border-radius:var(--r-md);background:var(--amber-50);color:var(--amber);display:flex;align-items:center;justify-content:center">
+            ${Icons.target}
+          </div>
         </div>
+        <div style="font-size:18px;font-weight:800;color:var(--gray-900);line-height:1.2">${!phases.phase1.complete ? 'Watch Videos' : (!phases.phase2.complete ? 'Clear Tests' : 'Live Practice')}</div>
+        <div style="font-size:12px;color:var(--gray-500);margin-top:4px">Next recommended milestone</div>
+      </div>
     </div>
-    <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:24px;margin-bottom:24px">
-        <div class="card">
-            <div class="card-header"><div class="card-title">My AI Core Capabilities</div></div>
-            <div class="card-body" style="padding:24px">
-                ${[
-                  { label: 'Persuasion Rate', score: pers, desc: `<strong>Definition:</strong> Evaluates the agent's ability to successfully convince the prospect.<br><br><strong>Keywords:</strong> secure, protect, advantage, benefit, guarantee, absolutely, value, future, ROI...<br><br><strong>Calculation:</strong> Measured by analyzing the frequency of persuasive framing and progression toward closing.` },
-                  { label: 'Empathy Score', score: emp, desc: `<strong>Definition:</strong> Assesses how well the agent listens to and understands circumstances.<br><br><strong>Keywords:</strong> understand, feel, sorry, appreciate, family, difficult, support, challenging, care, hear you...<br><br><strong>Calculation:</strong> Calculated by detecting active listening cues and emotionally supportive responses.` },
-                  { label: 'Product Knowledge', score: pk, desc: `<strong>Definition:</strong> Assesses the accuracy and depth of information provided regarding policy features.<br><br><strong>Keywords:</strong> premium, coverage, maturity, riders, exclusions, underwriting, claim ratio, nominee, surrender value, term...<br><br><strong>Calculation:</strong> Evaluated by cross-referencing agent statements against the official policy rulebook.` }
-                ].map(s => `
-                <div class="skill-row" style="margin-bottom:16px">
-                    <div class="skill-label" style="width:160px;display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;color:var(--gray-700)">
-                        <span>${s.label}</span>
-                        <div class="info-hover-wrap" style="color:var(--gray-400);display:inline-flex;align-items:center">
-                            ${Icons.info}
-                            <div class="info-tooltip-box">${s.desc}</div>
-                        </div>
-                    </div>
-                    <div style="flex:1;height:8px;background:var(--gray-100);border-radius:4px;overflow:hidden;margin:0 16px">
-                        <div style="width:${s.score}%;height:100%;background:${getScoreColor(s.score)};border-radius:4px"></div>
-                    </div>
-                    <div style="width:40px;font-size:13px;font-weight:800;text-align:right;color:${getScoreColor(s.score)}">${s.score}%</div>
+
+    <!-- Core Capabilities & Strengths / Weaknesses -->
+    <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:20px;margin-bottom:20px">
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin-bottom:4px;font-size:15px;font-weight:700">AI Core Capabilities</div>
+        <div class="card-subtitle" style="margin-bottom:18px">Measured across policy evaluations and client conversations</div>
+        <div>
+          ${[
+            { label: 'Persuasion Rate', score: pers, desc: '<strong>Definition:</strong> Evaluates persuasive framing and progression toward closing.' },
+            { label: 'Empathy Score', score: emp, desc: '<strong>Definition:</strong> Evaluates active listening cues and emotionally supportive responses.' },
+            { label: 'Product Knowledge', score: pk, desc: '<strong>Definition:</strong> Evaluates accuracy and depth of policy features, riders, and disclosures.' }
+          ].map(s => `
+          <div style="margin-bottom:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--gray-800)">
+                <span>${s.label}</span>
+                <div class="info-hover-wrap" style="color:var(--gray-400);display:inline-flex;align-items:center">
+                  ${Icons.info}
+                  <div class="info-tooltip-box">${s.desc}</div>
                 </div>
-                `).join('')}
+              </div>
+              <span style="font-size:13px;font-weight:800;color:${getScoreColor(s.score)}">${s.score}%</span>
             </div>
+            <div style="width:100%;height:8px;background:var(--gray-100);border-radius:4px;overflow:hidden">
+              <div style="width:${s.score}%;height:100%;background:${getScoreColor(s.score)};border-radius:4px"></div>
+            </div>
+          </div>`).join('')}
         </div>
-        
-        <div style="display:flex;flex-direction:column;gap:16px">
-            <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-left:4px solid #10b981;padding:20px;border-radius:var(--r-md);flex:1;box-shadow:var(--shadow-sm)">
-                <div style="color:#065f46;font-size:15px;font-weight:800;margin-bottom:12px">My Core Strengths</div>
-                <ul style="list-style-type:none;padding:0;margin:0">
-                    ${topStrengths}
-                </ul>
-            </div>
-            <div style="background:#fff1f2;border:1px solid #fecdd3;border-left:4px solid #f43f5e;padding:20px;border-radius:var(--r-md);flex:1;box-shadow:var(--shadow-sm)">
-                <div style="color:#9f1239;font-size:15px;font-weight:800;margin-bottom:12px">Areas to Improve</div>
-                <ul style="list-style-type:none;padding:0;margin:0">
-                    ${bottomWeaknesses}
-                </ul>
-            </div>
+      </div>
+      
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="card" style="padding:18px;border-left:4px solid var(--emerald)">
+          <div style="color:var(--emerald-900);font-size:14px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">
+            <span style="color:var(--emerald)">${Icons.check}</span> Core Strengths
+          </div>
+          <ul style="list-style-type:none;padding:0;margin:0">
+            ${topStrengths}
+          </ul>
         </div>
+        <div class="card" style="padding:18px;border-left:4px solid var(--rose)">
+          <div style="color:var(--rose-900);font-size:14px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">
+            <span style="color:var(--rose)">${Icons.cross}</span> Areas to Improve
+          </div>
+          <ul style="list-style-type:none;padding:0;margin:0">
+            ${bottomWeaknesses}
+          </ul>
+        </div>
+      </div>
     </div>
 
     ${adviceHtml}
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:40px">
-        <div class="card">
-            <div class="card-header"><div class="card-title">⭐ Ideal Customer Profile Match</div></div>
-            <div class="card-body" style="display:flex;align-items:center;gap:20px;padding:24px;background:var(--blue-50);border-radius:0 0 var(--r-md) var(--r-md);height:calc(100% - 60px)">
-                <div style="font-size:40px">🏢</div>
-                <div style="font-size:14px;color:var(--navy-800);line-height:1.6">
-                    Based on your AI conversation analysis, you perform best with <strong>${profileMatch}</strong> customers. ${profileDesc}
-                </div>
-            </div>
+    <!-- Profile Match & Test History -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin-bottom:4px;font-size:15px;font-weight:700">Ideal Customer Profile Match</div>
+        <div class="card-subtitle" style="margin-bottom:16px">Recommended customer archetype based on communication strengths</div>
+        <div style="display:flex;align-items:flex-start;gap:14px;background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);padding:16px">
+          <div style="width:32px;height:32px;border-radius:var(--r-md);background:var(--blue-50);border:1px solid var(--blue-200);color:var(--blue);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            ${Icons.target}
+          </div>
+          <div style="font-size:13.5px;color:var(--gray-700);line-height:1.55">
+            Based on your test evaluations, you perform best with <strong>${escHtml(profileMatch)}</strong> clients. ${escHtml(profileDesc)}
+          </div>
         </div>
-        
-        <div class="card" style="display:flex;flex-direction:column;max-height:300px">
-            <div class="card-header"><div class="card-title">Test History</div></div>
-            <div class="card-body" style="padding:0;overflow-y:auto;flex:1">
-                ${historyHtml}
-            </div>
+      </div>
+      
+      <div class="card" style="padding:22px;display:flex;flex-direction:column">
+        <div class="card-title" style="margin-bottom:4px;font-size:15px;font-weight:700">Test History</div>
+        <div class="card-subtitle" style="margin-bottom:12px">Past assessment scores and verification status</div>
+        <div style="padding:0;overflow-y:auto;max-height:220px;border:1px solid var(--gray-200);border-radius:var(--r-md)">
+          ${historyHtml}
         </div>
+      </div>
     </div>
     
     ${graphHtml}
@@ -2640,7 +2595,7 @@ async function loadConsoleTabContent(v, body) {
               </ul>
             </div>
           </div>` : ''}
-        ${targetC && targetC !== '""' ? `<div class="info-box amber"><div><div style="font-weight:700;margin-bottom:4px">💡 AI Suggestions: Target Customers & Why</div>${parseMd(targetC)}</div></div>` : ''}
+        ${targetC && targetC !== '""' ? `<div class="info-box amber"><div><div style="font-weight:700;margin-bottom:4px">AI Suggestions: Target Customers & Why</div>${parseMd(targetC)}</div></div>` : ''}
         ${features.length === 0 ? `<div class="info-box red" style="font-family:monospace;word-break:break-all;font-size:11px">DEBUG: AI returned empty features. Raw data: ${escHtml(JSON.stringify(notes))}</div>` : ''}
       </div>`;
   } else if (tab === 'objections') {
@@ -2797,7 +2752,7 @@ window.openAssessmentInstructions = function(id) {
       <p style="margin:0 0 16px 0">Please read the following instructions carefully before beginning your test.</p>
       
       <div style="background:var(--rose-50);border:1px solid var(--rose-200);border-radius:var(--r-md);padding:16px;margin-bottom:20px">
-        <h4 style="margin:0 0 8px 0;color:var(--rose-900);display:flex;align-items:center;gap:6px">⚠ Strict Anti-Cheat Proctoring Active</h4>
+        <h4 style="margin:0 0 8px 0;color:var(--rose-900);display:flex;align-items:center;gap:6px"><span style="width:16px;height:16px;display:inline-flex;color:var(--rose)">${Icons.alert}</span> Strict Anti-Cheat Proctoring Active</h4>
         <ul style="margin:0;padding-left:20px;color:var(--rose-800)">
           <li>You <b>MUST</b> remain in fullscreen mode.</li>
           <li>You are <b>NOT</b> allowed to switch browser tabs or open other applications.</li>
@@ -2865,42 +2820,46 @@ function renderQuiz() {
   const pct = Math.round(((quiz.currentQ + 1) / totalQ) * 100);
   const isLastQ = quiz.currentQ === totalQ - 1;
   const isScenario = (q.question_type || q.type || '') !== 'MCQ';
-  const letters = ['A', 'B', 'C', 'D', 'E'];
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
 
   const quizHtml = `
     <div class="quiz-container">
-      <div class="proctor-banner" style="background:var(--rose-50);color:var(--rose-900);border:1px solid var(--rose-200);padding:12px;border-radius:var(--r-md);margin-bottom:20px;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:10px">
-        ⚠ Strict Proctoring Active: Exiting fullscreen, switching tabs, or losing window focus will instantly auto-submit your test.
+      <div class="proctor-banner">
+        <span style="width:16px;height:16px;display:inline-flex;color:var(--rose)">${Icons.alert}</span>
+        <span>Strict Proctoring Active: Exiting fullscreen, switching tabs, or losing window focus will auto-submit your test.</span>
       </div>
       <div class="quiz-header">
-        <div class="quiz-title">${quiz.title}</div>
-        <div class="quiz-timer" id="quiz-timer" style="display:flex;align-items:center;gap:6px">
+        <div class="quiz-title">${escHtml(quiz.title)}</div>
+        <div class="quiz-timer" id="quiz-timer">
           <span style="width:16px;height:16px;display:inline-flex;color:currentColor">${Icons.clock}</span>
           <span id="timer-display">${fmtTime(quiz.remainingSeconds)}</span>
         </div>
       </div>
       <div class="quiz-progress-bar"><div class="quiz-progress-fill" style="width:${pct}%"></div></div>
       <div class="quiz-body">
-        <div class="quiz-q-num">Question ${quiz.currentQ + 1} of ${totalQ} <span class="quiz-q-marks">${q.marks || (isScenario ? 5 : 2)} marks</span></div>
-        <div class="quiz-q-prompt">${q.prompt || q.question || 'No question text'}</div>
+        <div class="quiz-q-num">
+          <span>Question ${quiz.currentQ + 1} of ${totalQ}</span>
+          <span class="quiz-q-marks">${q.marks || (isScenario ? 5 : 2)} marks</span>
+        </div>
+        <div class="quiz-q-prompt">${escHtml(q.prompt || q.question || 'No question text')}</div>
         ${isScenario
-          ? `<div style="margin-bottom:8px;font-size:12.5px;color:var(--gray-500)">Scenario question — write your detailed response below:</div>
-             <textarea class="quiz-textarea" id="ans-${quiz.currentQ}" placeholder="Write your answer here…" oninput="saveAnswer(this)">${quiz.answers[quiz.currentQ] || ''}</textarea>`
+          ? `<div style="margin-bottom:10px;font-size:12.5px;color:var(--gray-500)">Scenario question — write your detailed response below:</div>
+             <textarea class="quiz-textarea" id="ans-${quiz.currentQ}" placeholder="Write your answer here…" oninput="saveAnswer(this)">${escHtml(quiz.answers[quiz.currentQ] || '')}</textarea>`
           : `<div class="quiz-options">
               ${(q.options || []).map((opt, i) => `
                 <div class="quiz-option ${quiz.answers[quiz.currentQ] === opt ? 'selected' : ''}" onclick="selectOption(this, '${escQ(opt)}')">
-                  <div class="quiz-option-letter">${letters[i]}</div>
-                  <span>${opt}</span>
+                  <div class="quiz-option-letter">${letters[i] || (i+1)}</div>
+                  <span>${escHtml(opt)}</span>
                 </div>`).join('')}
             </div>`}
       </div>
       <div class="quiz-nav">
-        <div style="font-size:12.5px;color:var(--gray-500)">${Object.keys(quiz.answers).length} of ${totalQ} answered</div>
+        <div style="font-size:12.5px;color:var(--gray-500);font-weight:600">${Object.keys(quiz.answers).filter(k => quiz.answers[k]).length} of ${totalQ} answered</div>
         <div style="display:flex;gap:10px">
-          ${quiz.currentQ > 0 ? '<button class="btn btn-ghost" onclick="quizNav(-1)">← Prev</button>' : ''}
+          ${quiz.currentQ > 0 ? '<button class="btn btn-secondary" onclick="quizNav(-1)">&larr; Previous</button>' : ''}
           ${isLastQ
-            ? `<button class="btn btn-primary" onclick="confirmSubmit()">Submit Assessment ✓</button>`
-            : `<button class="btn btn-primary" onclick="quizNav(1)">Next →</button>`}
+            ? `<button class="btn btn-primary" onclick="confirmSubmit()">Submit Assessment</button>`
+            : `<button class="btn btn-primary" onclick="quizNav(1)">Next Question &rarr;</button>`}
         </div>
       </div>
     </div>`;
@@ -2967,22 +2926,19 @@ function fmtTime(secs) {
 function _preventEvent(e) { e.preventDefault(); }
 
 function startProctor() {
+  document.body.classList.add('in-quiz-mode');
   document.addEventListener('visibilitychange', handleVisibilityChange);
   window.addEventListener('blur', handleWindowBlur);
   document.addEventListener('fullscreenchange', handleFullscreenChange);
   document.addEventListener('contextmenu', _preventEvent);
   document.addEventListener('copy', _preventEvent);
   
-  const sidebar = document.querySelector('.sidebar');
-  if (sidebar) sidebar.style.display = 'none';
-  const topbar = document.querySelector('.topbar');
-  if (topbar) topbar.style.display = 'none';
-  
   // Try entering fullscreen automatically
   try { document.documentElement.requestFullscreen().catch(()=>{}); } catch(e){}
 }
 
 function clearProctor() {
+  document.body.classList.remove('in-quiz-mode');
   document.removeEventListener('visibilitychange', handleVisibilityChange);
   window.removeEventListener('blur', handleWindowBlur);
   document.removeEventListener('fullscreenchange', handleFullscreenChange);
@@ -2992,11 +2948,6 @@ function clearProctor() {
   
   const overlay = document.getElementById('proctor-lock');
   if (overlay) overlay.style.display = 'none';
-  
-  const sidebar = document.querySelector('.sidebar');
-  if (sidebar) sidebar.style.display = '';
-  const topbar = document.querySelector('.topbar');
-  if (topbar) topbar.style.display = '';
   
   if (document.fullscreenElement) {
     document.exitFullscreen().catch(()=>{});
@@ -3027,7 +2978,7 @@ function lockAssessment(reason) {
       </div>
       <h2 style="font-size:32px;font-weight:800;margin:0 0 16px 0;letter-spacing:-0.5px">Final Warning!</h2>
       <p style="font-size:16px;color:var(--gray-300);max-width:500px;line-height:1.6;margin:0 0 32px 0">${reason}.<br><br><b style="color:var(--rose-400)">This is your ONE AND ONLY warning. Leaving the environment again will instantly auto-submit your test and grade it as-is.</b></p>
-      <button class="btn btn-primary" style="padding:14px 28px;font-size:16px;box-shadow:0 10px 25px -5px rgba(37,99,235,0.5)" onclick="resumeProctor()">Return to Assessment</button>
+      <button class="btn btn-primary" style="padding:14px 28px;font-size:16px" onclick="resumeProctor()">Return to Assessment</button>
     `;
     overlay.style.display = 'flex';
   } else {
@@ -3063,12 +3014,12 @@ function confirmSubmit() {
   openModal(`
     <div class="modal-head"><div class="modal-title">Submit Assessment?</div><button class="modal-close" onclick="closeModal()">×</button></div>
     <div class="modal-body">
-      ${answered < total ? `<div class="info-box amber mb-3">⚠ You have answered ${answered} of ${total} questions. Unanswered questions will score 0.</div>` : '<div class="info-box green mb-3">✓ All questions answered!</div>'}
+      ${answered < total ? `<div class="info-box amber mb-3"><span style="width:16px;height:16px;display:inline-flex;color:var(--amber);margin-right:6px">${Icons.alert}</span> You have answered ${answered} of ${total} questions. Unanswered questions will score 0.</div>` : '<div class="info-box green mb-3">All questions answered!</div>'}
       <p style="color:var(--gray-600)">Once submitted, you cannot change your answers.</p>
     </div>
     <div class="modal-foot">
       <button class="btn btn-secondary" onclick="closeModal()">Go Back</button>
-      <button class="btn btn-primary" onclick="closeModal();submitAssessment(false)">Submit Now ✓</button>
+      <button class="btn btn-primary" onclick="closeModal();submitAssessment(false)">Submit Now</button>
     </div>`, { size: 'sm' });
 }
 
@@ -3082,7 +3033,7 @@ async function submitAssessment(timedOut = false) {
     answersForApi[String(i)] = App.quiz.answers[i] || '';
   });
 
-  $('#main-content').innerHTML = `<div style="text-align:center;padding:80px"><div class="spinner" style="width:48px;height:48px;margin:0 auto 20px"></div><p style="color:var(--gray-500);font-size:15px">${timedOut ? 'Time\'s up! ' : ''}Submitting and getting AI feedback…</p></div>`;
+  $('#main-content').innerHTML = `<div style="text-align:center;padding:80px"><div class="spinner" style="width:48px;height:48px;margin:0 auto 20px"></div><p style="color:var(--gray-500);font-size:15px">${timedOut ? 'Time\'s up! ' : ''}Submitting and grading assessment…</p></div>`;
 
   try {
     const result = await api('/assessments/submit', {
@@ -3097,7 +3048,7 @@ async function submitAssessment(timedOut = false) {
     });
     try { localStorage.removeItem(inProgressKey(App.quiz.assessmentId)); } catch (e) {}
     await loadData();
-    renderAssessmentResult(result, App.quiz.title);
+    await renderAssessmentResult(result, App.quiz.title);
     App.quiz = null;
   } catch(e) {
     toast('Submission error: ' + e.message, 'error');
@@ -3106,7 +3057,7 @@ async function submitAssessment(timedOut = false) {
   }
 }
 
-function renderAssessmentResult(result, title) {
+async function renderAssessmentResult(result, title) {
   const pct = result.score_percent || 0;
   const pass = result.status ? result.status === 'Pass' : attemptPassed(result);
   let feedback = {};
@@ -3120,13 +3071,47 @@ function renderAssessmentResult(result, title) {
 
   const weakTopics = (feedback.weak_topics || result.weak_topics || []).slice(0, 5);
   const strongTopics = (feedback.strong_topics || result.strong_topics || []).slice(0, 5);
-  const videoRecs = feedback.recommended_revision_videos || [];
-  const nextSteps = feedback.next_steps || [];
+  const videoRecs = feedback.recommended_revision_videos || result.video_recommendations || [];
+
+  let questionResults = result.question_results || [];
+  if (!questionResults.length && result.assessment_id) {
+    try {
+      const qData = await api(`/assessments/${result.assessment_id}/questions?user_id=${result.user_id || App.user.id}`);
+      const questions = qData.questions || [];
+      const answers = typeof result.answers_json === 'string' ? JSON.parse(result.answers_json || '{}') : (result.answers_json || {});
+      questionResults = questions.map((q, idx) => {
+        const userAns = String(answers[String(idx)] || '').trim();
+        const correctAns = String(q.answer || '').trim();
+        const qType = q.question_type || q.type || 'MCQ';
+        const isMcq = qType === 'MCQ';
+        const isCorrect = isMcq ? (userAns.toLowerCase() === correctAns.toLowerCase()) : (userAns.length > 10);
+        return {
+          index: idx + 1,
+          prompt: q.prompt || q.question || '',
+          type: qType,
+          options: q.options || [],
+          selected_answer: userAns,
+          correct_answer: correctAns,
+          is_correct: isCorrect,
+          topic: q.topic || '',
+          marks: q.marks || (isMcq ? 1 : 3),
+          explanation: q.explanation || '',
+        };
+      });
+    } catch(e) {}
+  }
+
+  const totalQ = questionResults.length;
+  const correctCount = questionResults.filter(q => q.is_correct).length;
+  const wrongCount = totalQ - correctCount;
+
+  window._currentReviewQuestions = questionResults;
 
   $('#main-content').innerHTML = `
-    <div style="max-width:700px;margin:0 auto">
-      <div class="card section-gap">
-        <div class="card-body">
+    <div style="max-width:840px;margin:0 auto;padding-bottom:60px">
+      <!-- Result Summary Card -->
+      <div class="card section-gap" style="margin-bottom:24px">
+        <div class="card-body" style="padding:32px">
           <div class="score-result">
             <div class="score-ring-wrap">
               <svg width="140" height="140" viewBox="0 0 120 120">
@@ -3140,66 +3125,201 @@ function renderAssessmentResult(result, title) {
                 <div class="score-label">Score</div>
               </div>
             </div>
-            <div class="result-badge ${pass ? 'pass' : 'fail'}" style="display:inline-flex;align-items:center;gap:4px">${pass ? Icons.check : Icons.cross} ${pass ? 'Pass' : 'Fail'}</div>
-            <div style="font-size:20px;font-weight:700;color:var(--gray-900);margin-bottom:4px">${title}</div>
-            <div style="font-size:14px;color:var(--gray-500);margin-bottom:20px">${result.earned_marks || 0} / ${result.max_marks || 50} marks${result.questions_correct != null ? ` · ${result.questions_correct}/${result.questions_correct + (result.wrong_questions || []).length} correct` : ''}</div>
+            <div class="result-badge ${pass ? 'pass' : 'fail'}" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700">
+              ${pass ? Icons.check : Icons.cross} ${pass ? 'Passed' : 'Needs Improvement'}
+            </div>
+            <div style="font-size:22px;font-weight:800;color:var(--gray-900);margin-top:10px;margin-bottom:4px">${escHtml(title || 'Assessment Result')}</div>
+            <div style="font-size:14px;color:var(--gray-500);margin-bottom:20px">
+              ${result.earned_marks != null ? `${result.earned_marks} / ${result.max_marks || 50} marks` : ''}
+              ${totalQ > 0 ? ` · ${correctCount} of ${totalQ} questions correct` : ''}
+            </div>
 
-            ${feedback.summary ? `<div class="info-box blue mb-3" style="text-align:left"><div><div style="font-weight:700;margin-bottom:4px">AI Assessment Summary</div>${feedback.summary}</div></div>` : ''}
+            ${feedback.summary ? `<div class="info-box blue mb-3" style="text-align:left"><div><div style="font-weight:700;margin-bottom:4px">AI Assessment Summary</div>${escHtml(feedback.summary)}</div></div>` : ''}
 
+            ${[['Empathy', feedback.empathy_score],['Persuasion', feedback.persuasion_score],['Language', feedback.language_score]].some(([,v])=>v!=null) ? `
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:20px;text-align:left">
               ${[['Empathy', feedback.empathy_score],['Persuasion', feedback.persuasion_score],['Language', feedback.language_score]].filter(([,v])=>v!=null).map(([label,val])=>`
-                <div style="background:var(--gray-50);border-radius:var(--r-md);padding:12px">
-                  <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--gray-400);margin-bottom:4px">${label}</div>
+                <div style="background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);padding:12px 14px">
+                  <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--gray-500);margin-bottom:4px">${label}</div>
                   <div style="font-size:20px;font-weight:800;color:${val>=70?'var(--emerald)':'var(--amber)'}">${val}%</div>
                 </div>`).join('')}
-            </div>
+            </div>` : ''}
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:20px">
             ${weakTopics.length ? `
               <div class="info-box rose" style="flex-direction:column;align-items:flex-start">
-                <div style="font-weight:700;margin-bottom:6px">Areas to Improve</div>
-                <ul style="list-style:disc;padding-left:16px;line-height:1.8">
-                  ${weakTopics.map(t => `<li>${t}</li>`).join('')}
+                <div style="font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:6px">
+                  <span style="width:14px;height:14px;display:inline-flex;color:var(--rose)">${Icons.cross}</span> Areas to Improve
+                </div>
+                <ul style="list-style:disc;padding-left:18px;line-height:1.7;margin:0;font-size:13.5px">
+                  ${weakTopics.map(t => `<li>${escHtml(t)}</li>`).join('')}
                 </ul>
               </div>` : ''}
             ${strongTopics.length ? `
               <div class="info-box green" style="flex-direction:column;align-items:flex-start">
-                <div style="font-weight:700;margin-bottom:6px">Strong Areas</div>
-                <ul style="list-style:disc;padding-left:16px;line-height:1.8">
-                  ${strongTopics.map(t => `<li>${t}</li>`).join('')}
+                <div style="font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:6px">
+                  <span style="width:14px;height:14px;display:inline-flex;color:var(--emerald)">${Icons.check}</span> Strong Areas
+                </div>
+                <ul style="list-style:disc;padding-left:18px;line-height:1.7;margin:0;font-size:13.5px">
+                  ${strongTopics.map(t => `<li>${escHtml(t)}</li>`).join('')}
                 </ul>
               </div>` : ''}
           </div>
 
           ${feedback.coaching_points ? `
-            <div class="info-box blue mb-3">
-              <div><div style="font-weight:700;margin-bottom:4px">Coaching Points</div>${feedback.coaching_points}</div>
+            <div class="info-box blue mb-3" style="text-align:left">
+              <div><div style="font-weight:700;margin-bottom:4px">Coaching Points</div>${escHtml(feedback.coaching_points)}</div>
             </div>` : ''}
 
           ${videoRecs.length ? `
-            <div style="margin-bottom:16px">
-              <div style="font-size:14px;font-weight:700;margin-bottom:8px">Recommended Videos for Review</div>
-              ${videoRecs.map(v => {
-                const title = typeof v === 'string' ? v : (v.title || 'Recommended Topic');
-                const chapter = typeof v === 'string' ? '' : (v.chapter ? '— ' + v.chapter : '');
-                return `
-                <div onclick="window.openRecommendedVideo('${title.replace(/'/g, "\\'")}')" style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--gray-50);border-radius:var(--r-sm);margin-bottom:6px;cursor:pointer;transition:transform 0.1s" onmouseover="this.style.transform='translateX(4px)'" onmouseout="this.style.transform='none'">
-                  <div style="width:20px;height:20px;flex-shrink:0;color:var(--blue)">${Icons.video}</div>
-                  <span style="font-size:13px;font-weight:500;color:var(--gray-800)">${title} ${chapter}</span>
-                  <div style="margin-left:auto;color:var(--blue);font-size:12px;font-weight:600">Review &rarr;</div>
-                </div>`;
-              }).join('')}
+            <div style="margin-top:16px;border-top:1px solid var(--gray-200);padding-top:16px">
+              <div style="font-size:14px;font-weight:700;margin-bottom:10px;color:var(--gray-900)">Recommended Videos for Revision</div>
+              <div style="display:flex;flex-direction:column;gap:8px">
+                ${videoRecs.map(v => {
+                  const vTitle = typeof v === 'string' ? v : (v.title || 'Recommended Topic');
+                  const chapter = typeof v === 'string' ? '' : (v.chapter ? ' · ' + v.chapter : '');
+                  return `
+                  <div onclick="window.openRecommendedVideo('${escQ(vTitle)}')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);cursor:pointer;transition:all 0.15s" onmouseover="this.style.background='var(--blue-50)';this.style.borderColor='var(--blue)'" onmouseout="this.style.background='var(--gray-50)';this.style.borderColor='var(--gray-200)'">
+                    <div style="width:20px;height:20px;flex-shrink:0;color:var(--blue)">${Icons.video}</div>
+                    <span style="font-size:13.5px;font-weight:600;color:var(--gray-800)">${escHtml(vTitle)}${escHtml(chapter)}</span>
+                    <div style="margin-left:auto;color:var(--blue);font-size:12.5px;font-weight:700">Review &rarr;</div>
+                  </div>`;
+                }).join('')}
+              </div>
             </div>` : ''}
         </div>
-        <div class="card-footer">
-          <button class="btn btn-secondary" onclick="renderSales('assessments')">← Back to Assessments</button>
+      </div>
+
+      <!-- Question-by-Question Review Section -->
+      ${totalQ > 0 ? `
+      <div class="card" style="margin-bottom:24px">
+        <div class="card-header" style="padding:24px 24px 16px;border-bottom:1px solid var(--gray-200);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+          <div>
+            <div class="card-title" style="font-size:16px;font-weight:700">Detailed Question Review</div>
+            <div class="card-subtitle">Review every question, your selected answer, and the correct solution.</div>
+          </div>
+          <div class="review-filter-bar" style="margin-bottom:0">
+            <button class="review-filter-btn active" id="rf-btn-all" onclick="window.filterReviewQuestions('all')">All (${totalQ})</button>
+            <button class="review-filter-btn" id="rf-btn-correct" onclick="window.filterReviewQuestions('correct')">
+              <span style="color:var(--emerald)">${Icons.check}</span> Correct (${correctCount})
+            </button>
+            <button class="review-filter-btn" id="rf-btn-wrong" onclick="window.filterReviewQuestions('wrong')">
+              <span style="color:var(--rose)">${Icons.cross}</span> Incorrect (${wrongCount})
+            </button>
+          </div>
+        </div>
+        <div class="card-body" style="padding:24px" id="review-questions-container">
+          ${renderReviewQuestionCards(questionResults)}
+        </div>
+      </div>` : ''}
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <button class="btn btn-secondary" onclick="renderSales('assessments')">&larr; Back to Assessments</button>
+        <div style="display:flex;gap:10px">
           <button class="btn btn-primary" onclick="renderSales('dashboard')">My Dashboard</button>
-          ${!pass ? `<button class="btn btn-navy" style="display:inline-flex;align-items:center;gap:6px" onclick="${videoRecs.length ? `window.openRecommendedVideo('${(typeof videoRecs[0] === 'string' ? videoRecs[0] : (videoRecs[0].title || 'Recommended Topic')).replace(/'/g, "\\'")}')` : `renderSales('learning')`}">${Icons.video} Review Videos</button>` : ''}
+          ${!pass ? `<button class="btn btn-navy" style="display:inline-flex;align-items:center;gap:6px" onclick="${videoRecs.length ? `window.openRecommendedVideo('${escQ(typeof videoRecs[0] === 'string' ? videoRecs[0] : (videoRecs[0].title || 'Recommended Topic'))}')` : `renderSales('learning')`}">${Icons.video} Review Videos</button>` : ''}
         </div>
       </div>
     </div>`;
 }
+
+function renderReviewQuestionCards(questions) {
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+  return questions.map(q => {
+    const isCorrect = q.is_correct;
+    const isMcq = (q.type || '').toUpperCase() === 'MCQ' || (q.options && q.options.length > 0);
+    const userAnsClean = (q.selected_answer || '').trim();
+    const correctAnsClean = (q.correct_answer || '').trim();
+
+    let optionsHtml = '';
+    if (isMcq && q.options && q.options.length) {
+      optionsHtml = `
+        <div class="review-opts-list">
+          ${q.options.map((opt, i) => {
+            const optClean = String(opt).trim();
+            const isSelected = (optClean.toLowerCase() === userAnsClean.toLowerCase());
+            const isActualCorrect = (optClean.toLowerCase() === correctAnsClean.toLowerCase());
+
+            let rowClass = 'review-opt-row';
+            let tagHtml = '';
+
+            if (isSelected && isCorrect) {
+              rowClass += ' selected-correct';
+              tagHtml = `<span class="review-opt-tag tag-correct">${Icons.check} Your Answer (Correct)</span>`;
+            } else if (isSelected && !isCorrect) {
+              rowClass += ' selected-wrong';
+              tagHtml = `<span class="review-opt-tag tag-wrong">${Icons.cross} Your Answer</span>`;
+            } else if (!isSelected && isActualCorrect && !isCorrect) {
+              rowClass += ' correct-target';
+              tagHtml = `<span class="review-opt-tag tag-target">${Icons.check} Correct Answer</span>`;
+            }
+
+            return `
+              <div class="${rowClass}">
+                <div style="display:flex;align-items:center;gap:10px">
+                  <div style="width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,0.06);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0">${letters[i] || (i+1)}</div>
+                  <span>${escHtml(opt)}</span>
+                </div>
+                ${tagHtml}
+              </div>`;
+          }).join('')}
+        </div>`;
+    } else {
+      optionsHtml = `
+        <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">
+          <div class="review-text-answer ${isCorrect ? 'is-correct' : 'is-wrong'}">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--gray-500);margin-bottom:4px;display:flex;align-items:center;gap:6px">
+              ${isCorrect ? `<span style="color:var(--emerald)">${Icons.check}</span> Your Submitted Response (Pass)` : `<span style="color:var(--rose)">${Icons.cross}</span> Your Submitted Response`}
+            </div>
+            <div style="color:var(--gray-800)">${escHtml(q.selected_answer || '— (No answer provided)')}</div>
+          </div>
+          ${!isCorrect || q.correct_answer ? `
+          <div class="review-text-answer is-correct">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#065f46;margin-bottom:4px;display:flex;align-items:center;gap:6px">
+              <span style="color:var(--emerald)">${Icons.check}</span> Expected Solution / Key Concept
+            </div>
+            <div style="color:var(--gray-800)">${escHtml(q.correct_answer || 'Complete, structured coverage of client needs and disclosures.')}</div>
+          </div>` : ''}
+        </div>`;
+    }
+
+    return `
+      <div class="review-q-card ${isCorrect ? 'is-correct' : 'is-wrong'}" data-status="${isCorrect ? 'correct' : 'wrong'}">
+        <div class="review-q-top">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span style="font-size:13px;font-weight:800;color:var(--gray-900)">Question ${q.index}</span>
+            ${q.topic ? `<span class="badge badge-gray">${escHtml(q.topic)}</span>` : ''}
+            <span class="badge badge-gray">${q.marks || 1} mark${(q.marks || 1) === 1 ? '' : 's'}</span>
+          </div>
+          <div>
+            ${isCorrect
+              ? `<span class="review-badge correct">${Icons.check} Correct</span>`
+              : `<span class="review-badge wrong">${Icons.cross} Incorrect</span>`}
+          </div>
+        </div>
+        <div class="review-q-prompt">${escHtml(q.prompt)}</div>
+        ${optionsHtml}
+        ${q.explanation ? `<div class="review-expl-box"><strong>Explanation:</strong> ${escHtml(q.explanation)}</div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+window.filterReviewQuestions = function(filter) {
+  $$('.review-filter-btn').forEach(b => b.classList.remove('active'));
+  const btn = $(`#rf-btn-${filter}`);
+  if (btn) btn.classList.add('active');
+
+  const cards = $$('.review-q-card');
+  cards.forEach(card => {
+    const status = card.getAttribute('data-status');
+    if (filter === 'all' || status === filter) {
+      card.style.display = '';
+    } else {
+      card.style.display = 'none';
+    }
+  });
+};
 
 function showAttemptHistory(assessmentId) {
   const attempts = App.data.attempts.filter(a => a.user_id === App.user.id && a.attempt_type === 'assessment' && a.assessment_id === assessmentId).sort((a, b) => b.id - a.id);
@@ -3210,7 +3330,7 @@ function showAttemptHistory(assessmentId) {
         <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--gray-100);cursor:pointer;transition:background 0.2s;margin:0 -16px" onmouseover="this.style.background='var(--gray-50)'" onmouseout="this.style.background='transparent'" onclick="closeModal(); renderAssessmentResult(App.data.attempts.find(x => x.id === ${a.id}), '${App.data.assessments.find(x => x.id === assessmentId)?.title?.replace(/'/g, "\\'") || 'Assessment'}')">
           <div>
             <div style="font-size:13px;font-weight:600">Attempt ${attempts.length - i}</div>
-            <div style="font-size:12px;color:var(--gray-400)">${fmtDate(a.created_at)} ${a.proctor_warnings > 0 ? '⚠ ' + a.proctor_warnings + ' flags' : ''}</div>
+            <div style="font-size:12px;color:var(--gray-400)">${fmtDate(a.created_at)} ${a.proctor_warnings > 0 ? `· ${a.proctor_warnings} warning flag${a.proctor_warnings === 1 ? '' : 's'}` : ''}</div>
           </div>
           <div style="text-align:right">
             <div style="font-size:18px;font-weight:800;color:${attemptPassed(a) ? 'var(--emerald)' : 'var(--rose)'}">${(a.score_percent||0).toFixed(0)}%</div>
@@ -3236,7 +3356,7 @@ async function renderLeadPractice() {
   if (_currentPracticeLeads.length === 0) {
     $('#main-content').innerHTML = `
       <div style="padding:60px 20px;text-align:center;background:white;border-radius:var(--r-xl);box-shadow:var(--shadow-sm);margin-top:20px;">
-        <div style="font-size:48px;margin-bottom:16px">🎯</div>
+        <div style="margin-bottom:16px;color:var(--gray-300)">${Icons.target}</div>
         <div style="font-size:18px;font-weight:700;color:var(--navy-700)">No Leads Assigned</div>
         <div style="color:var(--gray-500);margin-top:8px">Your manager has not assigned any leads for you to practice on yet.</div>
       </div>
@@ -3275,7 +3395,7 @@ function renderLeadPracticeStage1() {
         </div>
       </div>`).join('')}
     <div style="display:flex;justify-content:flex-end;margin-top:24px">
-      <button class="btn btn-primary btn-lg" onclick="startRandomRoleplay()" style="font-size:16px; padding:12px 24px;">📞 Practice Call</button>
+      <button class="btn btn-primary btn-lg" onclick="startRandomRoleplay()" style="display:inline-flex;align-items:center;gap:8px">${Icons.mic} Start Practice Call</button>
     </div>
   `;
 }
@@ -3640,7 +3760,7 @@ function appendMessageToTranscript(role, text, isStreaming = false) {
     
     const msgHtml = `
         <div style="display:flex; gap:8px; ${isCustomer ? '' : 'flex-direction:row-reverse;'}">
-            <div style="width:32px; height:32px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; ${isCustomer ? 'background:var(--blue-light); color:var(--blue);' : 'background:#ecfdf5; color:var(--emerald);'}">${isCustomer ? _roleplayState.lead.name.charAt(0) : '👤'}</div>
+            <div style="width:32px; height:32px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; ${isCustomer ? 'background:var(--blue-light); color:var(--blue);' : 'background:#ecfdf5; color:var(--emerald);'}">${isCustomer ? _roleplayState.lead.name.charAt(0) : 'You'}</div>
             <div style="flex:1; min-width:0;">
                 <div style="display:flex; align-items:center; gap:6px; margin-bottom:3px; ${isCustomer ? '' : 'justify-content:flex-end;'}">
                     <span style="font-size:11px; font-weight:700; color:var(--navy-700);">${name}</span>
@@ -3666,22 +3786,31 @@ async function triggerAICustomerTurn() {
     const status = document.getElementById('rp-status-text');
     const name = _roleplayState.lead.name.split(' ')[0];
     if (status) {
-        status.innerText = `${name} is thinking...`;
+        status.innerText = `${name} is thinking... (running local inference)`;
         status.style.color = 'var(--amber)';
     }
     
     setRoleplayBusy(true);
     try {
-        const payload = { message_history: _roleplayState.history };
-        const res = await api(`/leads/${_roleplayState.lead.id}/chat`, {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        });
-
-        const customerMsg = (res.response || '').trim() || 'Sorry, can you repeat that?';
-        if (res.source === 'offline') {
-            const note = document.getElementById('rp-mode-note');
-            if (note && !note.textContent) note.textContent = "AI customer is offline. You're practising with a scripted customer built from this lead's profile.";
+        let customerMsg = '';
+        if (_roleplayState.sessionId) {
+            const traineeMsg = [..._roleplayState.history].reverse().find(m => m.role === 'trainee' || m.role === 'agent');
+            const res = await api(`/roleplay/sessions/${_roleplayState.sessionId}/message`, {
+                method: 'POST',
+                body: JSON.stringify({ content: traineeMsg ? traineeMsg.content : '' })
+            });
+            customerMsg = (res.reply || '').trim() || 'I see, please go ahead.';
+        } else {
+            const payload = { message_history: _roleplayState.history };
+            const res = await api(`/leads/${_roleplayState.lead.id}/chat`, {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+            customerMsg = (res.response || '').trim() || 'Sorry, can you repeat that?';
+            if (res.source === 'offline') {
+                const note = document.getElementById('rp-mode-note');
+                if (note && !note.textContent) note.textContent = "AI customer is offline. You're practising with a scripted customer built from this lead's profile.";
+            }
         }
         // Pass true to indicate streaming so it places a placeholder
         const msgId = appendMessageToTranscript('customer', customerMsg, true);
@@ -3849,6 +3978,15 @@ async function endRoleplay() {
     `;
     
     try {
+        if (_roleplayState.sessionId) {
+            const res = await api(`/roleplay/sessions/${_roleplayState.sessionId}/end`, {
+                method: 'POST',
+                body: JSON.stringify({ duration_seconds: callDuration })
+            });
+            renderRoleplayResults(res.report, callDuration);
+            return;
+        }
+
         const payload = {
             user_id: App.user.id,
             message_history: _roleplayState.history
@@ -3868,9 +4006,12 @@ async function endRoleplay() {
 }
 
 function renderRoleplayResults(res, callDuration) {
-    const verdictColor = res.customer_verdict === 'Will Buy' ? '#10b981' : (res.customer_verdict === 'Maybe' ? '#f59e0b' : '#ef4444');
-    const verdictBg = res.customer_verdict === 'Will Buy' ? '#ecfdf5' : (res.customer_verdict === 'Maybe' ? '#fffbeb' : '#fef2f2');
-    const verdictIcon = res.customer_verdict === 'Will Buy' ? '✅' : (res.customer_verdict === 'Maybe' ? '🤔' : '❌');
+    if (typeof renderRoleplayResultsDashboard === 'function' && (res.empathy_breakdown || res.overall_score !== undefined)) {
+        return renderRoleplayResultsDashboard(res, callDuration);
+    }
+    const verdictColor = res.customer_verdict === 'Will Buy' ? 'var(--emerald)' : (res.customer_verdict === 'Maybe' ? 'var(--amber)' : 'var(--rose)');
+    const verdictBg = res.customer_verdict === 'Will Buy' ? 'var(--emerald-light)' : (res.customer_verdict === 'Maybe' ? 'var(--amber-light)' : 'var(--rose-light)');
+    const verdictLabel = res.customer_verdict || 'Outcome';
     const overallGrade = res.score_percent >= 80 ? 'A' : res.score_percent >= 60 ? 'B' : res.score_percent >= 40 ? 'C' : 'D';
     const gradeColor = res.score_percent >= 80 ? '#10b981' : res.score_percent >= 60 ? '#3b82f6' : res.score_percent >= 40 ? '#f59e0b' : '#ef4444';
     const mins = Math.floor((callDuration || 0) / 60);
@@ -3965,7 +4106,7 @@ ${escHtml(res.feedback)}
                     if (!isCust && suggestions[agentIndex]) {
                         const sug = suggestions[agentIndex];
                         html += `<div style="margin-top:8px; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:12px; max-width:85%; font-size:13px; text-align:left; align-self:flex-end;">
-                            <div style="font-weight:700; color:#b45309; margin-bottom:4px; display:flex; align-items:center; gap:4px;"><span>💡</span> Suggested Better Response</div>
+                            <div style="font-weight:700; color:#b45309; margin-bottom:4px; display:flex; align-items:center; gap:4px;">Suggested Better Response</div>
                             <div style="color:#92400e; margin-bottom:6px; font-style:italic;">"${sug.suggested_better_text}"</div>
                             <div style="font-size:12px; color:#b45309; opacity:0.9;"><b>Why:</b> ${sug.reason}</div>
                         </div>`;
@@ -4049,17 +4190,17 @@ ${escHtml(res.feedback)}
                 ${comm.objection_tips && comm.objection_tips.length ? `
                 <div style="background: #fff1f2; border: 1px solid #ffe4e6; padding: 20px; border-radius: 16px;">
                   <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 800; color: #9f1239; margin-bottom: 14px; display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size:16px">🛡️</span> Handling Objections
+                    Handling Objections
                   </div>
                   <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px;">
-                    ${comm.objection_tips.map(t => `<li style="font-size: 13px; color: #881337; display: flex; align-items: flex-start; gap: 8px; line-height: 1.5;"><span style="color: #e11d48; font-weight: 900; margin-top: -1px; font-size: 14px;">×</span> <span>${t}</span></li>`).join('')}
+                    ${comm.objection_tips.map(t => `<li style="font-size: 13px; color: #881337; display: flex; align-items: flex-start; gap: 8px; line-height: 1.5;"><span style="color: #e11d48; font-weight: 900; margin-top: -1px; font-size: 14px;">•</span> <span>${t}</span></li>`).join('')}
                   </ul>
                 </div>` : '<div></div>'}
                 
                 ${comm.conversation_starters && comm.conversation_starters.length ? `
                 <div style="background: #f0f9ff; border: 1px solid #e0f2fe; padding: 20px; border-radius: 16px;">
                   <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 800; color: #075985; margin-bottom: 14px; display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size:16px">💬</span> Conversation Starters
+                    Conversation Starters
                   </div>
                   <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px;">
                     ${comm.conversation_starters.map(s => `<li style="font-size: 13px; color: #0c4a6e; display: flex; align-items: flex-start; gap: 8px; line-height: 1.5;"><span style="color: #0ea5e9; font-weight: 900; margin-top: -2px; font-size: 16px;">•</span> <span>${s}</span></li>`).join('')}
@@ -4543,9 +4684,9 @@ window.openAdvancedAssignModal = function(type, assetId = null, extraData = null
       </div>
       <div class="split-pane" style="flex:1; height:100%;">
         <div class="split-pane-left">
-          <div class="assign-option active" id="ao-channel" onclick="switchAssignPane('channel')">🌐 Channels</div>
-          <div class="assign-option" id="ao-teams" onclick="switchAssignPane('teams')">👥 Teams</div>
-          <div class="assign-option" id="ao-staff" onclick="switchAssignPane('staff')">👤 Individual Staff</div>
+          <div class="assign-option active" id="ao-channel" onclick="switchAssignPane('channel')">Channels</div>
+          <div class="assign-option" id="ao-teams" onclick="switchAssignPane('teams')">Teams</div>
+          <div class="assign-option" id="ao-staff" onclick="switchAssignPane('staff')">Individual Staff</div>
         </div>
         <div class="split-pane-right" id="assign-pane-content">
           <!-- populated dynamically -->

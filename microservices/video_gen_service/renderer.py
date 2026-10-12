@@ -134,6 +134,8 @@ def render_script(payload: Dict[str, Any], output: Path, work_dir: Path, options
         from .presenter.lipsync import INSTALL_HINT, find_rhubarb
 
         rhubarb = find_rhubarb(options.get("rhubarb_path", ""), Path(options.get("tools_dir", "")))
+        if options.get("rhubarb_path") and not rhubarb:
+            raise RuntimeError(f"Rhubarb Lip Sync is not installed: {INSTALL_HINT}")
         if not (Path(options["presenter_dir"]) / "presenter.json").is_file():
             raise RuntimeError(f"No presenter artwork at {options['presenter_dir']} (presenter.json is missing)")
     if options.get("narrate"):

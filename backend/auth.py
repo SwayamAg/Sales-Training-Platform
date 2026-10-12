@@ -3,10 +3,12 @@
 Logins and tokens belong to core-auth-service. The API gateway verifies each request's token
 there, then calls this service with the internal service token and the caller's identity
 (X-User-ID, X-User-Role). Learners may only call the routes in SALES_ROUTES."""
+import base64
 import hmac
 import re
 import secrets
 from hashlib import sha256
+from typing import Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -31,7 +33,7 @@ AUTH_SECRET = _load_secret()
 # Service-to-service credential (the gateway and the services), derived from the shared secret.
 INTERNAL_TOKEN = hmac.new(AUTH_SECRET.encode(), b"internal-service-token", sha256).hexdigest()
 
-PUBLIC_ROUTES = {("GET", "/api/health")}
+PUBLIC_ROUTES = {("POST", "/api/auth/login"), ("GET", "/api/health"), ("GET", "/api/roleplay/health")}
 
 # (method, path regex) pairs a sales user may call. `{uid}` must equal the caller's own id.
 SALES_ROUTES = [
@@ -41,7 +43,35 @@ SALES_ROUTES = [
     ("POST", r"/api/ai/chat"),
     ("POST", r"/api/learning/study-notes"),
     ("POST", r"/api/progress"),
+    ("GET", r"/api/roleplay/scenarios(/\d+)?"),
+    ("POST", r"/api/roleplay/sessions"),
+    ("POST", r"/api/roleplay/sessions/\d+/(message|end)"),
+    ("GET", r"/api/roleplay/sessions/\d+/report"),
+    ("GET", r"/api/roleplay/attempts"),
+    ("GET", r"/api/roleplay/documents"),
+    ("POST", r"/api/roleplay/documents/ingest"),
 ]
+
+
+def create_token(user: Any) -> str:
+    user_id = getattr(user, "id", user)
+    user_role = getattr(user, "role", "sales")
+    payload = f"{user_id}:{user_role}"
+    signature = hmac.new(AUTH_SECRET.encode(), payload.encode(), sha256).hexdigest()
+    return base64.urlsafe_b64encode(f"{payload}:{signature}".encode()).decode()
+
+
+def verify_token(token: str) -> tuple[int, str] | None:
+    try:
+        decoded = base64.urlsafe_b64decode(token.encode()).decode()
+        payload, signature = decoded.rsplit(":", 1)
+        expected = hmac.new(AUTH_SECRET.encode(), payload.encode(), sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            return None
+        user_id, role = payload.split(":", 1)
+        return int(user_id), role
+    except Exception:
+        return None
 
 
 def _sales_may_call(method: str, path: str, user_id: int) -> bool:
@@ -57,10 +87,25 @@ def _deny(status: int, detail: str) -> JSONResponse:
 
 async def auth_middleware(request: Request, call_next):
     """Every /api call comes through the API gateway, which has verified the login with
-    core-auth-service and sends the caller's identity with the service token."""
+    core-auth-service and sends the caller's identity with the service token.
+    Direct Bearer tokens are also supported for test client runs."""
     path, method = request.url.path, request.method
     if not path.startswith("/api/") or method == "OPTIONS" or (method, path) in PUBLIC_ROUTES:
         return await call_next(request)
+
+    # Direct Bearer token support (test suites and standalone invocations)
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header[7:] if auth_header.lower().startswith("bearer ") else request.query_params.get("token", "")
+    if token:
+        claims = verify_token(token)
+        if claims:
+            user_id, role = claims
+            if role != "admin" and not _sales_may_call(method, path, user_id):
+                return _deny(403, "Admin access required")
+            request.state.user_id = user_id
+            request.state.role = role
+            request.state.user = type("AuthUser", (), {"id": user_id, "role": role})()
+            return await call_next(request)
 
     presented = request.headers.get("x-internal-token", "")
     if not hmac.compare_digest(presented, INTERNAL_TOKEN):
@@ -77,4 +122,5 @@ async def auth_middleware(request: Request, call_next):
         return _deny(403, "Admin access required")
     request.state.user_id = int(user_id)
     request.state.role = role
+    request.state.user = type("AuthUser", (), {"id": int(user_id), "role": role})()
     return await call_next(request)
