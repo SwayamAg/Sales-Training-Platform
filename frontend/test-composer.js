@@ -105,13 +105,13 @@ function audiencePickerHtml(aud, prefix) {
   const teams = App.data.teams || [];
   const learners = salesLearners();
   const modes = [
-    ['channel', '🌐', 'Whole channel'], ['team', '👥', 'A team'], ['staff', '👤', 'Specific learners'], ['all', '🏢', 'Everyone'],
+    ['channel', '', 'Whole channel'], ['team', '', 'A team'], ['staff', '', 'Specific learners'], ['all', '', 'Everyone'],
   ];
   return `
     <div class="aud-modes" role="radiogroup" aria-label="Who should take this test?">
       ${modes.map(([m, icon, label]) => `
         <button type="button" role="radio" aria-checked="${aud.mode === m}" class="aud-mode ${aud.mode === m ? 'active' : ''}" onclick="${prefix}SetAudience({ mode: '${m}' })">
-          <span aria-hidden="true">${icon}</span> ${label}</button>`).join('')}
+          ${label}</button>`).join('')}
     </div>
     <div class="aud-detail">
       ${aud.mode === 'channel' ? `<label class="form-label" for="aud-channel">Channel</label>
@@ -306,7 +306,7 @@ function renderComposer() {
       <span class="composer-summary">${selected.length} question${selected.length === 1 ? '' : 's'} · ${marks} mark${marks === 1 ? '' : 's'}</span>
       ${c.step > 1 ? '<button class="btn btn-secondary" onclick="composerGo(-1)">Back</button>' : '<button class="btn btn-secondary" onclick="closeModal()">Cancel</button>'}
       ${c.step < 4 ? '<button class="btn btn-primary" onclick="composerGo(1)">Next</button>'
-                   : '<button class="btn btn-primary" id="composer-publish" onclick="publishComposedTest()">🚀 Publish Assessment</button>'}
+                   : '<button class="btn btn-primary" id="composer-publish" onclick="publishComposedTest()">Publish Assessment</button>'}
     </div>`, { size: 'full', disableBackdropClose: true });
 }
 
@@ -352,7 +352,7 @@ function composerStep2() {
   return `
     <div class="composer-q">
       <div class="composer-q-tools">
-        <div class="qb-search"><span aria-hidden="true">🔍</span><input class="form-input" id="cp-search" placeholder="Search approved questions…" value="${escHtml(c.search)}" oninput="composerSearch(this.value)" aria-label="Search questions"></div>
+        <div class="qb-search"><span aria-hidden="true" style="color:var(--gray-400)">${Icons.search}</span><input class="form-input" id="cp-search" style="padding-left:36px" placeholder="Search approved questions…" value="${escHtml(c.search)}" oninput="composerSearch(this.value)" aria-label="Search questions"></div>
         <select class="form-select" aria-label="Question type" onchange="window._composer.type=this.value; renderComposerList()">
           <option value="All">All types</option>${Object.entries(QB_TYPE_LABEL).map(([v, l]) => `<option value="${v}" ${v === c.type ? 'selected' : ''}>${l}</option>`).join('')}
         </select>

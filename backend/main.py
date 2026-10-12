@@ -34,12 +34,15 @@ from .video import package_from_body, render_preview_video
 from .ext_routes import router as ext_router
 from .content_routes import router as content_router
 from .report_routes import router as report_router
+from .roleplay_routes import router as roleplay_router
+from .roleplay_engine import seed_scenarios
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name)
 app.include_router(ext_router)
 app.include_router(content_router)
 app.include_router(report_router)
+app.include_router(roleplay_router)
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -85,6 +88,7 @@ def ensure_database() -> None:
     db = SessionLocal()
     try:
         seed_database(db)
+        seed_scenarios(db)
         clear_demo_content_if_needed(db)
         backfill_question_ids(db)
     finally:
@@ -238,6 +242,33 @@ def activate_user(user_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 # ─── Documents & Policies ─────────────────────────────────────────────────────
+@app.get("/api/documents")
+def list_documents(db: Session = Depends(get_db)) -> list[dict]:
+    docs = db.query(Document).order_by(Document.id.desc()).all()
+    results = []
+    for d in docs:
+        row = row_dict(d)
+        policy = db.query(Policy).filter(Policy.source_document_id == d.id).first()
+        row["policy_id"] = policy.id if policy else None
+        row["policy_title"] = policy.title if policy else None
+        row["channel"] = policy.channel if policy else "HSBC"
+        results.append(row)
+    return results
+
+
+@app.get("/api/documents/{document_id}")
+def get_document(document_id: int, db: Session = Depends(get_db)) -> dict:
+    doc = db.get(Document, document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    row = row_dict(doc)
+    policy = db.query(Policy).filter(Policy.source_document_id == doc.id).first()
+    row["policy_id"] = policy.id if policy else None
+    row["policy_title"] = policy.title if policy else None
+    row["channel"] = policy.channel if policy else "HSBC"
+    return row
+
+
 @app.post("/api/documents/upload")
 async def upload_document(
     file: UploadFile = File(...),
@@ -246,7 +277,7 @@ async def upload_document(
     channel: str = Form("HSBC"),
     product_type: str = Form("Term Insurance"),
     voice: str = Form("default"),
-    auto_generate: bool = Form(True),
+    auto_generate: bool = Form(False),
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ) -> dict:
@@ -780,6 +811,27 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
         if is_answer_wrong(q, payload.answers.get(str(idx), ""))
     ]
 
+    question_results = []
+    for idx, q in enumerate(questions):
+        user_ans = str(payload.answers.get(str(idx), "") or "").strip()
+        is_wrong = is_answer_wrong(q, user_ans)
+        q_type = q.get("question_type") or q.get("type") or "MCQ"
+        correct_ans = str(q.get("answer") or "").strip()
+        
+        question_results.append({
+            "index": idx + 1,
+            "prompt": q.get("prompt") or q.get("question") or "",
+            "type": q_type,
+            "options": q.get("options") or [],
+            "selected_answer": user_ans,
+            "correct_answer": correct_ans,
+            "is_correct": not is_wrong,
+            "topic": q.get("topic") or "",
+            "marks": q.get("marks") or (1 if q_type == "MCQ" else 3),
+            "explanation": q.get("explanation") or "",
+            "rubric": q.get("rubric") or [],
+        })
+
     return {
         "score_percent": percent,
         "earned_marks": earned,
@@ -789,6 +841,7 @@ async def submit_assessment(payload: AssessmentSubmit, db: Session = Depends(get
         "questions_attempted": len([a for a in payload.answers.values() if a]),
         "questions_correct": len(questions) - len(wrong_questions),
         "wrong_questions": wrong_questions,
+        "question_results": question_results,
         "weak_topics": weak_topics,
         "strong_topics": strong_topics,
         "video_recommendations": recommend_videos_for_topics(assessment.policy_id, weak_topics, db),

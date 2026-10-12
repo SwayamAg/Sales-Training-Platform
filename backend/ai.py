@@ -63,40 +63,26 @@ class AIService:
             return payload.get("choices", [{}])[0].get("message", {}).get("content", "")
 
     async def _local_chat(self, system: str, prompt: str) -> str:
-        async with httpx.AsyncClient(timeout=90) as client:
-            response = await client.post(
-                self.settings.local_ollama_endpoint,
-                json={
-                    "model": self.settings.ollama_model,
-                    "stream": False,
-                    "messages": [
-                        {"role": "system", "content": system},
-                        {"role": "user", "content": prompt},
-                    ],
-                    "options": {"temperature": 0.35},
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
-            return payload.get("message", {}).get("content", "")
+        from .llm_provider import get_llm_provider
+        provider = get_llm_provider()
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        return await provider.generate_chat(messages, max_tokens=512, temperature=0.35)
 
     async def status(self) -> dict[str, Any]:
-        mode = self.settings.ollama_mode
-        status = {
-            "provider": f"Ollama ({mode})",
-            "mode": mode,
+        from .llm_provider import get_llm_provider
+        provider = get_llm_provider()
+        check = await provider.health_check()
+        return {
+            "provider": f"Ollama ({self.settings.ollama_mode})",
+            "mode": self.settings.ollama_mode,
             "model": self.settings.ollama_model,
             "configured": True,
-            "live": False,
-            "message": f"Verify Ollama {mode} connection and model accessibility.",
+            "live": check.get("ok", False),
+            "message": "Ollama is connected." if check.get("ok") else check.get("error", "Ollama unreachable"),
         }
-        try:
-            answer = await self.complete("Reply with exactly OK.", "Health check")
-            status["live"] = bool(answer)
-            status["message"] = "Ollama is connected." if answer else "Ollama returned an empty response."
-        except Exception as exc:
-            status["message"] = str(exc)
-        return status
 
     def _fallback(self, _system: str, prompt: str, reason: str) -> str:
         lower = prompt.lower()

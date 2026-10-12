@@ -90,14 +90,14 @@ function renderQuestionBank() {
           <span class="badge ${s.badge}">${counts[s.id]}</span> ${s.label}</button>`).join('')}
       <button role="tab" aria-selected="${f.status === 'All'}" class="qb-status-tab ${f.status === 'All' ? 'active' : ''}" onclick="qbSet({ status: 'All' })">
         <span class="badge badge-gray">${scoped.length}</span> All</button>
-      <button class="btn btn-primary btn-sm qb-new" onclick="window._contentTab = 'questions'; renderAdmin('upload')">+ New Questions</button>
+      <button class="btn btn-primary btn-sm qb-new" onclick="renderAdmin('upload')">+ Generate Questions</button>
     </div>
 
     <div class="card">
       <div class="qb-filters">
         <div class="qb-search">
-          <span aria-hidden="true">🔍</span>
-          <input class="form-input" id="qb-search" placeholder="Search question text or topic…" value="${escHtml(f.search)}" oninput="qbSearch(this.value)" aria-label="Search questions">
+          <span aria-hidden="true" style="color:var(--gray-400)">${Icons.search}</span>
+          <input class="form-input" id="qb-search" style="padding-left:36px" placeholder="Search question text or topic…" value="${escHtml(f.search)}" oninput="qbSearch(this.value)" aria-label="Search questions">
         </div>
         <select class="form-select" aria-label="Channel" onchange="qbSet({ channel: this.value })">
           <option value="All">All channels</option>${CHANNELS.map(c => `<option ${c === f.channel ? 'selected' : ''}>${escHtml(c)}</option>`).join('')}
@@ -141,18 +141,18 @@ function renderQbList() {
     <label class="qb-select-all"><input type="checkbox" ${allChecked ? 'checked' : ''} onchange="qbSelectAll(this.checked)" aria-label="Select all shown"> Select all shown</label>
     <span class="qb-count">${n ? `<strong>${n}</strong> selected` : `${rows.length} question${rows.length === 1 ? '' : 's'}`}</span>
     <div class="qb-bulk">
-      <button class="btn btn-success btn-sm" ${n ? '' : 'disabled'} onclick="qbBulkReview('Approved')">✓ Approve (${n})</button>
-      <button class="btn btn-secondary btn-sm qb-reject" ${n ? '' : 'disabled'} onclick="qbBulkReview('Rejected')">✕ Reject (${n})</button>
-      <button class="btn btn-danger btn-sm" ${n ? '' : 'disabled'} onclick="qbBulkDelete()">Delete (${n})</button>
+      <button class="btn btn-success btn-sm" ${n ? '' : 'disabled'} onclick="qbBulkReview('Approved')">${Icons.check} Approve (${n})</button>
+      <button class="btn btn-secondary btn-sm qb-reject" ${n ? '' : 'disabled'} onclick="qbBulkReview('Rejected')">${Icons.cross} Reject (${n})</button>
+      <button class="btn btn-danger btn-sm" ${n ? '' : 'disabled'} onclick="qbBulkDelete()">${Icons.trash} Delete (${n})</button>
       <select class="form-select qb-move" ${n ? '' : 'disabled'} onchange="qbBulkChannel(this.value); this.value=''" aria-label="Change target channel">
         <option value="">Change channel…</option>${CHANNELS.map(c => `<option>${escHtml(c)}</option>`).join('')}
       </select>
     </div>`;
 
   if (!rows.length) {
-    $('#qb-list').innerHTML = `<div class="empty-state" style="padding:40px"><div class="empty-icon">❓</div>
+    $('#qb-list').innerHTML = `<div class="empty-state" style="padding:40px"><div class="empty-icon">${Icons.questions}</div>
       <div class="empty-title">${f.status === 'Needs Review' ? 'Nothing waiting for review' : 'No questions match'}</div>
-      <div class="empty-subtitle">Try another filter, or create questions from Create Content.</div></div>`;
+      <div class="empty-subtitle">Try another filter, or generate questions from Create Content.</div></div>`;
     return;
   }
   $('#qb-list').innerHTML = visible.map(q => f.editing === q.qid ? qbEditRow(q) : qbRow(q)).join('') +
@@ -160,18 +160,19 @@ function renderQbList() {
 }
 
 function qbRow(q) {
-  const status = QB_STATUSES.find(s => s.id === q._status);
+  const status = QB_STATUSES.find(s => s.id === q._status) || { badge: 'badge-gray', label: q._status };
   const correct = String(q.answer || q.correct_answer || '').trim().toLowerCase();
+  const isSelected = window._qb.selected.has(q.qid);
   const body = q._type === 'Scenario'
     ? `${q.ideal_answer || q.answer ? `<div class="qb-ideal"><span class="qb-label">Ideal answer</span> ${escHtml(q.ideal_answer || q.answer)}</div>` : ''}
        ${(q.rubric || []).length ? `<div class="qb-rubric">${q.rubric.map(r => `<span class="chip chip-static">${escHtml(r)}</span>`).join('')}</div>` : ''}`
     : `<ol class="qb-options" type="A">${(q.options || []).map(o => `<li class="${String(o).trim().toLowerCase() === correct ? 'correct' : ''}">${escHtml(o)}${String(o).trim().toLowerCase() === correct ? ' <span class="qb-tick" aria-label="correct answer">✓</span>' : ''}</li>`).join('')}</ol>`;
   return `
-    <div class="qb-row ${window._qb.selected.has(q.qid) ? 'selected' : ''}">
-      <input type="checkbox" class="qb-check" ${window._qb.selected.has(q.qid) ? 'checked' : ''} onchange="qbToggle('${q.qid}', this.checked)" aria-label="Select question">
+    <div class="qb-row ${isSelected ? 'selected' : ''}" onclick="qbRowClick(event, '${q.qid}')" data-qid="${q.qid}" role="button" tabindex="0" aria-pressed="${isSelected}">
+      <input type="checkbox" class="qb-check" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation()" onchange="qbToggle('${q.qid}', this.checked)" aria-label="Select question">
       <div class="qb-main">
         <div class="qb-meta">
-          <span class="q-type-tag ${q._type === 'Scenario' ? 'scenario' : 'mcq'}">${QB_TYPE_LABEL[q._type]}</span>
+          <span class="q-type-tag ${q._type === 'Scenario' ? 'scenario' : 'mcq'}">${QB_TYPE_LABEL[q._type] || q._type}</span>
           ${q.difficulty ? `<span class="chip chip-static">${escHtml(q.difficulty)}</span>` : ''}
           <span class="chip chip-static">${escHtml(q._product)}</span>
           ${statusBadge(q._channel)}
@@ -181,15 +182,22 @@ function qbRow(q) {
         ${body}
         ${q.explanation ? `<div class="qb-explanation"><span class="qb-label">Why</span> ${escHtml(q.explanation)}</div>` : ''}
       </div>
-      <div class="qb-side">
+      <div class="qb-side" onclick="event.stopPropagation()">
         <span class="badge ${status.badge}">${status.label}</span>
         <div class="qb-actions">
-          <button class="qb-act approve" title="Approve" aria-label="Approve" ${q._status === 'Approved' ? 'disabled' : ''} onclick="qbReview(['${q.qid}'], 'Approved')">✓</button>
-          <button class="qb-act reject" title="Reject" aria-label="Reject" ${q._status === 'Rejected' ? 'disabled' : ''} onclick="qbReview(['${q.qid}'], 'Rejected')">✕</button>
-          <button class="qb-act edit" title="Quick edit" aria-label="Quick edit" onclick="qbEdit('${q.qid}')">✏️</button>
+          <button class="qb-act approve" title="Approve" aria-label="Approve" ${q._status === 'Approved' ? 'disabled' : ''} onclick="event.stopPropagation(); qbReview(['${q.qid}'], 'Approved')">${Icons.check}</button>
+          <button class="qb-act reject" title="Reject" aria-label="Reject" ${q._status === 'Rejected' ? 'disabled' : ''} onclick="event.stopPropagation(); qbReview(['${q.qid}'], 'Rejected')">${Icons.cross}</button>
+          <button class="qb-act edit" title="Quick edit" aria-label="Quick edit" onclick="event.stopPropagation(); qbEdit('${q.qid}')">${Icons.edit}</button>
         </div>
       </div>
     </div>`;
+}
+
+function qbRowClick(event, qid) {
+  // If clicked inside interactive action elements or inputs, do not toggle row selection
+  if (event.target.closest('.qb-check, .qb-side, .qb-actions, .qb-act, button, a, select, input, textarea, label')) return;
+  const isSelected = window._qb.selected.has(qid);
+  qbToggle(qid, !isSelected);
 }
 
 function qbEditRow(q) {
@@ -197,7 +205,7 @@ function qbEditRow(q) {
   const options = isChoice ? (q.options || []) : [];
   const correct = String(q.answer || '').trim().toLowerCase();
   return `
-    <div class="qb-row editing" id="qb-edit">
+    <div class="qb-row editing" id="qb-edit" onclick="event.stopPropagation()">
       <div class="qb-main">
         <label class="form-label" for="qe-prompt">Question</label>
         <textarea class="form-input" id="qe-prompt" rows="3">${escHtml(q.prompt || '')}</textarea>

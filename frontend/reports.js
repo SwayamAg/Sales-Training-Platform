@@ -54,7 +54,7 @@ async function renderExecutiveReport() {
   try {
     r = await api('/reports/executive');
   } catch (e) {
-    body.innerHTML = `<div class="info-box rose">✕ ${escHtml(e.message)}</div>`;
+    body.innerHTML = `<div class="info-box rose">${Icons.alert} ${escHtml(e.message)}</div>`;
     return;
   }
   const t = r.totals;
@@ -122,7 +122,7 @@ async function loadExecutiveSummary() {
     $('#exec-ai').innerHTML = `<div class="rpt-md">${parseMd(res.summary)}</div>
       ${res.source === 'offline' ? '<p class="rpt-note">The AI service is offline, so this summary was assembled directly from the report figures.</p>' : ''}`;
   } catch (e) {
-    $('#exec-ai').innerHTML = `<div class="info-box rose">✕ ${escHtml(e.message)}</div>`;
+    $('#exec-ai').innerHTML = `<div class="info-box rose">${Icons.alert} ${escHtml(e.message)}</div>`;
   } finally {
     setBusy(btn, false);
   }
@@ -147,7 +147,7 @@ async function renderLearnerDeepDive() {
   try {
     r = await api(`/reports/learner/${uid}`);
   } catch (e) {
-    $('#learner-report').innerHTML = `<div class="info-box rose">✕ ${escHtml(e.message)}</div>`;
+    $('#learner-report').innerHTML = `<div class="info-box rose">${Icons.alert} ${escHtml(e.message)}</div>`;
     return;
   }
   if (window._reportLearner !== uid) return; // a newer selection is loading
@@ -179,7 +179,7 @@ async function renderLearnerDeepDive() {
 
     <div class="card ${g.violations || g.warnings_in_tests ? 'rpt-flag' : ''}"><div class="card-header"><div><div class="card-title">Proctoring &amp; integrity</div>
       <div class="card-subtitle">Tab switches and fullscreen exits during tests</div></div>
-      ${g.violations || g.warnings_in_tests ? `<span class="badge badge-rose">${Icons.alert} Review</span>` : '<span class="badge badge-green">✓ Clean</span>'}</div>
+      ${g.violations || g.warnings_in_tests ? `<span class="badge badge-rose">${Icons.alert} Review</span>` : '<span class="badge badge-green">Clean</span>'}</div>
       <div class="card-body rpt-mini-tiles">
         ${statTile(g.violations, 'Recorded violations')}
         ${statTile(g.warnings_in_tests, 'Warnings in tests', `${g.tests_with_warnings} test(s) affected`)}
@@ -250,7 +250,7 @@ async function loadLearnerCoaching(uid) {
     $('#coach-body').innerHTML = `<div class="rpt-md">${parseMd(res.advice)}</div>
       ${res.source === 'offline' ? '<p class="rpt-note">The AI service is offline, so this advice was assembled from the learner\'s scores and weak topics.</p>' : ''}`;
   } catch (e) {
-    $('#coach-body').innerHTML = `<div class="info-box rose">✕ ${escHtml(e.message)}</div>`;
+    $('#coach-body').innerHTML = `<div class="info-box rose">${Icons.alert} ${escHtml(e.message)}</div>`;
   } finally {
     setBusy(btn, false);
   }

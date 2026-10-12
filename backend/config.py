@@ -15,9 +15,11 @@ class Settings(BaseSettings):
     database_url: str = Field(default=f"sqlite:///{ROOT_DIR / 'training.db'}")
     upload_dir: Path = Field(default=ROOT_DIR / "uploads")
     generated_dir: Path = Field(default=ROOT_DIR / "generated")
-    ollama_model: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_MODEL", "llama3.2"))
+    llm_provider: str = Field(default_factory=lambda: os.getenv("LLM_PROVIDER", "ollama"))
+    ollama_base_url: str = Field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
+    ollama_model: str = Field(default_factory=lambda: os.getenv("OLLAMA_MODEL", os.getenv("TRAINING_OLLAMA_MODEL", "gemma4:e2b-it-qat")))
     ollama_mode: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_MODE", "local"))
-    local_ollama_endpoint: str = Field(default_factory=lambda: os.getenv("TRAINING_LOCAL_OLLAMA_ENDPOINT", "http://127.0.0.1:11434/api/chat"))
+    local_ollama_endpoint: str = Field(default_factory=lambda: os.getenv("TRAINING_LOCAL_OLLAMA_ENDPOINT", f"{os.getenv('OLLAMA_BASE_URL', 'http://127.0.0.1:11434')}/api/chat"))
     ollama_api_key: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_API_KEY", ""))
     ollama_endpoint: str = Field(default_factory=lambda: os.getenv("TRAINING_OLLAMA_ENDPOINT", "https://api.ollama.com/v1/chat/completions"))
     allow_ai_fallback: bool = True

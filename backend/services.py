@@ -164,7 +164,17 @@ async def ingest_policy_pdf(
             await generate_assets_for_policy(db, policy, text, voice, channel)
     else:
         db.commit()
-    return {"document_id": document.id, "policy_id": policy.id, "status": "processed"}
+    return {
+        "ok": True,
+        "document_id": document.id,
+        "policy_id": policy.id,
+        "status": "Processed",
+        "filename": document.filename,
+        "title": policy.title,
+        "channel": policy.channel,
+        "summary": policy.summary,
+        "product_type": policy.product_type,
+    }
 
 
 def create_asset_placeholders(db: Session, policy: Policy, source_text: str, channel: str):

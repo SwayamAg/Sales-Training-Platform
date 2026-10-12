@@ -32,7 +32,7 @@ def _load_secret() -> str:
 
 AUTH_SECRET = _load_secret()
 
-PUBLIC_ROUTES = {("POST", "/api/auth/login"), ("GET", "/api/health")}
+PUBLIC_ROUTES = {("POST", "/api/auth/login"), ("GET", "/api/health"), ("GET", "/api/roleplay/health")}
 
 # (method, path regex) pairs a sales user may call. `{uid}` must equal the caller's own id.
 SALES_ROUTES = [
@@ -54,6 +54,13 @@ SALES_ROUTES = [
     ("GET", r"/api/leads/\d+/guidance"),
     ("POST", r"/api/leads/\d+/(chat|evaluate)"),
     ("GET", r"/api/reports/leaderboard"),
+    ("GET", r"/api/roleplay/scenarios(/\d+)?"),
+    ("POST", r"/api/roleplay/sessions"),
+    ("POST", r"/api/roleplay/sessions/\d+/(message|end)"),
+    ("GET", r"/api/roleplay/sessions/\d+/report"),
+    ("GET", r"/api/roleplay/attempts"),
+    ("GET", r"/api/roleplay/documents"),
+    ("POST", r"/api/roleplay/documents/ingest"),
 ]
 
 
