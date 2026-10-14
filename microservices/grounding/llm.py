@@ -39,8 +39,11 @@ async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3,
                 response = await client.post(cfg.local_ollama_endpoint, json=body)
                 response.raise_for_status()
                 text = response.json().get("message", {}).get("content", "")
+    except httpx.ReadTimeout as exc:
+        raise LLMUnavailable(f"Local Ollama timed out after {cfg.llm_timeout:g}s") from exc
     except (httpx.HTTPError, ValueError) as exc:
-        raise LLMUnavailable(str(exc) or exc.__class__.__name__) from exc
+        err_msg = str(exc).strip() or exc.__class__.__name__
+        raise LLMUnavailable(err_msg) from exc
     if not text.strip():
         raise LLMUnavailable("The model returned an empty response")
     return text

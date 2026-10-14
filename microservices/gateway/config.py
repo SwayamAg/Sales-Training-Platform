@@ -43,8 +43,8 @@ class Settings(BaseSettings):
     # Video course scripts (video-gen-service's script engine): how long the gateway keeps collecting
     # finished scripts before it stops waiting (the course itself carries on in video-gen-service)
     course_timeout_seconds: float = 3600.0
-    # llm: scripts are generated only by a model (local Ollama or an API); template: offline, for tests/demos
-    course_engine: str = "llm"
+    # auto: tries local/cloud LLM first, gracefully falls back to template if LLM encounters issues
+    course_engine: str = "auto"
     # Draw each finished script into an MP4 preview with the vector animation engine (vector-anim-engine/)
     render_scripts: bool = True
 

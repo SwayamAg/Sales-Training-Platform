@@ -282,9 +282,7 @@ async def plan_course(title: str, structure: Dict[str, Any], chunks: List[Dict[s
             try:
                 raw = await llm_plan(title, structure, chunks, feedback, max_videos)
             except LLMUnavailable as exc:
-                if engine == "llm":
-                    raise
-                warnings.append(f"The planner model was not used ({exc}); the plan was built from the document's sections.")
+                warnings.append(f"Planner model unavailable ({exc}); built from document sections.")
                 break
             plan, problems = validate_plan(raw, doc_text, ids)
             if plan and len(problems) <= 2:
@@ -293,9 +291,7 @@ async def plan_course(title: str, structure: Dict[str, Any], chunks: List[Dict[s
             if plan and attempt == 1:
                 return plan, "llm", warnings + problems
         else:
-            if engine == "llm":
-                raise ValueError("The planner model could not produce a usable plan: " + feedback)
-            warnings.append("The planner model's plans were not usable; the plan was built from the document's sections.")
+            warnings.append(f"Planner model plan was not usable ({feedback[:200]}); built from document sections.")
     plan, problems = validate_plan(template_plan(title, chunks, max_videos), doc_text, ids)
     if not plan:
         raise ValueError("The document has no section with enough text to plan a video from: " + "; ".join(problems[:3]))

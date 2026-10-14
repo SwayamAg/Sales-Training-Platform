@@ -569,6 +569,32 @@ function renderUpload() {
 }
 
 // ── Admin: Training Content (Video Approval Rebuild) ──────
+window._activePolicyRuns = window._activePolicyRuns || {};
+window._checkedPolicyGen = window._checkedPolicyGen || {};
+let _vidPollTimer = null;
+
+async function checkPolicyVideoProgress(policyId) {
+  try {
+    const res = await api(`/admin/auto-generation/${policyId}`);
+    if (res) {
+      window._activePolicyRuns[policyId] = res;
+      if (res.status === 'running' || res.status === 'queued') {
+        clearTimeout(_vidPollTimer);
+        _vidPollTimer = setTimeout(() => {
+          if (App.adminSection === 'videos') {
+            checkPolicyVideoProgress(policyId);
+          }
+        }, 2500);
+      } else if (res.status === 'done') {
+        await loadData();
+      }
+      if (App.adminSection === 'videos') {
+        renderVideoApproval();
+      }
+    }
+  } catch (e) {}
+}
+
 function renderVideoApproval() {
   const query = (window._vidSearchQuery || '').toLowerCase();
   const activePlan = window._vidPlanFilter || 'All';
@@ -644,34 +670,64 @@ function renderVideoApproval() {
             </button>
             
             <div id="vids-collapse-${p.id}" style="display:none;margin-top:14px;border-top:1px dashed var(--gray-200);padding-top:12px">
-              ${pVids.length === 0 
-                ? '<div style="font-size:12px;color:var(--gray-400);text-align:center">No videos generated for this policy.</div>'
-                : `<div style="display:flex;flex-direction:column;gap:12px">
-                    ${pVids.map(v => {
-                      let body = {};
-                      try { body = JSON.parse(v.body || '{}'); } catch(e) {}
-                      const state = videoRenderState(v);
-                      const videoHtml = state === 'ready'
-                            ? `<video style="width:100%;max-height:150px;border-radius:var(--r-sm);object-fit:cover;background:#000" controls><source src="${backendUrl(body.preview_video_url)}" type="video/mp4"></video>`
-                            : state === 'rendering'
-                            ? `<div style="padding:20px 0;background:var(--gray-100);border-radius:var(--r-sm);text-align:center;font-size:12px;color:var(--gray-400);display:flex;align-items:center;justify-content:center;gap:6px"><div class="spinner spinner-sm"></div> Rendering Preview...</div>`
-                            : `<div class="video-missing">${Icons.alert} ${body.render_status === 'Preview Failed' ? 'Preview render failed' : 'Video file missing'} — learners can't watch this yet.
-                                 <button class="btn btn-secondary btn-sm" onclick="rerenderVideo(${v.id}, this)">Re-render</button></div>`;
-                      if (state === 'rendering') hasPending = true;
-                      return `
-                        <div style="border:1px solid var(--gray-200);border-radius:var(--r-md);padding:10px;background:var(--gray-50)">
-                          <div style="font-weight:600;font-size:13px;color:var(--gray-800);margin-bottom:8px">${v.title}</div>
-                          ${videoHtml}
-                          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
-                            <span>${statusBadge(v.status)}</span>
-                            <div style="display:flex;gap:6px">
-                              ${v.status !== 'Approved' ? `<button class="btn btn-success btn-sm" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px" onclick="approveSingleVideo(${v.id}, ${p.id})">${Icons.check} Approve</button>` : ''}
-                              <button class="btn btn-danger btn-sm" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;justify-content:center" onclick="deleteSingleVideo(${v.id}, ${p.id})">${Icons.cross}</button>
-                            </div>
+              ${(() => {
+                const pRun = window._activePolicyRuns[p.id] || (window._ccState && window._ccState.activeGenPolicyId === p.id ? window._ccState.autoGenStatus : null);
+                const isGenRunning = pRun && (pRun.status === 'running' || pRun.status === 'queued');
+                const pDetail = pRun?.detail || {};
+                const pPct = pDetail.progress_percent || (pRun?.status === 'queued' ? 10 : 25);
+                const pMsg = pDetail.message || 'Generating video scripts and voice on GPU...';
+
+                if (pVids.length === 0) {
+                  if (isGenRunning) {
+                    return `
+                      <div style="background:#eff6ff;border:1.5px solid var(--blue-200);border-radius:var(--r-md);padding:14px;margin-top:4px">
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+                          <div style="font-weight:700;color:var(--navy);font-size:12.5px;display:flex;align-items:center;gap:8px">
+                            <span class="spinner spinner-sm"></span> Generating Course Videos on GPU...
                           </div>
-                        </div>`;
-                    }).join('')}
-                   </div>`}
+                          <span style="font-weight:800;color:var(--blue);font-size:13px">${pPct}%</span>
+                        </div>
+                        <div style="background:var(--gray-200);border-radius:999px;height:7px;overflow:hidden;margin-bottom:8px">
+                          <div style="background:linear-gradient(90deg, #005ea8, #0099ff);height:100%;width:${pPct}%;transition:width 0.4s ease"></div>
+                        </div>
+                        <div style="font-size:11.5px;color:var(--gray-600);margin-bottom:8px">${escHtml(pMsg)}</div>
+                        <button class="btn btn-primary btn-xs" onclick="renderAdmin('upload')">View in Create Content →</button>
+                      </div>
+                    `;
+                  }
+                  if (!window._checkedPolicyGen[p.id]) {
+                    window._checkedPolicyGen[p.id] = true;
+                    checkPolicyVideoProgress(p.id);
+                  }
+                  return '<div style="font-size:12px;color:var(--gray-400);text-align:center">No videos generated for this policy.</div>';
+                }
+                return `<div style="display:flex;flex-direction:column;gap:12px">
+                  ${pVids.map(v => {
+                    let body = {};
+                    try { body = JSON.parse(v.body || '{}'); } catch(e) {}
+                    const state = videoRenderState(v);
+                    const videoHtml = state === 'ready'
+                          ? `<video style="width:100%;max-height:150px;border-radius:var(--r-sm);object-fit:cover;background:#000" controls><source src="${backendUrl(body.preview_video_url)}" type="video/mp4"></video>`
+                          : state === 'rendering'
+                          ? `<div style="padding:20px 0;background:var(--gray-100);border-radius:var(--r-sm);text-align:center;font-size:12px;color:var(--gray-400);display:flex;align-items:center;justify-content:center;gap:6px"><div class="spinner spinner-sm"></div> Rendering Preview...</div>`
+                          : `<div class="video-missing">${Icons.alert} ${body.render_status === 'Preview Failed' ? 'Preview render failed' : 'Video file missing'} — learners can't watch this yet.
+                               <button class="btn btn-secondary btn-sm" onclick="rerenderVideo(${v.id}, this)">Re-render</button></div>`;
+                    if (state === 'rendering') hasPending = true;
+                    return `
+                      <div style="border:1px solid var(--gray-200);border-radius:var(--r-md);padding:10px;background:var(--gray-50)">
+                        <div style="font-weight:600;font-size:13px;color:var(--gray-800);margin-bottom:8px">${v.title}</div>
+                        ${videoHtml}
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+                          <span>${statusBadge(v.status)}</span>
+                          <div style="display:flex;gap:6px">
+                            ${v.status !== 'Approved' ? `<button class="btn btn-success btn-sm" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px" onclick="approveSingleVideo(${v.id}, ${p.id})">${Icons.check} Approve</button>` : ''}
+                            <button class="btn btn-danger btn-sm" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;justify-content:center" onclick="deleteSingleVideo(${v.id}, ${p.id})">${Icons.cross}</button>
+                          </div>
+                        </div>
+                      </div>`;
+                  }).join('')}
+                 </div>`;
+              })()}
             </div>
           </div>
         </div>
@@ -695,6 +751,35 @@ function renderVideoApproval() {
       </div>
       <button class="btn btn-primary" onclick="renderAdmin('upload')">${Icons.add} Add Content</button>
     </div>
+    
+    ${(() => {
+      const activeRunningEntries = Object.entries(window._activePolicyRuns).filter(([_, r]) => r && (r.status === 'running' || r.status === 'queued'));
+      if (!activeRunningEntries.length) return '';
+      const [rPolicyId, rData] = activeRunningEntries[0];
+      const rPolicy = App.data.policies.find(p => String(p.id) === String(rPolicyId));
+      const rDetail = rData.detail || {};
+      const rPct = rDetail.progress_percent || (rData.status === 'queued' ? 10 : 25);
+      const rMsg = rDetail.message || 'Analyzing document and generating animated course scripts on GPU...';
+      return `
+        <div class="card" style="background:linear-gradient(180deg, #f0f7ff 0%, #ffffff 100%);border:1.5px solid var(--blue-200);padding:16px 20px;border-radius:12px;margin-bottom:20px;box-shadow:0 2px 10px rgba(0,94,168,0.06)">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+            <div style="font-weight:700;color:var(--navy);font-size:14px;display:flex;align-items:center;gap:8px">
+              <span class="spinner spinner-sm" style="border-top-color:var(--blue)"></span>
+              AI Generating Animated Course Videos for <strong>${escHtml(rPolicy?.title || rDetail.plan_title || 'Course')}</strong>
+              <span class="badge badge-blue" style="font-size:10.5px">LIVE GPU PIPELINE</span>
+            </div>
+            <span style="font-size:18px;font-weight:800;color:var(--blue)">${rPct}%</span>
+          </div>
+          <div style="background:var(--gray-200);border-radius:999px;height:8px;overflow:hidden;margin-bottom:8px">
+            <div style="background:linear-gradient(90deg, #005ea8, #0099ff);height:100%;width:${rPct}%;transition:width 0.4s ease"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--gray-600)">
+            <span>${escHtml(rMsg)}</span>
+            <button class="btn btn-primary btn-xs" onclick="renderAdmin('upload')">Open Detailed Progress in Create Content →</button>
+          </div>
+        </div>
+      `;
+    })()}
     
     <!-- Filter Bar -->
     <div style="display:flex;gap:12px;margin-bottom:16px">

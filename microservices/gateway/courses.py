@@ -79,24 +79,82 @@ async def run_course(policy_id: int, document_id: str, info: Dict[str, Any], cha
         "document_id": document_id, "policy_id": policy_id, "policy_title": info["title"], "channel": channel,
         "engine": settings.course_engine, "max_videos": max_videos})).json()
     detail["course_id"] = started["course_id"]
+    detail["stage"] = "planning"
+    detail["message"] = "Analyzing document structure and planning course modules..."
+    detail["progress_percent"] = 10
+    detail["planned_videos"] = []
+    if on_progress:
+        on_progress()
+
     stored: Dict[str, int] = {}
     deadline = time.monotonic() + settings.course_timeout_seconds
     while True:
         course = (await call(ctx.ups.video, "GET", f"/courses/{started['course_id']}")).json()
-        for video in course["videos"]:
+        detail["stage"] = course["status"]
+        detail["course_status"] = course["status"]
+        detail["plan_title"] = course.get("title") or info["title"]
+        videos = course.get("videos") or []
+        detail["planned_videos"] = [{
+            "video_id": v["video_id"],
+            "title": v["title"],
+            "status": v["status"],
+            "module_index": v.get("module_index", 1),
+            "video_index": v.get("video_index", 1),
+            "duration_seconds": v.get("duration_seconds"),
+            "error": v.get("error"),
+        } for v in videos]
+
+        for video in videos:
             if video["status"] in ("succeeded", "needs_review") and video["video_id"] not in stored:
                 asset_id = stored[video["video_id"]] = await _store_video(policy_id, info["title"], course, video)
                 entry = {"video_id": video["video_id"], "module": video["module_index"], "video": video["video_index"],
-                         "title": video["title"], "status": video["status"], "video_asset_id": asset_id}
+                         "title": video["title"], "status": video["status"], "video_asset_id": asset_id,
+                         "render_status": "Queued"}
                 if settings.render_scripts:  # the vector animation engine draws it; the MP4 becomes the preview
                     try:
                         script = (await call(ctx.ups.video, "GET", f"/scripts/{video['video_id']}")).json()
-                        entry["render_job_id"] = (await queue_script_render(asset_id, script["video_json"]))["job_id"]
-                    except HTTPException as exc:
-                        detail["errors"].append(f"render of '{video['title']}': {exc.detail}")
+                        job = await queue_script_render(asset_id, script["video_json"])
+                        entry["render_job_id"] = job["job_id"]
+                        entry["render_status"] = "Processing"
+                    except Exception as exc:
+                        detail["errors"].append(f"render of '{video['title']}': {getattr(exc, 'detail', exc)}")
                 detail["modules"].append(entry)
-                if on_progress:
-                    on_progress()
+
+        # Check render job status for queued/processing videos
+        for m in detail["modules"]:
+            if m.get("render_job_id") and m.get("render_status") not in ("succeeded", "failed"):
+                try:
+                    job_resp = (await call(ctx.ups.video, "GET", f"/jobs/{m['render_job_id']}")).json()
+                    m["render_status"] = job_resp.get("status", m["render_status"])
+                    m["render_progress"] = job_resp.get("progress", {})
+                    if job_resp.get("status") == "succeeded":
+                        m["preview_video_url"] = f"/generated/{job_resp['output_name']}"
+                except Exception:
+                    pass
+
+        # Calculate progress percent & message
+        total_vids = len(videos)
+        done_vids = sum(1 for v in videos if v["status"] in ("succeeded", "needs_review"))
+        if course["status"] == "planning":
+            detail["progress_percent"] = 15
+            detail["message"] = "Planning modules and topics from the document..."
+        elif course["status"] == "scripting":
+            ratio = done_vids / max(1, total_vids)
+            detail["progress_percent"] = 20 + int(ratio * 55)
+            detail["message"] = f"Scripting video {min(done_vids + 1, total_vids)} of {total_vids} (generating video.json & audio.json)..."
+        elif course["status"] == "reviewing":
+            detail["progress_percent"] = 80
+            detail["message"] = "Reviewing grounded scripts and rendering animated previews..."
+        elif course["status"] == "done":
+            detail["progress_percent"] = 100
+            detail["message"] = f"Course complete! {len(detail['modules'])} animated videos generated."
+        elif course["status"] == "failed":
+            detail["progress_percent"] = 100
+            detail["message"] = "Course generation failed."
+
+        if on_progress:
+            on_progress()
+
         if course["status"] in TERMINAL:
             break
         if time.monotonic() > deadline:

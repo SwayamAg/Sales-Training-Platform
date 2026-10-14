@@ -49,26 +49,23 @@ async def queue_script_render(asset_id: int, video_spec: Dict[str, Any]) -> Dict
 
 async def create_module(policy_id: int, topic: str, instructions: str, channel: str | None, voice: str,
                         render: bool) -> Dict[str, Any]:
-    """Draft a grounded module in video-gen-service, store it as monolith assets, optionally queue its video."""
+    """Plan and generate grounded animated course videos using the vector animation engine."""
+    from .uploads import regenerate, _running
     document_id, info = await ensure_document(policy_id)
     channel = channel or (info.get("channel") or "HSBC").split(",")[0].strip()
-    drafted = (await call(ctx.ups.video, "POST", "/scripts/generate", json={
-        "document_id": document_id, "topic": topic, "instructions": instructions, "voice": voice,
-        "channel": channel, "policy_title": info["title"], "engine": "auto", "render": False})).json()
-    module, package = drafted["module"], drafted["package"]
-    notes = {"key_features": module["talking_points"] or module["key_takeaways"], "objections": module["objections"],
-             "quick_pitch": module["summary_notes"], "target_customer": info.get("target_customer")}
-    created = (await call(ctx.ups.monolith, "POST", "/api/internal/assets/modules", headers=ctx.ups.internal_headers(),
-                          json={"policy_id": policy_id, "title": module["title"], "package": package,
-                                "trainer_script": drafted["trainer_script"], "notes": notes})).json()
-    job = await _queue_render(created["video_asset_id"], package) if render else None
+    ctx.links.set_auto_run(policy_id, "queued", {})
+    task = asyncio.create_task(regenerate(policy_id, channel, max_videos=None, replaces=[]))
+    _running.add(task)
+    task.add_done_callback(_running.discard)
     return {
-        "video_asset_id": created["video_asset_id"], "script_asset_id": created["script_asset_id"],
-        "title": module["title"], "objective": module["objective"], "script": module["script"],
-        "talking_points": module["talking_points"], "key_takeaways": module["key_takeaways"],
-        "summary_notes": module["summary_notes"], "render_status": "Processing" if job else "Not Rendered",
-        "job_id": job["job_id"] if job else None,
-        "engine_used": drafted["engine_used"], "warnings": drafted["warnings"],
+        "status": "queued",
+        "policy_id": policy_id,
+        "document_id": document_id,
+        "title": info.get("title", "Course Videos"),
+        "render_status": "Processing",
+        "engine_used": "vector-anim-engine",
+        "status_url": f"/api/admin/auto-generation/{policy_id}",
+        "message": "Animated course generation queued with vector animation engine (multiple short videos).",
     }
 
 
@@ -81,15 +78,19 @@ async def content_module(payload: ModuleRequest, request: Request):
 
 @router.post("/api/assets/{asset_id}/render-video")
 async def render_video(asset_id: int, request: Request):
-    """Queue a re-render; returns at once (the monolith used to block ~90 s here)."""
+    """Queue a re-render using the vector animation engine."""
     await require_admin(request)
     asset = (await call(ctx.ups.monolith, "GET", f"/api/internal/assets/{asset_id}", headers=ctx.ups.internal_headers())).json()
     if asset["asset_type"] != "video_package" or not isinstance(asset["body"], dict):
         raise HTTPException(status_code=400, detail="Only video packages can be rendered")
-    if asset["body"].get("format") == "video_script_v1":
-        job = await queue_script_render(asset_id, asset["body"]["video_spec"])
+    body = asset["body"]
+    if body.get("format") == "video_script_v1" or "video_spec" in body:
+        job = await queue_script_render(asset_id, body["video_spec"])
     else:
-        job = await _queue_render(asset_id, asset["body"])
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot render: this video was generated with the legacy slide engine. Please regenerate the course using the Animation Engine."
+        )
     return {"preview_video_url": f"/generated/{job['output_name']}", "render_status": "Processing",
             "audio_status": "Processing", "job_id": job["job_id"]}
 

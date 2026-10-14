@@ -17,7 +17,66 @@ window._ccState = window._ccState || {
   videoError: null,
   questionResult: null,
   questionError: null,
+  activeGenPolicyId: null,
+  autoGenStatus: null,
 };
+
+let _coursePollTimer = null;
+let _checkedInitialStatus = false;
+
+async function startCourseProgressPolling(policyId) {
+  if (!policyId) return;
+  const s = window._ccState;
+  s.activeGenPolicyId = policyId;
+  s.generatingVideo = true;
+  clearTimeout(_coursePollTimer);
+
+  async function check() {
+    try {
+      const res = await api(`/admin/auto-generation/${policyId}`);
+      s.autoGenStatus = res;
+      const detail = res.detail || {};
+      const status = res.status;
+
+      renderCreateContent();
+
+      if (status === 'running' || status === 'queued') {
+        _coursePollTimer = setTimeout(check, 2500);
+      } else {
+        s.generatingVideo = false;
+        if (status === 'done') {
+          s.videoResult = {
+            title: detail.plan_title || 'Course Generation Complete',
+            modules: detail.modules || [],
+            count: (detail.modules || []).length,
+          };
+          toast(`Animated course complete: ${(detail.modules || []).length} videos generated!`, 'success');
+        } else if (status === 'failed') {
+          s.videoError = (detail.errors && detail.errors.length) ? detail.errors.join('; ') : 'Course generation failed';
+          toast('Course generation failed', 'error');
+        }
+        await loadData();
+        renderCreateContent();
+      }
+    } catch (err) {
+      if (s.generatingVideo) {
+        _coursePollTimer = setTimeout(check, 3000);
+      }
+    }
+  }
+
+  await check();
+}
+
+async function checkExistingProgress(policyId) {
+  if (!policyId) return;
+  try {
+    const res = await api(`/admin/auto-generation/${policyId}`);
+    if (res && (res.status === 'running' || res.status === 'queued')) {
+      startCourseProgressPolling(policyId);
+    }
+  } catch (e) {}
+}
 
 function activePolicies() {
   return (App.data?.policies || []).filter(p => !p.is_archived);
@@ -91,12 +150,42 @@ function renderCreateContent() {
   const defaultChannel = linkedPolicy ? (linkedPolicy.channel || 'HSBC').split(',')[0].trim() : firstChannelOf(defaultPolicyId);
   const docs = allDocuments();
 
-  const isBusyGenerating = s.generatingVideo || s.generatingQuestions;
+  const isAutoRunning = s.autoGenStatus && (s.autoGenStatus.status === 'running' || s.autoGenStatus.status === 'queued');
+  const isBusyGenerating = s.generatingVideo || s.generatingQuestions || isAutoRunning;
   const canGenerate = Boolean(activeDoc) && (s.genVideo || s.genQuestions) && !isBusyGenerating && !s.uploading;
 
+  if (linkedPolicy && !s.generatingVideo && (!_checkedInitialStatus || s.activeGenPolicyId !== linkedPolicy.id)) {
+    _checkedInitialStatus = true;
+    checkExistingProgress(linkedPolicy.id);
+  }
+
   let generateBtnLabel = 'Generate Selected Content';
-  if (s.genVideo && !s.genQuestions) generateBtnLabel = 'Generate Video / Script';
+  if (s.genVideo && !s.genQuestions) generateBtnLabel = 'Generate Course Videos';
   else if (!s.genVideo && s.genQuestions) generateBtnLabel = 'Generate Questions';
+
+  const autoDetail = (s.autoGenStatus && s.autoGenStatus.detail) || {};
+  const autoStage = autoDetail.stage || autoDetail.course_status || (s.autoGenStatus?.status === 'queued' ? 'planning' : '');
+  const autoPercent = Math.min(100, Math.max(5, autoDetail.progress_percent || (s.autoGenStatus?.status === 'queued' ? 10 : (s.generatingVideo ? 15 : 0))));
+  const autoMsg = autoDetail.message || (s.generatingVideo ? 'Planning course modules and extracting talking points from document...' : 'Processing content...');
+
+  const isPlanningDone = ['scripting', 'reviewing', 'done'].includes(autoStage);
+  const isPlanningActive = autoStage === 'planning' || s.autoGenStatus?.status === 'queued' || (!autoStage && s.generatingVideo);
+
+  const isScriptingDone = ['reviewing', 'done'].includes(autoStage);
+  const isScriptingActive = autoStage === 'scripting';
+
+  const isVoiceDone = ['done'].includes(autoStage);
+  const isVoiceActive = autoStage === 'reviewing';
+
+  const isDoneState = s.autoGenStatus?.status === 'done';
+
+  const stagePlanningClass = isPlanningDone ? 'done' : (isPlanningActive ? 'active' : '');
+  const stageScriptingClass = isScriptingDone ? 'done' : (isScriptingActive ? 'active' : '');
+  const stageVoiceClass = isVoiceDone ? 'done' : (isVoiceActive ? 'active' : '');
+  const stageDoneClass = isDoneState ? 'done' : '';
+
+  const plannedVideos = autoDetail.planned_videos || [];
+  const plannedVideosDone = plannedVideos.filter(v => v.status === 'succeeded' || v.status === 'needs_review').length;
 
   $('#main-content').innerHTML = `
     <div class="cc-workflow-container">
@@ -168,6 +257,13 @@ function renderCreateContent() {
                 </div>
                 <input type="file" id="cc-file-input" accept=".pdf,.doc,.docx,.txt" style="display:none" onchange="handleCcFileSelect(this.files)">
               </div>
+            </div>
+
+            <div style="margin-top:12px">
+              <label class="cc-check" style="font-size:13.5px;color:var(--navy);font-weight:600">
+                <input type="checkbox" id="cc-upload-auto-gen">
+                Automatically plan &amp; generate animated course videos (multiple short videos) upon upload
+              </label>
             </div>
 
             <div style="display:flex;gap:12px;align-items:center;margin-top:16px;">
@@ -253,9 +349,9 @@ function renderCreateContent() {
               <div class="cc-gen-type-content">
                 <div class="cc-gen-type-header">
                   <span class="cc-gen-type-icon">${Icons.video}</span>
-                  <span class="cc-gen-type-title">Training Video / Script</span>
+                  <span class="cc-gen-type-title">Animated Course Videos</span>
                 </div>
-                <div class="cc-gen-type-desc">AI writes trainer narration, key talking points, objections &amp; rebuttals, and renders narrated preview video.</div>
+                <div class="cc-gen-type-desc">AI plans structured modules and generates multiple short videos using vector animations, ElevenLabs narration, and lip-synced presenter.</div>
               </div>
             </label>
 
@@ -279,8 +375,8 @@ function renderCreateContent() {
           <div class="card-header">
             <div>
               <div class="cc-step-badge">Configuration</div>
-              <div class="card-title">Video / Script Module Configuration</div>
-              <div class="card-subtitle">Configure module topic, audience channel, and narration voice.</div>
+              <div class="card-title">Animated Course Video Configuration</div>
+              <div class="card-subtitle">AI will analyze the document, plan structured modules, and generate multiple short animated videos with ElevenLabs narration and presenter lip-sync.</div>
             </div>
           </div>
           <div class="card-body">
@@ -418,28 +514,147 @@ function renderCreateContent() {
 
           <!-- GENERATION PROGRESS DISPLAY -->
           <div id="cc-gen-progress-container" style="margin-top:20px;display:${isBusyGenerating ? 'block' : 'none'}">
-            <div class="cc-progress-card">
-              <div style="font-weight:700;color:var(--navy);font-size:14.5px;margin-bottom:12px;display:flex;align-items:center;gap:8px">
-                <span class="spinner spinner-sm"></span> Generating Content from ${escHtml(activeDoc?.filename || 'Document')}…
-              </div>
-              ${s.generatingVideo ? `
-                <div class="cc-progress-item">
-                  <div class="cc-progress-icon">${Icons.video}</div>
-                  <div class="cc-progress-text">
-                    <div style="font-weight:600">Training Video / Script</div>
-                    <div style="font-size:12.5px;color:var(--gray-500)">Drafting script, talking points, and queueing video render…</div>
+            <div class="cc-progress-card" style="background:linear-gradient(180deg, #f0f7ff 0%, #ffffff 100%);border:1.5px solid var(--blue-200);box-shadow:0 4px 16px rgba(0,94,168,0.06);padding:22px;border-radius:14px">
+              
+              <!-- Header -->
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap">
+                <div>
+                  <div style="font-weight:700;color:var(--navy);font-size:15.5px;display:flex;align-items:center;gap:10px">
+                    <span class="spinner spinner-sm" style="border-top-color:var(--blue)"></span>
+                    Generating Animated Course Content
+                    <span class="badge badge-blue" style="font-size:10.5px;font-weight:700;letter-spacing:0.5px">LIVE PIPELINE</span>
                   </div>
-                  <span class="spinner spinner-sm"></span>
+                  <div style="font-size:12.5px;color:var(--gray-600);margin-top:4px">
+                    Source: <strong>${escHtml(activeDoc?.filename || 'Document')}</strong>
+                    ${autoDetail.plan_title ? ` • <em>${escHtml(autoDetail.plan_title)}</em>` : ''}
+                  </div>
+                </div>
+                <div style="text-align:right">
+                  <span style="font-size:26px;font-weight:800;color:var(--blue);line-height:1">${autoPercent}%</span>
+                  <div style="font-size:11px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px">Overall Progress</div>
+                </div>
+              </div>
+
+              <!-- Animated Progress Bar -->
+              <div style="margin:16px 0 8px;background:var(--gray-200);border-radius:999px;height:10px;overflow:hidden;position:relative">
+                <div style="background:linear-gradient(90deg, #005ea8 0%, #0099ff 50%, #00d2ff 100%);height:100%;width:${autoPercent}%;border-radius:999px;transition:width 0.4s ease;box-shadow:0 0 10px rgba(0,153,255,0.4)"></div>
+              </div>
+
+              <!-- Current Activity Message -->
+              <div style="display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--navy);font-weight:600;margin-bottom:18px">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span style="color:var(--blue)">${Icons.sparkles}</span>
+                  <span>${escHtml(autoMsg)}</span>
+                </div>
+                <span style="font-size:11.5px;color:var(--gray-500);font-weight:500">Auto-refreshing every 2.5s</span>
+              </div>
+
+              <!-- 4-Stage Visual Stepper -->
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;margin-bottom:14px">
+                <div class="cc-stage-box ${stagePlanningClass}">
+                  <div class="cc-stage-num">${isPlanningDone ? Icons.check : '1'}</div>
+                  <div>
+                    <div style="font-size:12.5px;font-weight:700">1. Course Planning</div>
+                    <div style="font-size:11px;font-weight:500;opacity:0.85">Module syllabus &amp; topics</div>
+                  </div>
+                </div>
+
+                <div class="cc-stage-box ${stageScriptingClass}">
+                  <div class="cc-stage-num">${isScriptingDone ? Icons.check : '2'}</div>
+                  <div>
+                    <div style="font-size:12.5px;font-weight:700">2. Scripting Contracts</div>
+                    <div style="font-size:11px;font-weight:500;opacity:0.85">video.json &amp; audio.json</div>
+                  </div>
+                </div>
+
+                <div class="cc-stage-box ${stageVoiceClass}">
+                  <div class="cc-stage-num">${isVoiceDone ? Icons.check : '3'}</div>
+                  <div>
+                    <div style="font-size:12.5px;font-weight:700">3. Narration &amp; Lip-Sync</div>
+                    <div style="font-size:11px;font-weight:500;opacity:0.85">ElevenLabs &amp; Rhubarb</div>
+                  </div>
+                </div>
+
+                <div class="cc-stage-box ${stageDoneClass}">
+                  <div class="cc-stage-num">${isDoneState ? Icons.check : '4'}</div>
+                  <div>
+                    <div style="font-size:12.5px;font-weight:700">4. Ready / Review</div>
+                    <div style="font-size:11px;font-weight:500;opacity:0.85">Saved to Training Videos</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Individual Video Modules Breakdown (if planned) -->
+              ${plannedVideos.length > 0 ? `
+                <div style="margin-top:14px;background:var(--white);border:1px solid var(--gray-200);border-radius:var(--r-md);padding:14px 16px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+                    <div style="font-size:12.5px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:0.5px">
+                      Course Modules (${plannedVideosDone}/${plannedVideos.length} Ready)
+                    </div>
+                    <span style="font-size:11.5px;color:var(--gray-500)">Generated in parallel</span>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:6px">
+                    ${plannedVideos.map((v, idx) => {
+                      const isDone = v.status === 'succeeded' || v.status === 'needs_review';
+                      const isWorking = v.status === 'scripting';
+                      const isFailed = v.status === 'failed';
+                      const modInfo = (autoDetail.modules || []).find(m => m.video_id === v.video_id);
+                      const renderStatus = modInfo?.render_status;
+
+                      let badgeHtml = '';
+                      if (isDone) {
+                        badgeHtml = `<span class="badge badge-green" style="display:inline-flex;align-items:center;gap:4px">${Icons.check} Ready</span>`;
+                      } else if (isWorking) {
+                        badgeHtml = `<span class="badge badge-blue" style="display:inline-flex;align-items:center;gap:4px"><span class="spinner spinner-sm"></span> Writing Script</span>`;
+                      } else if (isFailed) {
+                        badgeHtml = `<span class="badge badge-rose">Failed</span>`;
+                      } else {
+                        badgeHtml = `<span class="badge badge-gray">Queued</span>`;
+                      }
+
+                      let renderSubtext = '';
+                      if (renderStatus === 'Processing') {
+                        renderSubtext = '<span style="color:var(--blue);font-weight:600;font-size:11.5px"> • Rendering animated MP4 preview...</span>';
+                      } else if (renderStatus === 'succeeded') {
+                        renderSubtext = '<span style="color:var(--emerald);font-weight:600;font-size:11.5px"> • MP4 Preview ready</span>';
+                      }
+
+                      return `
+                        <div class="cc-vid-live-item">
+                          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                            <span style="color:${isDone ? 'var(--emerald)' : (isWorking ? 'var(--blue)' : 'var(--gray-400)')}">
+                              ${Icons.video}
+                            </span>
+                            <div style="min-width:0">
+                              <div style="font-weight:600;color:var(--gray-900);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                                Video ${v.video_index || (idx + 1)}: ${escHtml(v.title || 'Course Module')}
+                              </div>
+                              <div style="font-size:11.5px;color:var(--gray-500)">
+                                ${v.duration_seconds ? Math.round(v.duration_seconds) + 's estimated duration' : 'Remotion vector animation + ElevenLabs audio'}
+                                ${renderSubtext}
+                              </div>
+                            </div>
+                          </div>
+                          <div style="flex-shrink:0">
+                            ${badgeHtml}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
                 </div>` : ''}
+
+              <!-- Question progress item if active -->
               ${s.generatingQuestions ? `
-                <div class="cc-progress-item">
+                <div class="cc-progress-item" style="margin-top:12px">
                   <div class="cc-progress-icon">${Icons.questions}</div>
                   <div class="cc-progress-text">
-                    <div style="font-weight:600">Questions</div>
-                    <div style="font-size:12.5px;color:var(--gray-500)">Writing assessment questions with answer rubrics and explanations…</div>
+                    <div style="font-weight:600">Generating Questions &amp; Rubrics</div>
+                    <div style="font-size:12px;color:var(--gray-500)">Creating MCQs, True/False and Scenario questions with answer explanations…</div>
                   </div>
                   <span class="spinner spinner-sm"></span>
                 </div>` : ''}
+
             </div>
           </div>
 
@@ -447,29 +662,51 @@ function renderCreateContent() {
           <div id="cc-results-container" style="margin-top:20px">
             <!-- Video Result -->
             ${s.videoResult ? `
-              <div class="card cc-result-card success" style="margin-bottom:16px">
-                <div class="card-header">
+              <div class="card cc-result-card success" style="margin-bottom:16px;border:1.5px solid #86efac;box-shadow:0 4px 16px rgba(22,163,74,0.08)">
+                <div class="card-header" style="background:#f0fdf4;border-bottom:1px solid #bbf7d0">
                   <div>
-                    <div class="card-title" style="display:flex;align-items:center;gap:8px">
-                      <span style="color:var(--emerald)">${Icons.checkCircle}</span> Training Video / Script Generated
+                    <div class="card-title" style="display:flex;align-items:center;gap:8px;color:#166534">
+                      <span style="color:var(--emerald)">${Icons.checkCircle}</span> Animated Course Generated Successfully
                     </div>
-                    <div class="card-subtitle">${escHtml(s.videoResult.title)} — Saved as <strong>Needs Review</strong> in Training Videos</div>
+                    <div class="card-subtitle" style="color:#15803d">
+                      ${escHtml(s.videoResult.title || activeDoc?.filename || 'Course Videos')} — ${s.videoResult.count || (s.videoResult.modules || []).length} animated short videos ready
+                    </div>
                   </div>
                   <button class="btn btn-primary btn-sm" onclick="renderAdmin('videos')">View in Training Videos →</button>
                 </div>
                 <div class="card-body">
-                  <div class="cc-section-title">Objective</div>
-                  <p class="cc-text">${escHtml(s.videoResult.objective || '—')}</p>
-                  
-                  <div class="cc-section-title">Key Talking Points</div>
-                  <ul class="cc-list">
-                    ${(s.videoResult.talking_points || []).map(tp => `<li>${escHtml(tp)}</li>`).join('')}
-                  </ul>
-
-                  <details class="cc-details">
-                    <summary>View Narration Script &amp; Summary Notes</summary>
-                    <div class="cc-script">${escHtml(s.videoResult.script || '')}</div>
-                  </details>
+                  <p class="cc-text" style="margin-bottom:12px;color:var(--gray-700)">
+                    Each module has been created with Remotion vector animation (<code>video.json</code>), ElevenLabs voice narration (<code>audio.json</code>), and 2D presenter lip sync:
+                  </p>
+                  ${(s.videoResult.modules && s.videoResult.modules.length > 0) ? `
+                    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
+                      ${s.videoResult.modules.map((m, idx) => `
+                        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--white);border:1px solid var(--gray-200);border-radius:var(--r-sm)">
+                          <div style="display:flex;align-items:center;gap:10px">
+                            <span style="color:var(--emerald)">${Icons.checkCircle}</span>
+                            <div>
+                              <div style="font-weight:600;font-size:13.5px">Video ${m.video || (idx + 1)}: ${escHtml(m.title)}</div>
+                              <div style="font-size:11.5px;color:var(--gray-500)">
+                                Status: <span class="badge badge-green" style="font-size:11px">Needs Review</span>
+                                ${m.render_status ? ` • Render: <strong>${escHtml(m.render_status)}</strong>` : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <div style="display:flex;align-items:center;gap:8px">
+                            ${m.preview_video_url ? `
+                              <a href="${m.preview_video_url}" target="_blank" class="btn btn-secondary btn-sm" style="display:inline-flex;align-items:center;gap:4px">
+                                ${Icons.play} Preview
+                              </a>
+                            ` : ''}
+                            <button class="btn btn-ghost btn-sm" onclick="renderAdmin('videos')">Inspect →</button>
+                          </div>
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+                  <div style="font-size:12.5px;color:var(--gray-500)">
+                    You can assign these videos to sales trainees from the <strong>Assignments</strong> section or review scripts in <strong>Training Videos</strong>.
+                  </div>
                 </div>
               </div>` : ''}
 
@@ -655,6 +892,7 @@ function toggleGenType(type) {
 function switchSourceDocument(docId) {
   if (!docId) return;
   window._ccState.selectedDocId = parseInt(docId);
+  _checkedInitialStatus = false;
   renderCreateContent();
   toast('Source document switched', 'info');
 }
@@ -690,7 +928,8 @@ async function handleCcUpload() {
   formData.append('product_type', $('#cc-product-type')?.value || 'Term Insurance');
   formData.append('category', $('#cc-category')?.value || 'Product Training');
   formData.append('channel', channels.join(', '));
-  formData.append('auto_generate', 'false');
+  const autoGen = $('#cc-upload-auto-gen')?.checked ? 'true' : 'false';
+  formData.append('auto_generate', autoGen);
 
   const instructions = ($('#cc-upload-instructions')?.value || '').trim();
   if (instructions) {
@@ -704,6 +943,10 @@ async function handleCcUpload() {
     s.uploadSuccess = `"${res.filename || s.selectedFile.name}" processed successfully and ready for AI generation.`;
     s.selectedFile = null;
     toast('Document uploaded and processed', 'success');
+    if (autoGen === 'true' && res.policy_id) {
+      toast('Starting course planning and video generation in background...', 'success');
+      startCourseProgressPolling(res.policy_id);
+    }
   } catch (err) {
     s.uploadError = err.message || 'Upload failed. Please check the file and try again.';
     toast('Upload failed: ' + s.uploadError, 'error');
@@ -782,20 +1025,28 @@ async function executeGeneration(onlyTypes = null) {
   const tasks = [];
 
   if (doVideo && videoPayload) {
+    s.activeGenPolicyId = videoPayload.policy_id;
+    s.generatingVideo = true;
+    s.videoResult = null;
     tasks.push(
-      api('/content/module', {
-        method: 'POST',
-        body: JSON.stringify(videoPayload),
-      })
+      (videoPayload.policy_id
+        ? api(`/admin/policies/${videoPayload.policy_id}/regenerate-modules`, {
+            method: 'POST',
+            body: JSON.stringify({ modules: 6, channel: videoPayload.channel }),
+          })
+        : api('/content/module', {
+            method: 'POST',
+            body: JSON.stringify(videoPayload),
+          })
+      )
       .then(res => {
-        s.videoResult = res;
-        toast('Training video module generated', 'success');
+        toast('Animated course generation started', 'success');
+        startCourseProgressPolling(videoPayload.policy_id);
       })
       .catch(err => {
-        s.videoError = err.message || 'Video generation failed';
-      })
-      .finally(() => {
+        s.videoError = err.message || 'Course generation failed';
         s.generatingVideo = false;
+        renderCreateContent();
       })
     );
   }

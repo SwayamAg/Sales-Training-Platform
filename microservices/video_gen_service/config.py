@@ -69,14 +69,14 @@ class Settings(BaseSettings):
     reviewer_api_key: str = ""
     llm_effort: str = "high"  # anthropic only: low | medium | high | xhigh | max
     llm_max_tokens: int = 32000
-    # Local Ollama context window for the agents. Ollama's default (a few thousand tokens) silently cuts
-    # the planner's whole-document prompt; 16384 fits a 12-page brochure. More context needs more VRAM.
-    ollama_num_ctx: int = 16384
-    planner_max_chars: int = 60000  # how much of the document the planner reads in one prompt
+    # Local Ollama context window for the agents. 8192 fits comfortably in GPU VRAM (8GB)
+    # without spilling into slow CPU memory, keeping generation fast and responsive.
+    ollama_num_ctx: int = 8192
+    planner_max_chars: int = 24000  # document text limit for the planner prompt
     # Course shape and pacing
-    max_modules: int = 8
-    max_videos_per_module: int = 4
-    max_videos: int = 20
+    max_modules: int = 4
+    max_videos_per_module: int = 3
+    max_videos: int = 8
     min_video_seconds: int = 30
     max_video_seconds: int = 120
     words_per_second: float = 2.5  # the narrator's planned pace ('moderate')

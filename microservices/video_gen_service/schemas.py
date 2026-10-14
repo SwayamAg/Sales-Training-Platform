@@ -113,8 +113,7 @@ class CourseRequest(BaseModel):
     policy_id: Optional[int] = None
     policy_title: Optional[str] = None
     channel: str = "All"
-    # llm (default): generation only by a model (local Ollama or an API), the video fails if none works;
-    # auto: models first, offline template if a model is unavailable; template: offline only (tests, demos)
-    engine: Literal["auto", "llm", "template"] = "llm"
+    # auto (default): models first, offline template if a model is unavailable; template: offline only (tests, demos)
+    engine: Literal["auto", "llm", "template"] = "auto"
     plan_only: bool = False  # stop after planning; POST /courses/{id}/scripts to continue
     max_videos: Optional[int] = Field(None, ge=1, le=20)

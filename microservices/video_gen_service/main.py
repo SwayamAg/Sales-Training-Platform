@@ -188,8 +188,9 @@ async def generate_script(payload: ScriptRequest, request: Request):
     except NotGrounded as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except llm.LLMUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"The AI service could not draft the module: {exc}. "
-                                                    "Use engine 'auto' or 'template' to generate offline.")
+        raise HTTPException(status_code=503, detail=f"AI model error: {exc}")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"AI draft rejected: {exc}")
     doc_title = payload.policy_title or meta.get("title") or "this policy"
     package = build_package(module, doc_title, payload)
     accepted = None

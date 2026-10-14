@@ -76,7 +76,7 @@ class CourseEngine:
             title = request.get("policy_title") or meta.get("title") or "Training course"
             if not (resume and course.get("plan")):
                 self.store.update_course(course_id, status="planning")
-                plan, engine, warnings = await planner.plan_course(title, structure, chunks, request.get("engine", "llm"),
+                plan, engine, warnings = await planner.plan_course(title, structure, chunks, request.get("engine", "auto"),
                                                                     request.get("max_videos"))
                 plan_dict = plan.model_dump()
                 self.store.update_course(course_id, plan=plan_dict, engine=engine, title=plan.title, warnings=warnings)

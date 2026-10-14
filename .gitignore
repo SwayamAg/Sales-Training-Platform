@@ -88,6 +88,7 @@ uploads/
 
 # Local credentials (see pass.txt)
 pass.txt
+passkey.txt
 
 # Local writing guide (not part of the project)
 README_Skill.md
