@@ -1,6 +1,10 @@
 # Canara HSBC Life — Sales Training Platform
 
-AI-assisted training portal that turns insurance policy documents into training modules, tests and live-call practice for bancassurance sales teams.
+AI-assisted training platform that turns an insurance policy brochure into a narrated video course, a reviewed question bank, proctored tests and AI live-call practice for bancassurance sales teams. Built with FastAPI microservices, LLM agents (Ollama / OpenAI / Anthropic), hybrid RAG search, ElevenLabs narration and Remotion video rendering.
+
+![Demo](Demo.gif)
+
+*Demo GIF coming soon.*
 
 ![Learner dashboard](docs/screenshots/learner-dashboard.png)
 
@@ -18,10 +22,11 @@ Trainers upload a policy brochure. The platform parses and indexes it, then LLM 
 
 ## Business Impact
 
-- Cuts the time to turn a new product brochure into ready-to-use training content
-- Puts tests and practice leads in front of exactly the learners who need them
-- Gives learners a safe place to rehearse objection handling before real calls
-- Shows managers where each channel and each learner is weak, down to individual questions
+- **Brochure to training in one flow:** one uploaded PDF produces the video course, the question bank and the tests, instead of each being written by hand
+- **Grounded content:** questions and scripts come from the document itself, with page citations, and every video script is checked against it for up to 3 review rounds
+- **Right people, right test:** tests, videos and practice leads go to a channel, a team or named learners
+- **Safe rehearsal:** learners practise objection handling with an AI customer and get a scorecard before real calls
+- **Visible gaps:** managers see pass rates by channel and the most-failed questions, down to each learner
 
 ## Key Features
 
@@ -41,32 +46,20 @@ Trainers upload a policy brochure. The platform parses and indexes it, then LLM 
 
 ```mermaid
 flowchart LR
-    A[Admin browser] --> GW[API gateway :8000<br/>microservices/gateway]
-    L[Learner browser] --> GW
-    GW -->|login, users, tokens| AUTH[core-auth-service :8001]
-    GW -->|questions, tests| MCQ[mcq-gen-service :8003]
-    GW -->|modules, renders, /generated| VID[video-gen-service :8004]
-    GW -->|tests, attempts, proctoring| AE[assessment-engine :8005]
-    GW -->|leads, live call, voice| RP[roleplay-service :8006]
-    GW -->|reports, phases, leaderboard| AN[analytics-service :8007]
-    AN --> AE
-    AN --> RP
-    RP --> RPDB[(roleplay.db)]
-    AE --> AEDB[(assessment.db)]
-    GW -->|everything else, frontend| MONO[Monolith :8010<br/>backend/]
-    MCQ --> PDF[pdf-service :8002<br/>chunks]
-    VID --> PDF
-    GW --> PDF
-    MONO --> DB[(SQLite<br/>training.db)]
-    MCQ --> LLM[Ollama LLM]
-    VID --> LLM
-    VID --> ENG[vector-anim-engine<br/>Remotion, Node]
-    VID --> TTS[ElevenLabs TTS<br/>or edge-tts]
-    VID --> RH[Rhubarb Lip Sync]
-    VID --> GEN[/OUTPUT/ MP4s and scripts/]
+    U[Admin / Learner browser] --> GW[API gateway]
+    GW --> AUTH[Auth service]
+    GW --> PDF[PDF service<br/>parse, OCR, hybrid search]
+    GW --> MCQ[Question service]
+    GW --> VID[Video service<br/>planner, writer, reviewer]
+    GW --> AE[Assessment engine<br/>tests, proctoring]
+    GW --> RP[Roleplay service<br/>AI customer calls]
+    GW --> AN[Analytics service<br/>reports, coaching]
+    GW --> CORE[Core app<br/>users, teams, content]
+    MCQ & VID --> LLM[LLM: Ollama / OpenAI / Anthropic]
+    VID --> MP4[Narrated MP4<br/>ElevenLabs + Remotion + lip-sync]
 ```
 
-The platform is moving from one FastAPI app to services (plan and status in [TO-Debug.md](TO-Debug.md)). The browser talks only to the **gateway**, which serves the unchanged frontend: the question bank, video work, tests (papers, grading, proctoring), lead practice calls and reports go to their services; sign-in and tokens go to core-auth-service; everything else (users, teams, policies, content) still goes to the monolith. Questions and video scripts are generated from the uploaded document itself (hybrid search over its chunks, with page citations); when the LLM is unreachable they are built from the document's own facts instead, and the live call, reports and coaching use built-in fallbacks.
+The platform is partway through moving from one FastAPI app to services. The browser talks only to the **gateway**, which serves the unchanged frontend: the question bank, video work, tests (papers, grading, proctoring), lead practice calls and reports go to their services; sign-in and tokens go to core-auth-service; everything else (users, teams, policies, content) still goes to the monolith. Questions and video scripts are generated from the uploaded document itself (hybrid search over its chunks, with page citations); when the LLM is unreachable they are built from the document's own facts instead, and the live call, reports and coaching use built-in fallbacks.
 
 ## Tech Stack
 
@@ -134,11 +127,14 @@ The video pipeline in detail, with its review loop and settings: [Video_Gen.md](
 ├── docs/screenshots/      # images used in this README
 ├── Navigate.md            # user guide for admins and learners
 ├── Video_Gen.md           # the video engine: plan, pipeline, settings and status
-├── TO-Debug.md            # what is left: owner actions, open items, test commands
+├── start.py / start.bat   # one-command launcher: starts every service, opens the browser, Ctrl+C stops all
+├── run.bat / dev.bat      # Windows: each service in its own window (dev.bat adds auto-reload)
+├── run.sh                 # the same for macOS / Linux
 ├── pass.txt               # login credentials (local only, git-ignored)
 ├── uploads/               # uploaded PDFs (git-ignored)
 ├── OUTPUT/                # everything newly generated: MP4s, scripts, TTS cache (git-ignored; served at /generated/)
 ├── generated/             # older renders, still served at /generated/ (git-ignored)
+├── gateway.db             # the gateway's own SQLite store
 └── training.db            # SQLite database (git-ignored)
 ```
 
@@ -146,75 +142,13 @@ The video pipeline in detail, with its review loop and settings: [Video_Gen.md](
 
 ```bash
 python -m pip install -r backend/requirements.txt
-cd vector-anim-engine/vector-anim-engine && npm install && cd ../..   # the animation engine (needs Node.js)
+cd vector-anim-engine/vector-anim-engine && npm install && cd ../..   # animation engine (Node.js)
+python start.py                                                     # starts every service, opens the browser
 ```
 
-For narrated videos with the presenter, unzip **Rhubarb Lip Sync** (`Rhubarb-Lip-Sync-1.14.0-Windows.zip` or `-Linux.zip` from https://github.com/DanielSWolf/rhubarb-lip-sync/releases) into `tools/`. See [presenter/README.md](microservices/video_gen_service/presenter/README.md).
+Sign in at http://127.0.0.1:8000 with an account from `pass.txt` (git-ignored; ask the project owner). Tests: `python -m pytest backend/tests` plus one suite per service; `python scripts/ui_smoke.py` checks the real UI in a browser.
 
-On Windows run **`run.bat`**: it starts the seven services and the monolith in their own windows and the gateway in the current one. Open http://127.0.0.1:8000 and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). `dev.bat` does the same with auto-reload.
-
-To start them by hand, run each in its own terminal:
-
-```bash
-python -m uvicorn microservices.core_auth_service.main:app --port 8001
-python -m uvicorn microservices.pdf_service.main:app --port 8002
-python -m uvicorn microservices.mcq_gen_service.main:app --port 8003
-python -m uvicorn microservices.video_gen_service.main:app --port 8004
-python -m uvicorn microservices.assessment_engine.main:app --port 8005
-python -m uvicorn microservices.roleplay_service.main:app --port 8006
-python -m uvicorn microservices.analytics_service.main:app --port 8007
-python -m uvicorn backend.main:app --port 8010
-python -m uvicorn microservices.gateway.main:app --port 8000
-```
-
-On first start the services copy their data out of `training.db` once (question banks into mcq-gen-service, tests and attempts into assessment-engine, leads and calls into roleplay-service); `training.db` itself is only read for that. A brand-new install gets its first passwords in the git-ignored `seed_credentials.txt`. Gateway health: http://127.0.0.1:8000/gateway/health.
-
-Optional settings go in a `.env` file at the project root. Shared ones use the `TRAINING_` prefix; video-gen-service also reads `VIDEO_*` (all of them are in `microservices/video_gen_service/config.py`):
-
-| Variable | Purpose |
-|---|---|
-| `TRAINING_OLLAMA_MODE` | `local` or `cloud` |
-| `TRAINING_OLLAMA_MODEL` | model name, e.g. `llama3.2` |
-| `TRAINING_LOCAL_OLLAMA_ENDPOINT` / `TRAINING_OLLAMA_ENDPOINT` | LLM endpoints |
-| `TRAINING_OLLAMA_API_KEY` | key for the cloud endpoint |
-| `TRAINING_ELEVENLABS_API_KEY` | narration voice. When set, ElevenLabs is the only voice (re-read on every render); when not, the free edge-tts voices narrate |
-| `VIDEO_ELEVENLABS_VOICE_ID` | ElevenLabs voice (empty: a female voice from the account is picked) |
-| `VIDEO_PRESENTER` / `VIDEO_NARRATE_SCRIPTS` | `false` turns the presenter or the narration off |
-| `VIDEO_{PLANNER,SCRIPT,REVIEWER}_{PROVIDER,MODEL,API_KEY}` | the model for each video agent role |
-| `TRAINING_AUTH_SECRET` | token signing key (auto-generated into `.auth_secret` if unset) |
-
-To host the frontend separately, run `frontend\serve.bat` and open http://127.0.0.1:5500. It calls the API on port 8000; change `frontend/config.js` if yours differs.
-
-## Tests
-
-```bash
-python -m pytest backend/tests                                   # monolith regression suite (on a copy of training.db)
-python -m pytest microservices/gateway/test_gateway.py           # whole stack through the gateway, in-process
-python -m pytest microservices/core_auth_service/test_service.py
-python -m pytest microservices/pdf_service/test_service.py
-python -m pytest microservices/mcq_gen_service/test_service.py
-python -m pytest microservices/video_gen_service/test_service.py
-python -m pytest microservices/video_gen_service/test_presenter.py   # narration, lip-sync, presenter, compose
-python -m pytest microservices/assessment_engine/test_service.py
-python -m pytest microservices/roleplay_service/test_service.py
-python -m pytest microservices/analytics_service/test_service.py
-```
-
-All run offline on temporary storage, never modify `training.db` and never call ElevenLabs. `test_gateway.py` also checks that every API call in `frontend/*.js` still reaches a working handler.
-
-Browser check of the real UI (starts the whole stack on copies of the data, logs in as an admin and a learner, opens every page):
-
-```bash
-python scripts/ui_smoke.py
-```
-
-Run the files one per command: the backend reads its settings once per process.
-
-Render one script to a narrated MP4 with the presenter, without starting any server:
-
-```bash
-python scripts/render_scripts.py Sample_video.json --out OUTPUT/sample-presenter.mp4 --force
-```
+Manual start, Rhubarb Lip Sync for the presenter, `.env` settings and every test command: [docs/setup.md](docs/setup.md).
 
 ## API Overview
 
@@ -263,7 +197,6 @@ POST /api/assessments/submit
 - Without a reachable Ollama endpoint, questions and modules are built from the document's facts (no AI wording); a document with no usable facts is refused rather than padded.
 - Video rendering runs in a background worker, about 1 minute for a 45 s video (engine draw, lip-sync and compose). Narration needs internet (ElevenLabs or edge-tts), else Windows voices, else the video is silent and says so.
 - The presenter's artwork is an original placeholder; lip-sync is believable cartoon movement, not phoneme-perfect.
-- Known open bugs and data clean-up are tracked in [TO-Debug.md](TO-Debug.md).
 
 ## Future Improvements
 
@@ -272,12 +205,15 @@ POST /api/assessments/submit
 - PostgreSQL + pgvector, and Redis for the render queue
 - A video generation API for scene footage, and narration and video review gates (see [Video_Gen.md](Video_Gen.md))
 - Live microphone waveform during calls
-- Browser (UI) tests on top of the API suites
 - Docker image for one-command setup
 
 ## Author
 
-**Swayam Agarwal** — [GitHub @SwayamAg](https://github.com/SwayamAg)
+**Swayam Agarwal**
+
+- LinkedIn: [linkedin.com/in/swayam-agarwal](https://www.linkedin.com/in/swayam-agarwal/)
+- GitHub: [@SwayamAg](https://github.com/SwayamAg)
+- Email: [swayamagarwal19@gmail.com](mailto:swayamagarwal19@gmail.com)
 
 ## License
 
