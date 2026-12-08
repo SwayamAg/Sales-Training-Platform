@@ -121,7 +121,7 @@ def policy_videos(policy_id: int, db: Session = Depends(get_db)) -> list[dict]:
             "id": a.id,
             "title": a.title,
             "chapter": a.chapter,
-            "video_type": body.get("video_type", "remedial" if "remedial" in (a.title or "").lower() else "regular"),
+            "video_type": body.get("video_type") or ("remedial" if "remedial" in (a.title or "").lower() else "regular"),
             "remedial_topic": body.get("remedial_topic") or (a.title if "remedial" in (a.title or "").lower() else None)
         })
     return out

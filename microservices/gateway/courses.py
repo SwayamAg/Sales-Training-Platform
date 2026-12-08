@@ -32,6 +32,8 @@ def _package(course: Dict[str, Any], video: Dict[str, Any], script: Dict[str, An
         "video_index": video["video_index"],
         "course_id": course["id"],
         "video_id": video["video_id"],
+        "video_type": video.get("video_type") or script.get("video_type") or script["plan_entry"].get("video_type", "regular"),
+        "remedial_topic": video.get("remedial_topic") or script.get("remedial_topic") or script["plan_entry"].get("remedial_topic"),
         "policy_title": policy_title,
         "keywords": video["keywords"],
         "learning_objective": next((m.get("objective") for m in course["plan"]["modules"]
