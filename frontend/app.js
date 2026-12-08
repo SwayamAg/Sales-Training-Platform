@@ -306,6 +306,15 @@ function statusBadge(status, text) {
   return `<span class="badge ${map[status] || 'badge-gray'}">${text || status}</span>`;
 }
 
+function isLeadPracticeUnlocked(phases = null) {
+  if (App.user && App.user.role === 'admin') return true;
+  const p = phases || App.phases || null;
+  if (p && p.phase3 && typeof p.phase3.unlocked === 'boolean') return p.phase3.unlocked;
+  if (p && p.phase2 && typeof p.phase2.complete === 'boolean') return p.phase2.complete;
+  const attempts = (App.data?.attempts || []).filter(a => a.user_id === App.user?.id && a.attempt_type === 'assessment');
+  return attempts.some(a => attemptPassed(a));
+}
+
 // ── Sidebar Builder ───────────────────────────────────────
 function buildSidebar(items, section, onNav, footerUser, phases = null) {
   const logoHtml = `
@@ -322,6 +331,7 @@ function buildSidebar(items, section, onNav, footerUser, phases = null) {
 
   let navHtml = '<nav class="sidebar-nav">';
   let lastGroup = null;
+  const leadsLocked = footerUser.role !== 'admin' && !isLeadPracticeUnlocked(phases);
   items.forEach(item => {
     if (item.group !== lastGroup) {
       if (lastGroup !== null) navHtml += '</div>';
@@ -329,13 +339,17 @@ function buildSidebar(items, section, onNav, footerUser, phases = null) {
       lastGroup = item.group;
     }
     
-    const badgeHtml = item.badge ? `<span class="nav-badge">${item.badge}</span>` : '';
+    const isLocked = item.id === 'leads' && leadsLocked;
+    const badgeHtml = isLocked
+      ? `<span class="nav-badge" style="background:rgba(148,163,184,0.18);color:var(--gray-400);display:inline-flex;align-items:center;padding:2px 6px;" title="Pass an assessment test to unlock">${Icons.lock}</span>`
+      : (item.badge ? `<span class="nav-badge">${item.badge}</span>` : '');
     
     const isWorkflowItem = item.group === 'Training modules';
     navHtml += `
       <div class="nav-item ${section === item.id ? 'active' : ''} ${isWorkflowItem ? 'workflow-item' : ''}" 
            onclick="${onNav}('${item.id}')"
-           style="cursor:pointer">
+           title="${isLocked ? 'Pass an assessment test to unlock Lead Practice' : ''}"
+           style="cursor:pointer${isLocked ? ';opacity:0.65' : ''}">
         ${item.icon} <span>${item.label}</span>${badgeHtml}
       </div>`;
   });
@@ -367,12 +381,12 @@ function renderAdmin(section) {
     { group: 'Main', id: 'dashboard', label: 'Admin Dashboard', icon: Icons.dashboard },
     { group: 'Training modules', id: 'upload', label: 'Create Content', icon: Icons.upload },
     { group: 'Training modules', id: 'videos', label: 'Training Videos', icon: Icons.video, badge: pendingVideos || '' },
-    { group: 'Training modules', id: 'questions', label: 'Question Bank', icon: Icons.questions },
+    { group: 'Training modules', id: 'questions', label: 'Question Validation', icon: Icons.questions },
     { group: 'Training modules', id: 'tests', label: 'Test Management', icon: Icons.test },
     { group: 'Training modules', id: 'leads', label: 'Leads', icon: Icons.leads },
     { group: 'Analytics', id: 'reports', label: 'Reports', icon: Icons.reports },
     { group: 'Analytics', id: 'users', label: 'User Management', icon: Icons.users },
-    { group: 'Analytics', id: 'teams', label: 'Teams Management', icon: Icons.users },
+    { group: 'Analytics', id: 'teams', label: 'Sales Management', icon: Icons.users },
   ];
 
   const pageTitles = {
@@ -380,11 +394,11 @@ function renderAdmin(section) {
     upload: ['Create Content', 'Upload documents, generate modules, write questions and build tests'],
     videos: ['Training Videos', 'Review and publish AI-generated training videos'],
     tests: ['Test Management', 'Create and configure assessments'],
-    questions: ['Question Bank', 'Review AI-generated questions by channel'],
+    questions: ['Question Validation', 'Review AI-generated questions by channel'],
     reports: ['Reports & Analytics', 'Learner performance and channel analytics'],
     leads: ['Lead Management', 'View and manage enriched lead pool'],
     users: ['User Management', 'Onboard and manage sales team members'],
-    teams: ['Teams Management', 'Create and manage sales teams'],
+    teams: ['Sales Management', 'Create and manage sales campaigns'],
   };
 
   const [title, subtitle] = pageTitles[App.adminSection] || ['Dashboard', ''];
@@ -536,7 +550,7 @@ function renderAdminDashboard() {
           <div style="display:flex;flex-direction:column;gap:10px">
             ${[
               ['1', 'Upload PDF', "Go to 'Upload PDF' — upload policy document with channel tag"],
-              ['2', 'Review Questions', "Check 'Question Bank' — approve AI-generated questions"],
+              ['2', 'Review Questions', "Check 'Question Validation' — approve AI-generated questions"],
               ['3', 'Approve Videos', "Go to 'Video Approval' — review and publish videos"],
               ['4', 'Create Test', "Use 'Test Management' — configure active window & duration"],
               ['5', 'Monitor Progress', "Check 'Reports' — track learner performance by channel"],
@@ -1446,7 +1460,7 @@ function renderLeads() {
       <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
         <div>
           <div class="card-title">Lead Pool</div>
-          <div class="card-subtitle">Select leads to assign to teams/staff</div>
+          <div class="card-subtitle">Select leads to assign to sales campaigns/staff</div>
         </div>
         <div style="display:flex;gap:12px">
           <button class="btn btn-secondary" onclick="openBulkUploadCSV()">Bulk Upload CSV</button>
@@ -1672,13 +1686,14 @@ async function renderSales(section) {
   try {
     phases = await api(`/users/${App.user.id}/phases`);
   } catch(e) {}
+  App.phases = phases;
 
   const navItems = [
     { group: 'My Journey', id: 'dashboard', label: 'My Dashboard', icon: Icons.dashboard },
     { group: 'My Journey', id: 'learning', label: 'Training Videos', icon: Icons.video },
     { group: 'My Journey', id: 'assessments', label: 'Assessments', icon: Icons.test },
-    { group: 'My Journey', id: 'leads', label: 'Lead Practice', icon: Icons.target },
     { group: 'My Journey', id: 'roleplay', label: 'Roleplay', icon: Icons.mic },
+    { group: 'Leads', id: 'leads', label: 'Lead Practice', icon: Icons.target },
     { group: 'My Progress', id: 'insights', label: 'My Insights', icon: Icons.reports }
   ];
 
@@ -1713,7 +1728,7 @@ async function renderSales(section) {
     dashboard: () => renderSalesDashboard(phases),
     learning: renderLearning,
     assessments: renderAssessments,
-    leads: renderLeadPractice,
+    leads: () => renderLeadPractice(phases),
     roleplay: renderRoleplayPortal,
     insights: () => renderSalesInsights(phases),
   };
@@ -1858,10 +1873,11 @@ async function renderSalesDashboard(phases = null) {
   const attempts = App.data.attempts.filter(a => a.user_id === App.user.id && a.attempt_type === 'assessment');
 
   // ── Phase steps data ──────────────────────────────────────
+  const leadsUnlocked = isLeadPracticeUnlocked(phases);
   const phaseData = [
     { label: 'Phase 1', sub: 'Watch Videos', icon: Icons.video, done: phases.phase1.complete, active: true, locked: false, detail: `${phases.phase1.watched}/${phases.phase1.total} watched` },
     { label: 'Phase 2', sub: 'Assessments', icon: Icons.test, done: phases.phase2.complete, active: true, locked: false, detail: phases.phase2.complete ? 'Passed' : `Best: ${(phases.phase2.best_score || 0).toFixed(0)}%` },
-    { label: 'Phase 3', sub: 'Lead Practice', icon: Icons.target, done: phases.phase3.complete, active: true, locked: false, detail: 'Sales Simulation' },
+    { label: 'Phase 3', sub: 'Lead Practice', icon: Icons.target, done: phases.phase3.complete, active: leadsUnlocked, locked: !leadsUnlocked, detail: leadsUnlocked ? 'Sales Simulation' : 'Pass a test to unlock' },
   ];
 
   // ── Active Learning Hub: data-driven "next action" ────────
@@ -3429,7 +3445,21 @@ function showAttemptHistory(assessmentId) {
 // ── Sales: Lead Practice ──────────────────────────────────
 let _currentPracticeLeads = [];
 
-async function renderLeadPractice() {
+async function renderLeadPractice(phases = null) {
+  if (!isLeadPracticeUnlocked(phases)) {
+    $('#main-content').innerHTML = `
+      <div class="card" style="max-width:560px;margin:40px auto;text-align:center;padding:48px 32px;">
+        <div style="width:64px;height:64px;border-radius:50%;background:var(--gray-100);color:var(--gray-500);display:flex;align-items:center;justify-content:center;margin:0 auto 20px;">
+          ${Icons.lock}
+        </div>
+        <div style="font-size:20px;font-weight:700;color:var(--navy-700);margin-bottom:8px;">Lead Practice is Locked</div>
+        <div style="font-size:14px;color:var(--gray-500);line-height:1.6;margin-bottom:24px;">
+          Pass an assessment test first to unlock Lead Practice and start practicing with real lead profiles.
+        </div>
+        <button class="btn btn-primary" onclick="renderSales('assessments')">Go to Assessments</button>
+      </div>`;
+    return;
+  }
   $('#main-content').innerHTML = `<div style="text-align:center;padding:60px"><div class="spinner"></div><p style="margin-top:16px;color:var(--gray-500)">Loading practice leads…</p></div>`;
   try {
     _currentPracticeLeads = await api(`/leads/practice?count=5&user_id=${App.user.id}`);
@@ -3608,7 +3638,10 @@ function renderRoleplayUI() {
                         <div style="width:10px; height:10px; background:#4ade80; border-radius:50%; animation:pulse 2s infinite;"></div>
                         <span style="font-size:13px; font-weight:700; color:var(--navy-700); text-transform:uppercase; letter-spacing:1px;">Live Call</span>
                     </div>
-                    <div id="rp-call-timer" style="font-size:14px; font-weight:600; color:var(--gray-500); font-variant-numeric:tabular-nums; background:var(--gray-100); padding:4px 14px; border-radius:20px;">00:00</div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <div id="rp-word-count" style="font-size:12px; font-weight:600; color:var(--amber); background:#fffbeb; border:1px solid #fde68a; padding:4px 12px; border-radius:20px;" title="Minimum 100 words required for AI assessment">0 / 100 words</div>
+                        <div id="rp-call-timer" style="font-size:14px; font-weight:600; color:var(--gray-500); font-variant-numeric:tabular-nums; background:var(--gray-100); padding:4px 14px; border-radius:20px;">00:00</div>
+                    </div>
                 </div>
                 
                 <!-- Avatar & Soundwave -->
@@ -3835,8 +3868,34 @@ function toggleRoleplayMic() {
     }
 }
 
+const ROLEPLAY_MIN_WORDS = 100;
+
+function countRoleplayAgentWords(history) {
+    return (history || [])
+        .filter(m => m.role === 'agent' || m.role === 'trainee')
+        .reduce((sum, m) => sum + ((m.content || '').trim().split(/\s+/).filter(Boolean).length), 0);
+}
+
+function updateRoleplayWordBadge() {
+    const el = document.getElementById('rp-word-count');
+    if (!el) return;
+    const words = countRoleplayAgentWords(_roleplayState.history);
+    if (words >= ROLEPLAY_MIN_WORDS) {
+        el.textContent = `${words} words · Ready for assessment`;
+        el.style.color = '#059669';
+        el.style.background = '#ecfdf5';
+        el.style.borderColor = '#a7f3d0';
+    } else {
+        el.textContent = `${words} / ${ROLEPLAY_MIN_WORDS} words`;
+        el.style.color = '#b45309';
+        el.style.background = '#fffbeb';
+        el.style.borderColor = '#fde68a';
+    }
+}
+
 function appendMessageToTranscript(role, text, isStreaming = false) {
     _roleplayState.history.push({ role, content: text });
+    updateRoleplayWordBadge();
     
     const isCustomer = role === 'customer';
     const name = isCustomer ? _roleplayState.lead.name.split(' ')[0] : 'You';
@@ -4037,14 +4096,15 @@ async function endRoleplay() {
         clearInterval(_roleplayState.timerInterval);
     }
     
-    if (_roleplayState.history.length === 0) {
-        renderLeadPractice();
-        return;
-    }
-    
     const callDuration = Math.floor((Date.now() - _roleplayState.callStartTime) / 1000);
     const mins = Math.floor(callDuration / 60);
     const secs = callDuration % 60;
+    const agentWords = countRoleplayAgentWords(_roleplayState.history);
+
+    if (agentWords < ROLEPLAY_MIN_WORDS) {
+        renderRoleplayInsufficientData(agentWords, callDuration);
+        return;
+    }
     
     $('#main-content').innerHTML = `
         <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:80px 20px; gap:24px;">
@@ -4090,6 +4150,43 @@ async function endRoleplay() {
         toast('Failed to evaluate roleplay: ' + e.message, 'error');
         renderLeadPractice();
     }
+}
+
+function renderRoleplayInsufficientData(agentWords, callDuration) {
+    const mins = Math.floor((callDuration || 0) / 60);
+    const secs = (callDuration || 0) % 60;
+    const pct = Math.min(100, Math.round((agentWords / ROLEPLAY_MIN_WORDS) * 100));
+    const isScenario = Boolean(_roleplayState.sessionId);
+    const scenarioId = _roleplayState.scenario ? _roleplayState.scenario.id : null;
+    const backAction = isScenario ? 'renderRoleplayPortal()' : 'renderLeadPractice()';
+    const backLabel = isScenario ? 'Back to Roleplay' : 'Back to Lead Practice';
+    const retryAction = (isScenario && scenarioId) ? `startScenarioRoleplaySession(${scenarioId})` : 'startRandomRoleplay()';
+
+    $('#main-content').innerHTML = `
+        <div class="card" style="max-width:600px;margin:48px auto;text-align:center;padding:48px 36px;">
+            <div style="width:64px;height:64px;border-radius:50%;background:#fffbeb;color:#d97706;border:1px solid #fde68a;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;">
+                ${Icons.warning}
+            </div>
+            <div style="font-size:22px;font-weight:800;color:var(--navy-700);margin-bottom:8px;">Insufficient data for assessment</div>
+            <div style="font-size:14px;color:var(--gray-500);line-height:1.6;margin-bottom:24px;">
+                You spoke <strong>${agentWords}</strong> word${agentWords === 1 ? '' : 's'} during this ${mins}m ${secs}s roleplay.
+                A minimum of <strong>${ROLEPLAY_MIN_WORDS} words</strong> is required for AI assessment.
+            </div>
+            <div style="max-width:340px;margin:0 auto 28px;text-align:left;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:var(--gray-600);margin-bottom:6px;">
+                    <span>Words spoken</span>
+                    <span>${agentWords} / ${ROLEPLAY_MIN_WORDS}</span>
+                </div>
+                <div style="height:8px;background:var(--gray-100);border-radius:999px;overflow:hidden;">
+                    <div style="height:100%;width:${pct}%;background:#f59e0b;border-radius:999px;"></div>
+                </div>
+            </div>
+            <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
+                <button class="btn btn-secondary" onclick="${backAction}">${backLabel}</button>
+                <button class="btn btn-primary" onclick="${retryAction}">Try Again</button>
+            </div>
+        </div>
+    `;
 }
 
 function renderRoleplayResults(res, callDuration) {
@@ -4567,16 +4664,16 @@ window.renderTeamsManagement = async function() {
     <div class="card">
       <div class="card-header">
         <div>
-          <div class="card-title">Teams Management</div>
-          <div class="card-subtitle">Create teams for different clusters and campaigns to assign tests, policies, and leads to multiple users in one go.</div>
+          <div class="card-title">Sales Management</div>
+          <div class="card-subtitle">Create sales campaigns for different clusters to assign tests, policies, and leads to multiple users in one go.</div>
         </div>
-        <button class="btn btn-primary" onclick="openCreateTeam()">+ Create Team</button>
+        <button class="btn btn-primary" onclick="openCreateTeam()">+ Create Sales Campaign</button>
       </div>
       <div class="card-body" style="padding:0">
         <div class="table-wrap">
           <table class="data-table" id="teams-table">
-            <thead><tr><th>Team ID</th><th>Team Name</th><th>Channel</th><th>Description</th><th>Members</th><th>Actions</th></tr></thead>
-            <tbody><tr><td colspan="6" style="text-align:center">Loading teams...</td></tr></tbody>
+            <thead><tr><th>Campaign ID</th><th>Sales Campaign</th><th>Channel</th><th>Description</th><th>Members</th><th>Actions</th></tr></thead>
+            <tbody><tr><td colspan="6" style="text-align:center">Loading sales campaigns...</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -4589,7 +4686,7 @@ window.renderTeamsManagement = async function() {
     const users = App.data.users || [];
     
     const tbody = teams.length === 0 
-      ? '<tr><td colspan="5"><div class="empty-state" style="padding:30px">No teams found</div></td></tr>'
+      ? '<tr><td colspan="5"><div class="empty-state" style="padding:30px">No sales campaigns found</div></td></tr>'
       : teams.map(t => {
         // Since we don't have members directly in TeamOut schema if it's basic, we'll just show the count by checking users.team_ids
         const teamUsers = users.filter(u => u.team_ids && u.team_ids.includes(t.id));
@@ -4602,23 +4699,23 @@ window.renderTeamsManagement = async function() {
           <td>
             <div style="display:flex; align-items:center; gap:8px">
               <button class="btn btn-secondary btn-sm" onclick="openAssignTeamMembers(${t.id}, '${t.name}')">Manage Members</button>
-              <button class="btn btn-ghost btn-sm btn-icon" onclick="deleteTeam(${t.id})" title="Delete Team" style="color:var(--gray-500);border-color:var(--gray-200)" onmouseover="this.style.color='var(--red)';this.style.borderColor='var(--red)'" onmouseout="this.style.color='var(--gray-500)';this.style.borderColor='var(--gray-200)'">${Icons.trash}</button>
+              <button class="btn btn-ghost btn-sm btn-icon" onclick="deleteTeam(${t.id})" title="Delete Sales Campaign" style="color:var(--gray-500);border-color:var(--gray-200)" onmouseover="this.style.color='var(--red)';this.style.borderColor='var(--red)'" onmouseout="this.style.color='var(--gray-500)';this.style.borderColor='var(--gray-200)'">${Icons.trash}</button>
             </div>
           </td>
         </tr>`;
       }).join('');
     $('#teams-table tbody').innerHTML = tbody;
   } catch (e) {
-    $('#teams-table tbody').innerHTML = `<tr><td colspan="5" style="color:red">Failed to load teams: ${e.message}</td></tr>`;
+    $('#teams-table tbody').innerHTML = `<tr><td colspan="5" style="color:red">Failed to load sales campaigns: ${e.message}</td></tr>`;
   }
 };
 
 window.openCreateTeam = function() {
   openModal(`
-    <div class="modal-head"><div class="modal-title">Create New Team</div><button class="modal-close" onclick="closeModal()">×</button></div>
+    <div class="modal-head"><div class="modal-title">Create New Sales Campaign</div><button class="modal-close" onclick="closeModal()">×</button></div>
     <div class="modal-body">
       <div class="form-group">
-        <label class="form-label">Team Name</label>
+        <label class="form-label">Sales Campaign Name</label>
         <input class="form-input" id="new-team-name" placeholder="e.g. Elite North Region">
       </div>
       <div class="form-group">
@@ -4632,7 +4729,7 @@ window.openCreateTeam = function() {
       </div>
       <div class="form-group">
         <label class="form-label">Description (Optional)</label>
-        <textarea class="form-input" id="new-team-description" placeholder="Short description of this team's purpose..." rows="2" style="resize:vertical"></textarea>
+        <textarea class="form-input" id="new-team-description" placeholder="Short description of this sales campaign's purpose..." rows="2" style="resize:vertical"></textarea>
       </div>
     </div>
     <div class="modal-foot">
@@ -4646,10 +4743,10 @@ window.submitCreateTeam = async function() {
   const name = $('#new-team-name').value;
   const channel = $('#new-team-channel').value;
   const description = $('#new-team-description').value;
-  if (!name) return toast('Please enter a team name', 'error');
+  if (!name) return toast('Please enter a sales campaign name', 'error');
   try {
     await api('/admin/teams', { method: 'POST', body: JSON.stringify({ name, channel, description }) });
-    toast('Team created successfully!', 'success');
+    toast('Sales campaign created successfully!', 'success');
     closeModal();
     renderTeamsManagement();
   } catch (e) {
@@ -4772,7 +4869,7 @@ window.openAdvancedAssignModal = function(type, assetId = null, extraData = null
       <div class="split-pane" style="flex:1; height:100%;">
         <div class="split-pane-left">
           <div class="assign-option active" id="ao-channel" onclick="switchAssignPane('channel')">Channels</div>
-          <div class="assign-option" id="ao-teams" onclick="switchAssignPane('teams')">Teams</div>
+          <div class="assign-option" id="ao-teams" onclick="switchAssignPane('teams')">Sales Campaign</div>
           <div class="assign-option" id="ao-staff" onclick="switchAssignPane('staff')">Individual Staff</div>
         </div>
         <div class="split-pane-right" id="assign-pane-content">
@@ -4806,11 +4903,11 @@ window.switchAssignPane = function(pane) {
     const teams = App.data.teams || [];
     const users = App.data.users || [];
     if (!teams.length) {
-      right.innerHTML = `<p>No teams available. Create them in Teams Management.</p>`;
+      right.innerHTML = `<p>No sales campaigns available. Create them in Sales Management.</p>`;
       return;
     }
     right.innerHTML = `
-      <h3 style="margin-bottom:16px;font-size:18px;font-weight:600">Assign to Teams</h3>
+      <h3 style="margin-bottom:16px;font-size:18px;font-weight:600">Assign to Sales Campaign</h3>
       <div style="display:flex;flex-direction:column;gap:12px; height:400px; overflow-y:auto; padding-right:10px;">
         ${teams.map(t => {
           const tUsers = users.filter(u => u.team_ids && u.team_ids.includes(t.id));
@@ -4918,7 +5015,7 @@ window.submitAdvancedAssign = async function(payloadData) {
         method: 'PUT',
         body: JSON.stringify({ asset_id: ctx.itemIds[0], ...payloadData })
       });
-      toast('Policy assigned successfully!', 'success');
+      toast('Training assigned successfully!', 'success');
       window._localAssigns = window._localAssigns || [];
       const targets = payloadData.user_ids || (payloadData.user_id ? [payloadData.user_id] : []);
       targets.forEach(uid => window._localAssigns.push({asset: ctx.itemIds[0], user: uid}));
@@ -4935,10 +5032,10 @@ window.submitAdvancedAssign = async function(payloadData) {
 };
 
 window.deleteTeam = async function(teamId) {
-  if (!(await window.confirmAsync('Confirm Action', "Are you sure you want to delete this team?"))) return;
+  if (!(await window.confirmAsync('Confirm Action', "Are you sure you want to delete this sales campaign?"))) return;
   try {
     await api(`/admin/teams/${teamId}`, {method: 'DELETE'});
-    toast('Team deleted', 'success');
+    toast('Sales campaign deleted', 'success');
     renderTeamsManagement();
   } catch(e) { toast('Error: '+e.message, 'error'); }
 };

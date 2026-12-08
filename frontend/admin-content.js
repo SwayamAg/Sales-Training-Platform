@@ -362,7 +362,7 @@ function renderCreateContent() {
                   <span class="cc-gen-type-icon">${Icons.questions}</span>
                   <span class="cc-gen-type-title">Questions</span>
                 </div>
-                <div class="cc-gen-type-desc">AI generates MCQs, True/False, and Scenario questions with rubrics and answers, saved directly to Question Bank.</div>
+                <div class="cc-gen-type-desc">AI generates MCQs, True/False, and Scenario questions with rubrics and answers, saved directly to Question Validation.</div>
               </div>
             </label>
           </div>
@@ -436,7 +436,7 @@ function renderCreateContent() {
             <div>
               <div class="cc-step-badge">Configuration</div>
               <div class="card-title">Question Generation Configuration</div>
-              <div class="card-subtitle">Set question volume, difficulty, and question formats to create for the Question Bank.</div>
+              <div class="card-subtitle">Set question volume, difficulty, and question formats to create for Question Validation.</div>
             </div>
           </div>
           <div class="card-body">
@@ -724,9 +724,9 @@ function renderCreateContent() {
                     <div class="card-title" style="display:flex;align-items:center;gap:8px">
                       <span style="color:var(--emerald)">${Icons.checkCircle}</span> Questions Generated
                     </div>
-                    <div class="card-subtitle">${s.questionResult.added} questions created and saved to Question Bank under <strong>Pending Review</strong></div>
+                    <div class="card-subtitle">${s.questionResult.added} questions created and saved to Question Validation under <strong>Pending Review</strong></div>
                   </div>
-                  <button class="btn btn-primary btn-sm" onclick="openQuestionBank({ status: 'Needs Review' })">Review in Question Bank →</button>
+                  <button class="btn btn-primary btn-sm" onclick="openQuestionBank({ status: 'Needs Review' })">Review in Question Validation →</button>
                 </div>
                 <div class="card-body">
                   <div class="cc-preview-list">

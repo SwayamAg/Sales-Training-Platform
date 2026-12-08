@@ -105,7 +105,7 @@ function audiencePickerHtml(aud, prefix) {
   const teams = App.data.teams || [];
   const learners = salesLearners();
   const modes = [
-    ['channel', '', 'Whole channel'], ['team', '', 'A team'], ['staff', '', 'Specific learners'], ['all', '', 'Everyone'],
+    ['channel', '', 'Whole channel'], ['team', '', 'Sales Campaign'], ['staff', '', 'Specific learners'], ['all', '', 'Everyone'],
   ];
   return `
     <div class="aud-modes" role="radiogroup" aria-label="Who should take this test?">
@@ -116,10 +116,10 @@ function audiencePickerHtml(aud, prefix) {
     <div class="aud-detail">
       ${aud.mode === 'channel' ? `<label class="form-label" for="aud-channel">Channel</label>
         <select class="form-select" id="aud-channel" onchange="${prefix}SetAudience({ channel: this.value })">${channelOptions(aud.channel)}</select>` : ''}
-      ${aud.mode === 'team' ? (teams.length ? `<label class="form-label" for="aud-team">Team</label>
+      ${aud.mode === 'team' ? (teams.length ? `<label class="form-label" for="aud-team">Sales Campaign</label>
         <select class="form-select" id="aud-team" onchange="${prefix}SetAudience({ team_id: parseInt(this.value) || null })">
-          <option value="">Choose a team…</option>${teams.map(t => `<option value="${t.id}" ${t.id === aud.team_id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
-        </select>` : '<p class="form-hint">No teams yet. Create them in Teams Management.</p>') : ''}
+          <option value="">Choose a sales campaign…</option>${teams.map(t => `<option value="${t.id}" ${t.id === aud.team_id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
+        </select>` : '<p class="form-hint">No sales campaigns yet. Create them in Sales Management.</p>') : ''}
       ${aud.mode === 'staff' ? `
         <input class="form-input" placeholder="Search learners…" oninput="filterAudienceList(this.value)" aria-label="Search learners">
         <div class="aud-list" id="aud-list">${learners.map(u => `
@@ -145,7 +145,7 @@ function audiencePayload(aud) {
 }
 
 function audienceError(aud) {
-  if (aud.mode === 'team' && !aud.team_id) return 'Choose a team';
+  if (aud.mode === 'team' && !aud.team_id) return 'Choose a sales campaign';
   if (aud.mode === 'staff' && !aud.user_ids.size) return 'Select at least one learner';
   if (!audienceReach(aud)) return 'Nobody is in this audience yet';
   return '';
@@ -375,7 +375,7 @@ function composerStep2() {
               <label class="cc-check"><input type="checkbox" class="cg-type" value="TrueFalse"> True/False</label>
               <label class="cc-check"><input type="checkbox" class="cg-type" value="Scenario"> Scenario</label></div></div>
           </div>
-          <p class="form-hint">Generated for ${c.policy_id ? escHtml((App.data.policies.find(p => p.id === c.policy_id) || {}).title || '') : 'general concepts'} · ${escHtml(c.channel)}. They are approved and added to this test; you can still edit them in the Question Bank.</p>
+          <p class="form-hint">Generated for ${c.policy_id ? escHtml((App.data.policies.find(p => p.id === c.policy_id) || {}).title || '') : 'general concepts'} · ${escHtml(c.channel)}. They are approved and added to this test; you can still edit them in Question Validation.</p>
           <button class="btn btn-primary btn-sm" id="cg-btn" onclick="composerGenerate()">${Icons.sparkles} Generate &amp; add</button>
         </div>` : ''}
       <div class="composer-list" id="composer-list">${composerListHtml(shown)}</div>
@@ -386,7 +386,7 @@ function composerListHtml(shown) {
   const c = window._composer;
   if (!shown.length) {
     return `<div class="empty-state" style="padding:40px"><div class="empty-title">No approved questions here</div>
-      <div class="empty-subtitle">Approve questions in the Question Bank, tick “All products &amp; channels”, or generate fresh ones.</div></div>`;
+      <div class="empty-subtitle">Approve questions in Question Validation, tick “All products &amp; channels”, or generate fresh ones.</div></div>`;
   }
   return shown.map(q => `
     <label class="composer-item ${c.qids.has(q.qid) ? 'selected' : ''}">
@@ -500,7 +500,7 @@ function composerStep4() {
   const marks = selected.reduce((s, q) => s + (q.marks || (q._type === 'Scenario' ? 2 : 1)), 0);
   const maxMarks = parseInt(c.max_marks) || marks;
   const policy = (App.data.policies || []).find(p => p.id === c.policy_id);
-  const audience = { all: 'Everyone', channel: `${c.aud.channel} channel`, team: ((App.data.teams || []).find(t => t.id === c.aud.team_id) || {}).name || 'Team', staff: `${c.aud.user_ids.size} selected learner(s)` }[c.aud.mode];
+  const audience = { all: 'Everyone', channel: `${c.aud.channel} channel`, team: ((App.data.teams || []).find(t => t.id === c.aud.team_id) || {}).name || 'Sales Campaign', staff: `${c.aud.user_ids.size} selected learner(s)` }[c.aud.mode];
   const rows = [
     ['Title', escHtml(c.title)],
     ['Product', escHtml(policy ? policy.title : 'General')],
