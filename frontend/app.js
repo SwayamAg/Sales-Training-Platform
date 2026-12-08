@@ -71,6 +71,88 @@ window.confirmAsync = function(title, message) {
 };
 
 
+window.findVideoAssetForRec = function(rec, policyId = null, weakTopics = []) {
+  const assets = (App.data && App.data.assets ? App.data.assets : []).filter(a => a.asset_type === 'video_package');
+  if (rec && typeof rec === 'object') {
+    if (rec.id) {
+      const byId = assets.find(a => a.id === rec.id);
+      if (byId) return byId;
+    }
+    if (rec.title) {
+      const byTitle = assets.find(a => a.title && a.title.toLowerCase().includes(rec.title.toLowerCase()));
+      if (byTitle) return byTitle;
+    }
+  } else if (typeof rec === 'string' && rec.trim()) {
+    const byStr = assets.find(a => a.title && a.title.toLowerCase().includes(rec.trim().toLowerCase()));
+    if (byStr) return byStr;
+  }
+  const remedialAssets = assets.filter(a => {
+    if (policyId && a.policy_id !== policyId) return false;
+    let body = {};
+    try { body = JSON.parse(a.body || '{}'); } catch (e) {}
+    return body.video_type === 'remedial' || (a.title || '').toLowerCase().includes('remedial');
+  });
+  for (const topic of weakTopics || []) {
+    const tok = String(topic || '').toLowerCase();
+    const match = remedialAssets.find(a => (a.title || '').toLowerCase().includes(tok) || (a.chapter || '').toLowerCase().includes(tok));
+    if (match) return match;
+  }
+  return remedialAssets[0] || (policyId ? assets.find(a => a.policy_id === policyId) : null) || null;
+};
+
+window.playRemedialInline = function(videoTitle, assetId = null) {
+  const rec = assetId ? { id: assetId, title: videoTitle } : videoTitle;
+  const video = window.findVideoAssetForRec(rec);
+  const host = $('#remedial-inline-player');
+  if (!host || !video) {
+    window.openRecommendedVideo(videoTitle || '');
+    return;
+  }
+  let body = {};
+  try { body = JSON.parse(video.body || '{}'); } catch (e) {}
+  const videoUrl = body.preview_video_url ? backendUrl(body.preview_video_url) : '';
+  host.style.display = 'block';
+  host.innerHTML = `
+    <div style="background:var(--gray-50);border:1px solid var(--blue-200,#bfdbfe);border-radius:var(--r-md);padding:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
+        <div>
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--blue)">Remedial Video</div>
+          <div style="font-size:15px;font-weight:700;color:var(--gray-900)">${escHtml(video.title)}</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn btn-ghost" style="font-size:12px;padding:6px 10px" onclick="window.openRecommendedVideo('${escQ(video.title)}')">Open in Library</button>
+          <button class="btn btn-secondary" style="font-size:12px;padding:6px 10px" onclick="$('#remedial-inline-player').style.display='none';$('#remedial-inline-player').innerHTML=''">Close</button>
+        </div>
+      </div>
+      ${videoUrl
+        ? `<video controls autoplay style="width:100%;max-height:420px;border-radius:var(--r-sm);background:#000" src="${escHtml(videoUrl)}"></video>`
+        : `<div class="info-box amber">Preview video is not rendered yet. ${body.full_script ? `<div style="margin-top:8px;font-size:13px;color:var(--gray-700)">${escHtml(body.full_script)}</div>` : ''}</div>`}
+    </div>`;
+  host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+
+window.openRemedialVideoModal = function(assetId) {
+  const video = (App.data && App.data.assets ? App.data.assets : []).find(a => a.id === assetId);
+  if (!video) {
+    renderSales('learning');
+    return;
+  }
+  let body = {};
+  try { body = JSON.parse(video.body || '{}'); } catch (e) {}
+  const videoUrl = body.preview_video_url ? backendUrl(body.preview_video_url) : '';
+  openModal(`
+    <div class="modal-head"><div class="modal-title">${escHtml(video.title)}</div><button class="modal-close" onclick="closeModal()">×</button></div>
+    <div class="modal-body">
+      ${videoUrl
+        ? `<video controls autoplay style="width:100%;max-height:460px;border-radius:var(--r-sm);background:#000" src="${escHtml(videoUrl)}"></video>`
+        : `<div class="info-box amber">Preview video is not rendered yet.</div>`}
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="closeModal(); window.openRecommendedVideo('${escQ(video.title)}')">Open in Library</button>
+      <button class="btn btn-secondary" onclick="closeModal()">Close</button>
+    </div>`);
+};
+
 window.openRecommendedVideo = function(videoTitle) {
   const video = App.data.assets.find(a => a.asset_type === 'video_package' && a.title && a.title.toLowerCase().includes(videoTitle.toLowerCase()));
   if (video) {
@@ -2831,10 +2913,18 @@ function renderAssessments() {
               </div>
               ${st.note ? `<div class="info-box ${noteTone}" style="display:flex;align-items:center;gap:6px">${st.canStart ? Icons.info : Icons.lock} ${st.note}</div>` : ''}
             </div>
-            <div class="card-footer">
+            <div class="card-footer" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
               ${st.canStart
                 ? `<button class="btn btn-primary" style="display:inline-flex;align-items:center;gap:6px" onclick="openAssessmentInstructions(${a.id})">${Icons.play} ${st.label === 'Available' ? 'Start Assessment' : st.label === 'In Progress' ? 'Restart Assessment' : 'Retake Assessment'}</button>`
                 : `<button class="btn btn-secondary" disabled>${Icons.lock} Not Available</button>`}
+              ${(() => {
+                if (st.label !== 'Fail') return '';
+                let bestFb = {};
+                try { bestFb = typeof st.best?.ai_feedback === 'string' ? JSON.parse(st.best.ai_feedback) : (st.best?.ai_feedback || {}); } catch (e) {}
+                const rec = (bestFb.recommended_revision_videos || [])[0] || null;
+                const remAsset = window.findVideoAssetForRec(rec, a.policy_id, bestFb.weak_topics || []);
+                return remAsset ? `<button class="btn btn-navy" style="display:inline-flex;align-items:center;gap:6px" onclick="window.openRemedialVideoModal(${remAsset.id})">${Icons.video} Watch Remedial Video</button>` : '';
+              })()}
               ${attemptHistory.length > 0 ? `<button class="btn btn-ghost" onclick="showAttemptHistory(${a.id})">View History</button>` : ''}
             </div>
           </div>`;
@@ -3170,9 +3260,14 @@ async function renderAssessmentResult(result, title) {
   const dashOffset = circumference - (pct / 100) * circumference;
   const color = pass ? '#059669' : '#E11D48';
 
+  const assessmentId = result.assessment_id || (App.quiz && App.quiz.assessmentId) || null;
+  const assessmentObj = assessmentId ? (App.data.assessments || []).find(a => a.id === assessmentId) : null;
   const weakTopics = (feedback.weak_topics || result.weak_topics || []).slice(0, 5);
   const strongTopics = (feedback.strong_topics || result.strong_topics || []).slice(0, 5);
-  const videoRecs = feedback.recommended_revision_videos || result.video_recommendations || [];
+  const videoRecs = (result.video_recommendations && result.video_recommendations.length)
+    ? result.video_recommendations
+    : (feedback.recommended_revision_videos || []);
+  const primaryRemedialAsset = window.findVideoAssetForRec(videoRecs[0] || null, assessmentObj ? assessmentObj.policy_id : null, weakTopics);
 
   let questionResults = result.question_results || [];
   if (!questionResults.length && result.assessment_id) {
@@ -3279,16 +3374,18 @@ async function renderAssessmentResult(result, title) {
               <div style="display:flex;flex-direction:column;gap:8px">
                 ${videoRecs.map(v => {
                   const vTitle = typeof v === 'string' ? v : (v.title || 'Recommended Topic');
+                  const vId = typeof v === 'object' && v.id ? v.id : null;
                   const chapter = typeof v === 'string' ? '' : (v.chapter ? ' · ' + v.chapter : '');
                   return `
-                  <div onclick="window.openRecommendedVideo('${escQ(vTitle)}')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);cursor:pointer;transition:all 0.15s" onmouseover="this.style.background='var(--blue-50)';this.style.borderColor='var(--blue)'" onmouseout="this.style.background='var(--gray-50)';this.style.borderColor='var(--gray-200)'">
+                  <div onclick="window.playRemedialInline('${escQ(vTitle)}', ${vId ? vId : 'null'})" style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--gray-50);border:1px solid var(--gray-200);border-radius:var(--r-md);cursor:pointer;transition:all 0.15s" onmouseover="this.style.background='var(--blue-50)';this.style.borderColor='var(--blue)'" onmouseout="this.style.background='var(--gray-50)';this.style.borderColor='var(--gray-200)'">
                     <div style="width:20px;height:20px;flex-shrink:0;color:var(--blue)">${Icons.video}</div>
                     <span style="font-size:13.5px;font-weight:600;color:var(--gray-800)">${escHtml(vTitle)}${escHtml(chapter)}</span>
-                    <div style="margin-left:auto;color:var(--blue);font-size:12.5px;font-weight:700">Review &rarr;</div>
+                    <div style="margin-left:auto;color:var(--blue);font-size:12.5px;font-weight:700">Watch Here &rarr;</div>
                   </div>`;
                 }).join('')}
               </div>
-            </div>` : ''}
+              <div id="remedial-inline-player" style="display:none;margin-top:14px"></div>
+            </div>` : `<div id="remedial-inline-player" style="display:none;margin-top:16px"></div>`}
         </div>
       </div>
 
@@ -3317,9 +3414,10 @@ async function renderAssessmentResult(result, title) {
 
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <button class="btn btn-secondary" onclick="renderSales('assessments')">&larr; Back to Assessments</button>
-        <div style="display:flex;gap:10px">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <button class="btn btn-primary" onclick="renderSales('dashboard')">My Dashboard</button>
-          ${!pass ? `<button class="btn btn-navy" style="display:inline-flex;align-items:center;gap:6px" onclick="${videoRecs.length ? `window.openRecommendedVideo('${escQ(typeof videoRecs[0] === 'string' ? videoRecs[0] : (videoRecs[0].title || 'Recommended Topic'))}')` : `renderSales('learning')`}">${Icons.video} Review Videos</button>` : ''}
+          ${assessmentId ? `<button class="btn btn-primary" style="display:inline-flex;align-items:center;gap:6px" onclick="openAssessmentInstructions(${assessmentId})">${Icons.play} Retake Assessment</button>` : ''}
+          ${(!pass || primaryRemedialAsset || videoRecs.length) ? `<button class="btn btn-navy" style="display:inline-flex;align-items:center;gap:6px" onclick="${primaryRemedialAsset ? `window.playRemedialInline('${escQ(primaryRemedialAsset.title)}', ${primaryRemedialAsset.id})` : videoRecs.length ? `window.playRemedialInline('${escQ(typeof videoRecs[0] === 'string' ? videoRecs[0] : (videoRecs[0].title || 'Recommended Topic'))}')` : `renderSales('learning')`}">${Icons.video} Watch Remedial Video</button>` : ''}
         </div>
       </div>
     </div>`;
