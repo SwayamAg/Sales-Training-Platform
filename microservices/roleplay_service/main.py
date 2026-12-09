@@ -19,7 +19,7 @@ from .config import settings
 from .leads import give_leads, parse_lead_csv
 from .models import Attempt, Lead, get_db, init_db
 from .schemas import AssignRequest, ChatRequest, EvaluateRequest, Invalidate, TTSRequest
-from .tts import speak
+from .tts import speak, warm_up
 
 app = FastAPI(title="Sales Training Platform - Roleplay Service", version="1.0.0")
 
@@ -27,6 +27,8 @@ app = FastAPI(title="Sales Training Platform - Roleplay Service", version="1.0.0
 @app.on_event("startup")
 def startup() -> None:
     init_db()
+    if settings.tts_engine == "pivo":
+        warm_up()
 
 
 def lead_dict(lead: Lead) -> dict:
@@ -239,4 +241,4 @@ def export_attempts(user_id: Optional[int] = None, who: Caller = Depends(caller)
 async def tts(payload: TTSRequest, who: Caller = Depends(caller)):
     if len(payload.text) > settings.tts_max_chars:
         raise HTTPException(status_code=413, detail=f"Text too long for one spoken line (max {settings.tts_max_chars} characters)")
-    return {"audio_url": await speak(payload.text, payload.voice, settings.tts_timeout)}
+    return {"audio_url": await speak(payload.text, payload.voice, settings.tts_timeout, settings.tts_engine)}

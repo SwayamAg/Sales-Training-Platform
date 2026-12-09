@@ -107,3 +107,6 @@ tools/
 
 # Rendered videos, scripts and the TTS cache (new output; older renders stay in generated/)
 OUTPUT/
+
+# PiVo voice model files, downloaded on first use (microservices/roleplay_service/pivo_voice.py)
+microservices/roleplay_service/data/pivo-1.4m/

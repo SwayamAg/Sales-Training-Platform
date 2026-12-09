@@ -57,6 +57,7 @@ GOOD_CALL = [
 @pytest.fixture(scope="module")
 def ctx():
     settings.llm_enabled = False
+    settings.tts_engine = "edge"  # no PiVo model download during this suite; test_pivo_voice.py covers it
     use_temp_databases(TMP, TMP / "training.db")
     recorder = skills.transport = SkillRefreshRecorder()
     with TestClient(auth_app) as auth, TestClient(monolith_app) as mono, TestClient(app) as client:

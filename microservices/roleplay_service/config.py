@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # Live-call voice
     tts_max_chars: int = 600       # one customer line; longer requests are refused
     tts_timeout: float = 20.0
+    tts_engine: str = "pivo"     # pivo (local CPU model, edge-tts as fallback) or edge
     lead_upload_max_rows: int = 5000
 
     llm_enabled: bool = True
