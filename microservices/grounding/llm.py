@@ -33,7 +33,7 @@ async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3,
                 text = response.json().get("choices", [{}])[0].get("message", {}).get("content", "")
             else:
                 options = {"temperature": temperature, **({"num_ctx": num_ctx} if num_ctx else {})}
-                body = {"model": cfg.ollama_model, "stream": False, "messages": messages, "options": options}
+                body = {"model": cfg.ollama_model, "stream": False, "think": False, "messages": messages, "options": options}
                 if json_mode:
                     body["format"] = "json"
                 response = await client.post(cfg.local_ollama_endpoint, json=body)

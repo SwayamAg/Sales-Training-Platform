@@ -1,8 +1,28 @@
 // My Leads (learner): the real leads a manager assigned. Read the AI guidance, then contact the lead; an AI rehearsal is optional.
-import { S, api, esc, icon, tag, money, drawer, loading, empty, actions } from '../core.js';
+import { S, api, esc, icon, tag, meter, money, drawer, loading, empty, actions } from '../core.js';
 import { startCall, stopCall } from './call.js';
 
 let leads = [];
+const SKILLS = [['product_knowledge', 'Product knowledge', 'MCQ, True/False and roleplay domain knowledge'], ['judgement', 'Applied judgement', 'Scenario questions'],
+  ['persuasion', 'Persuasion', 'Roleplay calls and scenario answers'], ['empathy', 'Empathy', 'Roleplay calls and scenario answers']];
+const LEVEL_TONE = { Strong: 'good', Developing: '', Weak: 'bad', 'No data': '' };  // the analytics pages' meter tones
+const COMPLIANCE_TONE = { Clean: 'good', Warning: 'warn', Hold: 'bad' };
+
+// Performance-based lead assignment: the learner's tier, skills and what is holding back new leads.
+function tierPanel(p) {
+  if (!p) return '';
+  // the analytics pages' skill bars: label and value on one row, the bar under them
+  const skill = ([k, label, from]) => { const v = p.skills[k], lv = p.levels[k];
+    return `<div class="skill"><div class="row"><span>${label}</span><b>${v == null ? '—' : `${v.toFixed(1).replace(/\.0$/, '')}/10`}</b></div>
+      ${meter(v == null ? 0 : v * 10, LEVEL_TONE[lv])}<div class="small muted mt-8">${esc(lv)} · ${esc(from)}</div></div>`; };
+  const head = p.eligible
+    ? `<h2>${esc(p.tier)} tier</h2><p>Up to ${p.cap} open leads from ${esc(p.segments.join(', '))}. You hold ${p.open_leads} you have not practised yet.</p>`
+    : `<h2>New leads are paused</h2><p>${esc(p.blockers.join('. '))}.</p>`;
+  return `<section class="section mt-16"><div class="section-head"><div>${head}</div>${tag(`Compliance: ${p.compliance}`, COMPLIANCE_TONE[p.compliance])}</div>
+    <div class="section-body skills">${SKILLS.map(skill).join('')}
+    <p class="small muted mt-16">Leads are matched to your results: your latest attempt at each assessment and your last 3 scored roleplay calls. Strong persuasion brings cold leads,
+      strong empathy family-focused ones, strong product knowledge number-heavy ones, strong judgement complex profiles. Your tier rises as your scores do.</p></div></section>`;
+}
 const known = (v) => v != null && v !== '' && v !== 'Unknown' && v !== 0;
 const tierTone = { High: 'good', Medium: 'warn', Low: '' };
 const tierRank = { High: 0, Medium: 1, Low: 2 };
@@ -10,16 +30,19 @@ const tierRank = { High: 0, Medium: 1, Low: 2 };
 export async function render(root, ctx) {
   stopCall();
   root.innerHTML = loading('Loading your leads…');
+  const profileP = api('/leads/my-profile').catch(() => null);
   try { leads = await api(`/leads/practice?count=5&user_id=${S.user.id}`); }
   catch (e) { root.innerHTML = `<div class="callout bad">Your leads could not load: ${esc(e.message)}</div>`; return; }
+  const profile = await profileP;
   if (ctx.stale()) return;
-  if (!leads.length) { root.innerHTML = `<section class="section">${empty('No leads assigned yet', 'Your manager assigns leads from the lead pool. They will appear here when assigned.')}</section>`; return; }
+  if (!leads.length) { root.innerHTML = `<section class="section">${empty('No leads assigned yet', profile && !profile.eligible ? 'New leads are matched to your results. See what is needed below.' : 'Leads are matched to your assessment and roleplay results. They appear here as they are assigned.')}</section>${tierPanel(profile)}`; return; }
   leads.sort((a, b) => (tierRank[a.tier] ?? 1) - (tierRank[b.tier] ?? 1) || (b.annual_income || 0) - (a.annual_income || 0));
   const rehearsed = new Set(S.data.attempts.filter(a => a.user_id === S.user.id && a.attempt_type === 'lead_roleplay').map(a => a.assessment_id));
   const high = leads.filter(l => l.tier === 'High').length;
 
   root.innerHTML = `
     <div class="callout"><div>These are real customers assigned to you. Before you contact one, open <span class="strong">Prepare</span> to read the AI guidance on what they need and how to open the conversation.</div></div>
+    ${tierPanel(profile)}
     <section class="section mt-16"><div class="stats" style="grid-template-columns:repeat(3,1fr)">
       <div class="stat"><div class="v">${leads.length}</div><div class="l">Leads assigned to you</div></div>
       <div class="stat"><div class="v">${high}</div><div class="l">High priority</div></div>
@@ -32,7 +55,7 @@ export async function render(root, ctx) {
           <td><div class="strong">${esc(l.name)}</div><span class="sub">${esc([l.age ? `${l.age} years` : '', known(l.location) ? l.location : ''].filter(Boolean).join(', '))}</span></td>
           <td style="white-space:nowrap">${known(l.masked_phone) ? `${icon('phone', 14)} ${esc(l.masked_phone)}` : '<span class="muted">—</span>'}</td>
           <td>${esc(known(l.category) ? l.category : '—')}<span class="sub">${esc(known(l.segment) ? l.segment : '')}</span></td>
-          <td>${esc(known(l.inferred_need) ? l.inferred_need : known(l.intent) ? l.intent : '—')}</td>
+          <td>${esc(known(l.inferred_need) ? l.inferred_need : known(l.intent) ? l.intent : '—')}${l.assignment_reason ? `<span class="sub">${esc(l.assignment_reason)}</span>` : ''}</td>
           <td class="num">${known(l.annual_income) ? money(l.annual_income) : '—'}</td>
           <td>${tag(`${l.tier || 'Medium'}`, tierTone[l.tier] ?? 'warn')}${rehearsed.has(l.id) ? `<div class="mt-8">${tag('Rehearsed', 'good')}</div>` : ''}</td>
           <td class="actions"><button class="btn btn-sm btn-primary" data-act="prep" data-id="${l.id}">${icon('spark', 15)}Prepare</button>

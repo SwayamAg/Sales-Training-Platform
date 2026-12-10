@@ -45,7 +45,8 @@ async def learner(user_id: int, request: Request):
 
 @router.post("/api/reports/learner/{user_id}/coaching")
 async def coaching(user_id: int, request: Request):
-    return await _relay(request, await require_admin(request), "POST", f"/reports/learner/{user_id}/coaching")
+    # a trainer, or the learner asking for their own coaching (written to them as "you")
+    return await _relay(request, await _own(request, user_id), "POST", f"/reports/learner/{user_id}/coaching")
 
 
 @router.get("/api/reports/leaderboard")

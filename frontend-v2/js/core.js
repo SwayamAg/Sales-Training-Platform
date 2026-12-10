@@ -235,7 +235,7 @@ document.addEventListener('keydown', trapEscape);
 // A drawer or dialog belongs to the page that opened it: leaving the page (Back, a link, a redirect) closes it.
 window.addEventListener('hashchange', () => { [...overlayStack].reverse().forEach(h => h.close()); });
 
-function mountOverlay(el, { onClose } = {}) {
+export function mountOverlay(el, { onClose } = {}) {
   const scrim = document.createElement('div');
   scrim.className = 'scrim';
   document.body.append(scrim, el);

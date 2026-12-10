@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..common import skills
+from ..common import lead_matching, skills
 from ..common.identity import Caller, admin, caller
 from . import monolith
 from .config import settings
@@ -315,6 +315,7 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
     _record(db, user_id, assessment.id, "submitted", {"score_percent": percent})
     db.commit()
     await skills.refresh(settings.analytics_url, user_id, who)
+    await lead_matching.results_changed(settings.roleplay_url, "a graded assessment")
 
     wrong = [{"index": i, "prompt": q.get("prompt"), "expected": q.get("answer"),
               "answer": str(payload.answers.get(str(i), "") or "").strip(),
@@ -448,6 +449,8 @@ def export_attempts(user_id: Optional[int] = None, who: Caller = Depends(caller)
                                             "empathy_score", "persuasion_score")}
         row["created_at"] = utc_iso(att.created_at)
         test = tests.get(att.assessment_id)
+        row["pass_percent"] = (test.pass_percent if test else None) or 70
+        row["passed"] = (att.score_percent or 0) >= row["pass_percent"]
         if who.is_admin and test:
             try:
                 answers = json.loads(att.answers_json or "{}")

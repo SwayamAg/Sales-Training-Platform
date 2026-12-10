@@ -80,7 +80,22 @@ async def delete_rule(rule_id: int, request: Request):
     return await _relay(request, await require_admin(request), "DELETE", f"/leads/rules/{rule_id}")
 
 
+@router.get("/api/admin/leads/performance")
+async def performance_preview(request: Request):
+    return await _relay(request, await require_admin(request), "GET", "/admin/leads/performance")
+
+
+@router.post("/api/admin/leads/performance/apply")
+async def performance_apply(request: Request):
+    return await _relay(request, await require_admin(request), "POST", "/admin/leads/performance/apply")
+
+
 # ── Learner ──────────────────────────────────────────────────────────────────
+@router.get("/api/leads/my-profile")
+async def my_lead_profile(request: Request):
+    return await _relay(request, await identify(request), "GET", "/leads/my-profile")
+
+
 @router.get("/api/leads/practice")
 async def practice(request: Request, count: int = 5, user_id: Optional[int] = None):
     params = {"count": count, **({"user_id": user_id} if user_id is not None else {})}

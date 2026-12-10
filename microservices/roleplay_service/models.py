@@ -41,7 +41,20 @@ class Lead(Base):
     vahan_no: Mapped[str] = mapped_column(String(40), default="")
     tier: Mapped[str] = mapped_column(String(20), default="Medium")
     assigned_to_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # The product this lead is practised on: its brochure grades the learner's product claims
+    policy_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     ai_guidance: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Why performance matching gave this lead to its learner (e.g. "Matched to your strong persuasion")
+    assignment_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class PolicyDocument(Base):
+    """Which pdf-service document holds a policy's brochure (found by title, or indexed by this service)."""
+    __tablename__ = "policy_documents"
+
+    policy_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    document_id: Mapped[str] = mapped_column(String(80))
+    title: Mapped[str] = mapped_column(String(180), default="")
 
 
 class Attempt(Base):
@@ -81,7 +94,8 @@ class AssignmentRule(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
-LEAD_PROFILE_FIELDS = [c.name for c in Lead.__table__.columns if c.name not in ("id", "assigned_to_id", "ai_guidance")]
+LEAD_PROFILE_FIELDS = [c.name for c in Lead.__table__.columns
+                       if c.name not in ("id", "assigned_to_id", "ai_guidance", "assignment_reason")]
 
 _sessions = None
 
@@ -98,6 +112,12 @@ def init_db() -> None:
         event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA busy_timeout = 30000"))
     _sessions = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     Base.metadata.create_all(engine, checkfirst=True)
+    with engine.begin() as conn:  # databases made before leads had a product
+        columns = {row[1] for row in conn.execute(text("PRAGMA table_info(leads)"))} if sqlite else {"policy_id"}
+        if "policy_id" not in columns:
+            conn.execute(text("ALTER TABLE leads ADD COLUMN policy_id INTEGER"))
+        if sqlite and "assignment_reason" not in columns:
+            conn.execute(text("ALTER TABLE leads ADD COLUMN assignment_reason TEXT"))
     import_once(engine, settings.legacy_db_path, "legacy_import_v1", [
         (Lead.__table__, None),
         (Attempt.__table__, "attempt_type IN ('lead_roleplay', 'lead_practice')"),
@@ -122,6 +142,11 @@ def init_db() -> None:
         db.commit()
     finally:
         db.close()
+
+
+def session() -> Session:
+    """A session outside a request (background lead matching)."""
+    return _sessions()
 
 
 def get_db() -> Iterator[Session]:

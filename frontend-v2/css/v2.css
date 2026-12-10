@@ -327,26 +327,16 @@ button.chip:hover { border-color: var(--ink-4); }
 .toast.good::before { background: #4CC38A; } .toast.bad::before { background: #FF7A6E; } .toast.warn::before { background: var(--marigold); }
 
 /* ── Login ─────────────────────────────────────────── */
-.login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 520px); }
-.login-art { background: var(--ink); color: #fff; padding: 56px; display: flex; flex-direction: column; justify-content: space-between; }
-.login-art h1 { font-size: 40px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.12; max-width: 14ch; }
-.login-art p { color: rgba(255,255,255,.72); margin-top: 14px; max-width: 46ch; font-size: 16px; }
-.login-path { list-style: none; padding: 0; margin: 40px 0 0; display: grid; gap: 0; max-width: 420px; }
-.login-path li { display: grid; grid-template-columns: 28px 1fr; gap: 14px; padding-bottom: 22px; position: relative; }
-.login-path li::before { content: ""; position: absolute; left: 13px; top: 28px; bottom: 0; width: 2px; background: rgba(255,255,255,.16); }
-.login-path li:last-child::before { display: none; }
-.login-path .n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--marigold); color: var(--marigold); font-weight: 600; font-size: 13px; }
-.login-path b { display: block; font-weight: 600; }
-.login-path span { color: rgba(255,255,255,.65); font-size: 14px; }
-.login-art footer { color: rgba(255,255,255,.5); font-size: 13px; }
-.login-form { display: flex; flex-direction: column; justify-content: center; padding: 48px; background: var(--surface); }
-.login-form img { height: 54px; width: auto; align-self: flex-start; margin-bottom: 40px; }
+/* login: logo and sign-in form centred on the page */
+.login { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 32px 16px; background: var(--page, var(--sunken)); }
+.login-form { width: min(420px, 100%); display: flex; flex-direction: column; padding: 40px; background: var(--surface); border-radius: var(--r-section); box-shadow: var(--shadow-overlay); text-align: center; }
+.login-form img { height: 54px; width: auto; align-self: center; margin-bottom: 28px; }
 .login-form h2 { font-size: 22px; font-weight: 600; }
 .login-form > p { color: var(--ink-3); margin: 4px 0 24px; }
+.login-form form { text-align: left; }
 .login-form .field + .field { margin-top: 14px; }
 .login-form .btn { margin-top: 22px; }
-.form-error { color: var(--red); font-size: 13.5px; margin-top: 12px; min-height: 20px; }
-@media (max-width: 860px) { .login { grid-template-columns: 1fr; } .login-art { display: none; } }
+.login-foot { color: var(--ink-3); font-size: 13px; }
 
 /* ── Media & players ───────────────────────────────── */
 .player { background: #0D1726; border-radius: var(--r-section); overflow: hidden; aspect-ratio: 16 / 9; display: grid; place-items: center; color: rgba(255,255,255,.7); }
@@ -460,7 +450,8 @@ button.chip:hover { border-color: var(--ink-4); }
 .qitem .qwhy { margin-top: 8px; font-size: 13.5px; color: var(--ink-3); max-width: 76ch; }
 .qitem .qside { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .qitem .qside .row { gap: 4px; }
-.selbar { position: sticky; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px auto 0; width: fit-content; max-width: 100%; padding: 8px 10px 8px 18px; background: var(--ink); color: #fff; border-radius: 999px; box-shadow: 0 8px 24px rgba(20, 36, 59, .28); }
+/* pinned to the bottom of the window: it used to sit (sticky) in its own empty box below the whole list, out of view */
+.selbar { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; width: max-content; max-width: calc(100vw - 32px); padding: 8px 10px 8px 18px; background: var(--ink); color: #fff; border-radius: 999px; box-shadow: 0 8px 24px rgba(20, 36, 59, .28); }
 .selbar .btn { height: 32px; }
 .selbar .btn:not(.btn-danger):not(.btn-primary) { background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.18); }
 .selbar .select { height: 32px; width: auto; background-color: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.18); }
@@ -578,8 +569,9 @@ button.chip:hover { border-color: var(--ink-4); }
 
 /* Dashboard: labelled horizontal bars (one hue; counts are printed, so the bar is only a guide) */
 .stage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; font-size: 14px; }
-.hbar { height: 8px; margin-top: 6px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
-.hbar span { display: block; height: 100%; min-width: 2px; background: var(--blue); border-radius: 0 4px 4px 0; }
+/* the dashboard's thin inline bars: named apart from the Reports chart rows (.hbar), whose labels this used to hide */
+.minibar { height: 8px; margin-top: 6px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
+.minibar span { display: block; height: 100%; min-width: 2px; background: var(--blue); border-radius: 0 4px 4px 0; }
 button.chip { font: inherit; font-size: 12.5px; cursor: pointer; }
 button.chip:hover { border-color: var(--blue); color: var(--blue); }
 

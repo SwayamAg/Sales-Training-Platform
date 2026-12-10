@@ -150,6 +150,7 @@ class OllamaProvider(BaseLLMProvider):
         payload: dict[str, Any] = {
             "model": self._model,
             "stream": False,
+            "think": False,  # thinking models (gemma4, qwen3) otherwise spend most of the budget on hidden reasoning
             "messages": messages,
             "options": {
                 "temperature": temperature,
@@ -187,6 +188,7 @@ class OllamaProvider(BaseLLMProvider):
         payload: dict[str, Any] = {
             "model": self._model,
             "stream": False,
+            "think": False,
             "format": "json",
             "messages": messages,
             "options": {

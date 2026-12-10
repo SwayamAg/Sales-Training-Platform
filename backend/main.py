@@ -515,6 +515,11 @@ def migrate_sqlite() -> None:
             if "product_type" not in cols:
                 conn.exec_driver_sql("ALTER TABLE policies ADD COLUMN product_type VARCHAR(80) DEFAULT 'Term Insurance'")
 
+            # roleplay_evaluations: the grounded scorecard from roleplay-service
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(roleplay_evaluations)").fetchall()}
+            if cols and "scorecard_json" not in cols:
+                conn.exec_driver_sql("ALTER TABLE roleplay_evaluations ADD COLUMN scorecard_json TEXT")
+
     except Exception as e:
         print(f"Migration note: {e}")
 

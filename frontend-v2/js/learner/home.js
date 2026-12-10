@@ -15,13 +15,13 @@ export async function render(root) {
   const hist = (a) => attempts.filter(x => x.assessment_id === a.id);
   const nextTest = tests.find(a => { const s = assessmentState(a, hist(a)); return s.canStart && !attemptPassed(s.best); }) || tests.find(a => assessmentState(a, hist(a)).canStart);
 
-  const current = !p1.complete ? 1 : !p2.complete ? 2 : 3;
+  const current = !p1.complete && !p1.no_videos ? 1 : !p2.complete ? 2 : 3;  // no released videos: start at the tests
   const fill1 = p1.total ? Math.round(100 * (p1.watched || 0) / p1.total) : 0;
   // The header figure must agree with the track below it, even when the backend's overall_progress lags.
   const derived = Math.round((p1.complete ? 100 : fill1) / 3 + (p2.complete ? 100 : 0) / 3 + (p3.complete ? 100 : 0) / 3);
   const overall = Math.max(0, Math.min(100, Math.max(ph.overall_progress || 0, derived)));
   const stops = [
-    { t: 'Watch training videos', s: `${p1.watched || 0} of ${p1.total || 0} watched`, done: p1.complete, fill: fill1 },
+    { t: 'Watch training videos', s: p1.no_videos ? 'No videos released yet' : `${p1.watched || 0} of ${p1.total || 0} watched`, done: p1.complete, fill: fill1 },
     { t: 'Pass an assessment', s: p2.complete ? 'Passed' : `Best score ${Math.round(p2.best_score || 0)}%`, done: p2.complete, fill: Math.min(100, Math.round(p2.best_score || 0)) },
     { t: 'Work on your leads', s: unlocked ? 'Unlocked' : 'Opens after you pass a test', done: p3.complete, locked: !unlocked, fill: 10 },
   ];

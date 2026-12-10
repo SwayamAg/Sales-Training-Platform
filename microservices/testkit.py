@@ -127,3 +127,39 @@ def monolith_llm_off() -> None:
     settings.ollama_base_url = "http://127.0.0.1:9"  # what llm_provider (local chat, roleplay engine) calls
     from backend import llm_provider
     llm_provider._active_provider = None  # rebuilt from the closed port on next use
+
+
+def lead_results(*eligible_user_ids: int) -> dict:
+    """Performance-based lead matching without the live services: the results it reads come from the returned
+    dict ({"attempts": [...], "calls": [...]}, the shapes of assessment-engine /export/attempts and the
+    monolith's /api/internal/roleplay/calls). The learners given count as having passed a test (all questions
+    right) and made one clean call scoring 6/10, so they can get leads. Background re-runs are switched off."""
+    from microservices.roleplay_service import matching
+    from microservices.roleplay_service.config import settings as roleplay_settings
+    roleplay_settings.auto_assign_on_results = False
+    results = {"attempts": [], "calls": []}
+
+    async def attempts():
+        return list(results["attempts"])
+
+    async def calls():
+        return list(results["calls"])
+    matching.assessment_attempts, matching.scenario_calls = attempts, calls
+    for uid in eligible_user_ids:
+        results["attempts"].append(passed_attempt(uid))
+        results["calls"].append(scored_call(uid))
+    return results
+
+
+def passed_attempt(user_id: int, assessment_id: int = 1, mcq: float = 1.0, true_false: float = 1.0,
+                   scenario: float = 1.0, passed: bool = True, at: str = "2026-01-01T00:00:00Z", **extra) -> dict:
+    return {"id": 1, "user_id": user_id, "assessment_id": assessment_id, "passed": passed, "created_at": at,
+            "empathy_score": None, "persuasion_score": None,
+            "questions": [{"type": "MCQ", "earned": mcq}, {"type": "TrueFalse", "earned": true_false},
+                          {"type": "Scenario", "earned": scenario}], **extra}
+
+
+def scored_call(user_id: int, persuasion: float = 6, empathy: float = 6, domain_knowledge: float = 6,
+                flags=(), at: str = "2026-01-02T00:00:00") -> dict:
+    return {"user_id": user_id, "source": "roleplay", "at": at, "persuasion": persuasion, "empathy": empathy,
+            "domain_knowledge": domain_knowledge, "flags": list(flags)}

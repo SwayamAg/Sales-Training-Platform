@@ -1,8 +1,8 @@
 """Offline fallbacks for the lead roleplay call.
 
 When the LLM is unreachable the simulated customer still has to answer in
-character, and the finished call still needs a scorecard. Both are built here
-from the lead's profile and simple keyword signals in the transcript.
+character, from the lead's profile and keyword signals in the agent's last line.
+The cue lists are also the offline scorecard's signals (scorecard.py).
 """
 import random
 import re
@@ -99,50 +99,3 @@ def fallback_customer_reply(lead: Lead, history: list[dict]) -> str:
     if older:
         objections.append("At my age, will they even give me cover?")
     return pick(objections)
-
-
-def heuristic_call_scores(history: list[dict], length_penalty: int) -> dict:
-    """Scorecard built from transcript signals when the AI evaluator is unavailable."""
-    agent_lines = [m["content"] for m in history if m["role"] == "agent"]
-    agent_text = " ".join(agent_lines).lower()
-    questions = sum(1 for line in agent_lines if "?" in line)
-
-    empathy = min(95, 25 + 9 * _count(agent_text, EMPATHY_CUES) + 4 * questions)
-    product = min(95, 20 + 8 * _count(agent_text, PRODUCT_CUES))
-    persuasion = min(95, 20 + 8 * _count(agent_text, PERSUASION_CUES) + 6 * min(3, _count(agent_text, CLOSING_CUES)))
-    scores = {
-        "empathy_score": max(0, empathy - length_penalty),
-        "product_knowledge_score": max(0, product - length_penalty),
-        "persuasion_score": max(0, persuasion - length_penalty),
-    }
-    overall = sum(scores.values()) / 3
-    weakest = min(scores, key=scores.get)
-    advice = {
-        "empathy_score": "Acknowledge the customer's concerns before answering them, and ask more about their family and goals.",
-        "product_knowledge_score": "Use concrete plan facts — cover amount, premium, policy term, tax benefit — instead of general statements.",
-        "persuasion_score": "Link the plan to what the customer told you, give a simple example, and end by proposing a clear next step.",
-    }[weakest]
-    feedback = (f"You asked {questions} discovery question{'s' if questions != 1 else ''} across {len(agent_lines)} "
-                f"message{'s' if len(agent_lines) != 1 else ''}. {advice}")
-
-    def line_score(line: str) -> int:
-        low = line.lower()
-        return _count(low, EMPATHY_CUES) + _count(low, PRODUCT_CUES) + _count(low, PERSUASION_CUES) + ("?" in line)
-
-    ranked = sorted(agent_lines, key=line_score)
-    suggestions = [{
-        "original_agent_text": line,
-        "suggested_better_text": "I understand. May I ask what matters most to you right now — your family's security, "
-                                 "tax saving, or building savings? Then I can show only what fits you.",
-        "reason": "Pairs empathy with a discovery question so the pitch can be tailored.",
-    } for line in ranked[:2] if line_score(line) <= 1]
-
-    return {
-        **scores,
-        "feedback": feedback,
-        "customer_verdict": "Will Buy" if overall >= 70 else "Maybe" if overall >= 45 else "Will Not Buy",
-        "likelihood_percentage": round(max(5, min(90, overall))),
-        "suggested_responses": suggestions,
-        "highlights": {"strongest": ranked[-1] if ranked else "", "weakest": ranked[0] if ranked else ""},
-        "scored_by": "offline",
-    }

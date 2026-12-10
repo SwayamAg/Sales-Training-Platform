@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{(SERVICE_DIR / 'data' / 'assessment.db').as_posix()}"
     legacy_db_path: Path = PROJECT_ROOT / "training.db"
     analytics_url: str = "http://127.0.0.1:8007"
+    roleplay_url: str = "http://127.0.0.1:8006"  # performance-based lead assignment runs after each graded test
 
     # The monolith still owns users, teams and learning assets (read via /api/internal)
     monolith_url: str = "http://127.0.0.1:8010"

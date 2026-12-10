@@ -188,7 +188,9 @@ async def review(payload: Review, request: Request):
         by_status[_status(item.review_status)].append(item.qid)
     updated = 0
     for status, ids in by_status.items():
-        updated += (await call(ctx.ups.mcq, "POST", "/questions/bulk-update", json={"ids": ids, "status": status})).json()["updated"]
+        for start in range(0, len(ids), 500):  # mcq-gen-service takes at most 500 ids a call ("Approve all")
+            chunk = ids[start:start + 500]
+            updated += (await call(ctx.ups.mcq, "POST", "/questions/bulk-update", json={"ids": chunk, "status": status})).json()["updated"]
     return {"ok": True, "updated": updated}
 
 

@@ -25,6 +25,7 @@ class AssignRequest(BaseModel):
     team_id: Optional[int] = None
     user_id: Optional[int] = None
     user_ids: List[int] = []
+    policy_id: Optional[int] = None  # the product the learner practises on these leads
 
 
 class RuleIn(BaseModel):
@@ -53,3 +54,22 @@ class TTSRequest(BaseModel):
 
 class Invalidate(BaseModel):
     reason: str = ""
+
+
+class ScenarioCustomer(BaseModel):
+    """A Roleplay-section scenario's customer, as the monolith stores it."""
+    name: str = "Customer"
+    age: Optional[int] = None
+    occupation: str = ""
+    location: str = ""
+    family_profile: str = ""
+    financial_goals: str = ""
+    concerns: str = ""
+    category: str = ""
+
+
+class ScenarioCall(BaseModel):
+    """Monolith → roleplay-service (service token only): grade or coach a scenario call like a lead call."""
+    customer: ScenarioCustomer
+    message_history: List[Message] = Field(max_length=200)
+    policy_id: Optional[int] = None

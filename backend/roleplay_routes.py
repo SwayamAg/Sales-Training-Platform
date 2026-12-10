@@ -15,11 +15,14 @@ Endpoints:
 from datetime import datetime
 import json
 import logging
+import os
 from pathlib import Path
+import re
 import shutil
 import time
 from typing import Any, Optional
 
+import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -28,13 +31,77 @@ from .config import get_settings
 from .database import get_db
 from .llm_provider import get_llm_provider
 from .models import (
-    RoleplayScenario, RoleplaySession, RoleplayMessage, RoleplayEvaluation
+    RoleplayAssignment, RoleplayScenario, RoleplaySession, RoleplayMessage, RoleplayEvaluation
 )
 from .rag import get_rag_service
 from .roleplay_engine import get_roleplay_engine, seed_scenarios
 
 logger = logging.getLogger("roleplay_routes")
 router = APIRouter(prefix="/api/roleplay", tags=["roleplay"])
+
+# Scenario calls are graded by roleplay-service, with the same brochure-grounded scorecard as lead calls
+ROLEPLAY_SERVICE_URL = os.getenv("ROLEPLAY_SERVICE_URL", "http://127.0.0.1:8006")
+MIN_LEARNER_WORDS = int(os.getenv("ROLEPLAY_MIN_LEARNER_WORDS", "100"))
+
+
+def learner_words(history: list[dict[str, str]]) -> int:
+    """Words the trainee said (customer lines do not count): the same count as the call screen and roleplay-service."""
+    return sum(len(re.findall(r"[\w'’]+", m["content"])) for m in history if m["role"] == "trainee")
+
+
+async def _scorer(path: str, scenario: Any, history: list[dict[str, str]], timeout: float) -> httpx.Response:
+    from microservices.common.service_auth import internal_headers
+    body = {
+        "customer": {"name": scenario.customer_name, "age": scenario.customer_age,
+                     "occupation": scenario.customer_occupation or "", "location": scenario.customer_location or "",
+                     "family_profile": scenario.family_profile or "", "financial_goals": scenario.financial_goals or "",
+                     "concerns": scenario.concerns or "", "category": scenario.category or ""},
+        "message_history": [{"role": m["role"], "content": m["content"][:4000]} for m in history][-200:],
+    }
+    async with httpx.AsyncClient(base_url=ROLEPLAY_SERVICE_URL, timeout=timeout, headers=internal_headers()) as client:
+        return await client.post(path, json=body)
+
+
+async def brochure_notes(scenario: Any, history: list[dict[str, str]]) -> dict[str, Any]:
+    """What the customer read in the policy brochure about the trainee's last line (empty if unavailable)."""
+    try:
+        res = await _scorer("/internal/scenario/notes", scenario, history, timeout=45.0)
+        return res.json() if res.status_code == 200 else {}
+    except Exception as exc:
+        logger.warning("Brochure notes unavailable: %s", exc)
+        return {}
+
+
+def from_scorecard(data: dict[str, Any]) -> dict[str, Any]:
+    """roleplay-service's scorecard in this engine's report shape (scores 0-100), with the scorecard itself."""
+    card = data["scorecard"]
+    claims = card["domain_knowledge"].get("claims") or []
+
+    def labelled(label: str) -> list[dict[str, Any]]:
+        return [{"claim": c.get("quote", ""), "evidence": c.get("correct_fact", ""), "page": c.get("page")}
+                for c in claims if c.get("label") == label]
+
+    labels = {"persuasion": "Persuasion", "empathy": "Empathy", "domain_knowledge": "Domain knowledge"}
+    return {
+        "overall_score": round(card["overall"] * 10, 1),
+        "empathy_score": data["empathy_score"],
+        "persuasion_score": data["persuasion_score"],
+        "product_knowledge_score": data["product_knowledge_score"],
+        "empathy_breakdown": {}, "persuasion_breakdown": {}, "product_breakdown": {},
+        "strengths": [f"{labels[a]}: {card[a]['reason']}" for a in labels if card[a]["score"] >= 7.5],
+        "improvements": [f"{labels.get(c['aspect'], c['aspect'])}: {c['what_went_wrong']}" for c in card["coaching"]],
+        "missed_opportunities": [c["practise"] for c in card["coaching"] if c.get("practise")],
+        "verified_claims": labelled("supported"),
+        "incorrect_claims": labelled("contradicted"),
+        "unverified_claims": labelled("unsupported"),
+        "critical_misinformation_flag": any(f["severity"] == "high" for f in card["compliance_flags"]),
+        "suggested_responses": data["suggested_responses"],
+        "coach_feedback": data["feedback"],
+        "customer_verdict": data["customer_verdict"],
+        "scored_by": data["scored_by"],
+        "integrity_flag": data.get("integrity_flag"),
+        "scorecard": card,
+    }
 
 
 # ─── SCHEMAS ──────────────────────────────────────────────────────────────────
@@ -53,6 +120,170 @@ class EndSessionRequest(BaseModel):
 
 
 # ─── ENDPOINTS ────────────────────────────────────────────────────────────────
+
+# ─── ROLEPLAY PATH: assignment and Beginner → Intermediate → Advanced ─────────
+# Every learner has every scenario on their path; admins can also assign scenarios with a due date.
+# A level opens once every scenario at the levels below is passed: overall 60/100 or more with no
+# high-severity compliance flag, in any one scored call.
+PASS_MARK = 60.0
+LEVELS = ["Beginner", "Intermediate", "Advanced"]
+
+
+def level_of(scenario: Any) -> str:
+    return scenario.difficulty if scenario.difficulty in LEVELS else LEVELS[0]
+
+
+def has_high_flag(ev: RoleplayEvaluation) -> bool:
+    if ev.scorecard_json:
+        try:
+            card = json.loads(ev.scorecard_json)
+            return any(f.get("severity") == "high" for f in card.get("compliance_flags") or [])
+        except (ValueError, AttributeError):
+            pass
+    return bool(ev.critical_misinformation_flag)
+
+
+def call_passed(ev: RoleplayEvaluation) -> bool:
+    return (ev.overall_score or 0) >= PASS_MARK and not has_high_flag(ev)
+
+
+def learner_path(db: Session, user_id: int) -> dict[str, Any]:
+    if db.query(RoleplayScenario).count() == 0:
+        seed_scenarios(db)
+    scenarios = sorted(db.query(RoleplayScenario).all(), key=lambda s: (LEVELS.index(level_of(s)), s.id))
+    calls = (db.query(RoleplayEvaluation, RoleplaySession)
+             .join(RoleplaySession, RoleplaySession.id == RoleplayEvaluation.session_id)
+             .filter(RoleplaySession.user_id == user_id, RoleplaySession.status == "completed").all())
+    assigned = {a.scenario_id: a for a in db.query(RoleplayAssignment).filter(RoleplayAssignment.user_id == user_id)}
+    levels, open_ = [], True
+    for level in LEVELS:
+        items = []
+        for s in (x for x in scenarios if level_of(x) == level):
+            mine = [ev for ev, sess in calls if sess.scenario_id == s.id]
+            passed = any(call_passed(ev) for ev in mine)
+            a = assigned.get(s.id)
+            items.append({
+                "scenario_id": s.id, "customer_name": s.customer_name, "title": s.title, "level": level,
+                "attempts": len(mine), "best_score": max((ev.overall_score or 0 for ev in mine), default=None),
+                "passed": passed,
+                "status": "passed" if passed else "locked" if not open_ else "attempted" if mine else "not_started",
+                "assigned_by_trainer": bool(a), "assignment_id": a.id if a else None,
+                "due_date": a.due_date.date().isoformat() if a and a.due_date else None,
+                "overdue": bool(a and a.due_date and not passed and a.due_date.date() < datetime.utcnow().date()),
+            })
+        complete = all(i["passed"] for i in items)
+        levels.append({"level": level, "unlocked": open_, "complete": complete, "scenarios": items})
+        open_ = open_ and complete
+    current = next((lv["level"] for lv in levels if lv["unlocked"] and not lv["complete"]), None)
+    return {"pass_mark": PASS_MARK, "levels": levels, "current_level": current,
+            "passed": sum(i["passed"] for lv in levels for i in lv["scenarios"]),
+            "total": sum(len(lv["scenarios"]) for lv in levels)}
+
+
+def scenario_unlocked(db: Session, user_id: int, scenario: Any) -> Optional[str]:
+    """None when the learner may start the scenario, else why not."""
+    path = learner_path(db, user_id)
+    level = next(lv for lv in path["levels"] if lv["level"] == level_of(scenario))
+    if level["unlocked"]:
+        return None
+    below = LEVELS[LEVELS.index(level["level"]) - 1]
+    return f"{level['level']} roleplays open once you pass every {below} roleplay ({PASS_MARK:g}/100 or more, no high-severity compliance flag)."
+
+
+class AssignRoleplay(BaseModel):
+    scenario_ids: list[int] = Field(..., min_length=1, max_length=50)
+    user_ids: list[int] = Field(default_factory=list, max_length=2000)
+    team_id: Optional[int] = None
+    channel: Optional[str] = None  # "All": every active learner
+    due_date: Optional[str] = None  # YYYY-MM-DD
+
+
+async def resolve_learners(payload: AssignRoleplay) -> list[int]:
+    """Active learners for the audience, from core-auth-service (users and teams live there)."""
+    from microservices.common.auth_client import AuthClient
+    client = AuthClient(os.environ.get("AUTH_SERVICE_URL", "http://127.0.0.1:8001"), 15.0,
+                        os.environ.get("TRAINING_AUTH_SECRET", ""), Path(__file__).resolve().parents[1])
+    if payload.channel == "All":
+        return [u["id"] for u in await client.users() if u.get("role") == "sales" and u.get("active") == 1]
+    return await client.resolve_learners(payload.channel, payload.team_id, payload.user_ids)
+
+
+@router.get("/my-path")
+def my_path(request: Request, user_id: Optional[int] = None, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The learner's roleplay path: levels, which are open, each scenario's status and any trainer assignment."""
+    who = getattr(request.state, "user_id", None)
+    target = user_id if (getattr(request.state, "role", "") == "admin" and user_id) else who
+    if not target:
+        raise HTTPException(status_code=400, detail="No learner given")
+    return learner_path(db, target)
+
+
+@router.get("/progress")
+def roleplay_progress(user_ids: str = "", db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    """Admin: each listed learner's roleplay path (comma-separated ids; users live in core-auth-service)."""
+    ids = [int(x) for x in user_ids.split(",") if x.strip().isdigit()][:2000]
+    return [{"user_id": uid, **learner_path(db, uid)} for uid in ids]
+
+
+@router.get("/assignments")
+def roleplay_assignments(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    """Admin: every trainer assignment with the learner's progress on that scenario."""
+    rows = []
+    for a in db.query(RoleplayAssignment).order_by(RoleplayAssignment.created_at.desc()).all():
+        item = next((i for lv in learner_path(db, a.user_id)["levels"] for i in lv["scenarios"]
+                     if i["scenario_id"] == a.scenario_id), {})
+        rows.append({"id": a.id, "scenario_id": a.scenario_id, "user_id": a.user_id,
+                     "due_date": a.due_date.date().isoformat() if a.due_date else None,
+                     "assigned_at": a.created_at.isoformat() if a.created_at else None,
+                     "status": item.get("status"), "best_score": item.get("best_score"), "overdue": item.get("overdue")})
+    return rows
+
+
+@router.post("/assignments")
+async def assign_roleplay(payload: AssignRoleplay, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Admin: assign scenarios to learners (a channel, a team, chosen staff or everyone). Re-assigning updates the due date."""
+    due = None
+    if payload.due_date:
+        try:
+            due = datetime.strptime(payload.due_date, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Due date must be YYYY-MM-DD")
+    found = {s.id for s in db.query(RoleplayScenario).filter(RoleplayScenario.id.in_(payload.scenario_ids))}
+    missing = set(payload.scenario_ids) - found
+    if missing:
+        raise HTTPException(status_code=404, detail=f"Scenario not found: {sorted(missing)}")
+    try:
+        user_ids = await resolve_learners(payload)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not look up the learners: {exc}")
+    if not user_ids:
+        raise HTTPException(status_code=400, detail="No active learners match this assignment")
+    created = updated = 0
+    for sid in payload.scenario_ids:
+        for uid in user_ids:
+            a = db.query(RoleplayAssignment).filter_by(scenario_id=sid, user_id=uid).first()
+            if a:
+                a.due_date = due
+                updated += 1
+            else:
+                db.add(RoleplayAssignment(scenario_id=sid, user_id=uid, due_date=due,
+                                          assigned_by=getattr(request.state, "user_id", None), created_at=datetime.utcnow()))
+                created += 1
+    db.commit()
+    return {"ok": True, "learners": len(user_ids), "created": created, "updated": updated}
+
+
+@router.delete("/assignments/{assignment_id}")
+def unassign_roleplay(assignment_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    a = db.get(RoleplayAssignment, assignment_id)
+    if not a:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    db.delete(a)
+    db.commit()
+    return {"ok": True}
+
 
 @router.get("/health")
 async def roleplay_health() -> dict[str, Any]:
@@ -131,10 +362,14 @@ def start_session(payload: StartSessionRequest, request: Request, db: Session = 
     if not scenario:
         raise HTTPException(status_code=404, detail="Scenario not found")
 
-    user_id = payload.user_id
-    if not user_id:
-        user = getattr(request.state, "user", None)
-        user_id = user.id if user else 1
+    user = getattr(request.state, "user", None)
+    is_admin = getattr(request.state, "role", "") == "admin"
+    # learners always start their own session; admins may start one for a learner
+    user_id = (payload.user_id if is_admin and payload.user_id else None) or (user.id if user else None) or payload.user_id or 1
+    if not is_admin:
+        blocked = scenario_unlocked(db, user_id, scenario)
+        if blocked:
+            raise HTTPException(status_code=403, detail=blocked)
 
     session = RoleplaySession(
         user_id=user_id,
@@ -211,7 +446,8 @@ async def send_message(session_id: int, payload: SendMessageRequest, db: Session
 
     engine = get_roleplay_engine()
     t0 = time.time()
-    customer_reply = await engine.get_customer_response(session.scenario, history)
+    brochure = await brochure_notes(session.scenario, history)  # the customer questions claims the brochure contradicts
+    customer_reply = await engine.get_customer_response(session.scenario, history, brochure)
     inference_time = round(time.time() - t0, 2)
 
     # Record customer message
@@ -239,13 +475,8 @@ async def end_session(session_id: int, payload: EndSessionRequest, db: Session =
     session = db.get(RoleplaySession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-
-    session.status = "completed"
-    session.ended_at = datetime.utcnow()
-    if payload.duration_seconds is not None:
-        session.duration_seconds = payload.duration_seconds
-    elif session.created_at:
-        session.duration_seconds = max(10, int((session.ended_at - session.created_at).total_seconds()))
+    if session.status != "in_progress":
+        raise HTTPException(status_code=400, detail="Session is already finished")
 
     msgs = (
         db.query(RoleplayMessage)
@@ -254,11 +485,28 @@ async def end_session(session_id: int, payload: EndSessionRequest, db: Session =
         .all()
     )
     history = [{"role": m.role, "content": m.content} for m in msgs]
+    words = learner_words(history)  # checked first: the call goes on until the trainee has said enough to grade
+    if words < MIN_LEARNER_WORDS:
+        raise HTTPException(status_code=400, detail=f"Say at least {MIN_LEARNER_WORDS} words before ending the call "
+                                                    f"(you said {words}).")
 
-    # Run sequential evaluation
-    engine = get_roleplay_engine()
+    session.status = "completed"
+    session.ended_at = datetime.utcnow()
+    if payload.duration_seconds is not None:
+        session.duration_seconds = payload.duration_seconds
+    elif session.created_at:
+        session.duration_seconds = max(10, int((session.ended_at - session.created_at).total_seconds()))
+
+    # The grounded scorecard from roleplay-service; this engine's own evaluator only if that service is down
     t0 = time.time()
-    eval_res = await engine.evaluate_session(session.scenario, history)
+    try:
+        res = await _scorer("/internal/scenario/score", session.scenario, history, timeout=900.0)
+        if res.status_code != 200:
+            raise RuntimeError(f"{res.status_code}: {res.text[:200]}")
+        eval_res = from_scorecard(res.json())
+    except Exception as exc:
+        logger.warning("roleplay-service scorecard unavailable (%s); using the local evaluator", exc)
+        eval_res = await get_roleplay_engine().evaluate_session(session.scenario, history)
     eval_latency = round(time.time() - t0, 2)
 
     # Save RoleplayEvaluation
@@ -283,6 +531,7 @@ async def end_session(session_id: int, payload: EndSessionRequest, db: Session =
     evaluation.critical_misinformation_flag = 1 if eval_res["critical_misinformation_flag"] else 0
     evaluation.suggested_responses_json = json.dumps(eval_res["suggested_responses"])
     evaluation.coach_feedback = eval_res["coach_feedback"]
+    evaluation.scorecard_json = json.dumps(eval_res["scorecard"]) if eval_res.get("scorecard") else None
     db.flush()
 
     # Also sync into Attempt table for user average statistics if tables exist
@@ -303,11 +552,15 @@ async def end_session(session_id: int, payload: EndSessionRequest, db: Session =
             answers_json=json.dumps(history),
             ai_feedback=json.dumps(eval_res),
         )
-        db.add(attempt)
-    except Exception:
-        pass
+        with db.begin_nested():  # a savepoint: without an attempts table here, only this copy is skipped
+            db.add(attempt)
+            db.flush()
+    except Exception as exc:
+        logger.info("Roleplay attempt not copied to the attempts table: %s", str(exc).splitlines()[0])
 
     db.commit()
+    from microservices.common import lead_matching  # roleplay-service re-runs performance-based lead assignment
+    await lead_matching.results_changed(ROLEPLAY_SERVICE_URL, "a scored Roleplay call")
 
     return {
         "session_id": session.id,
@@ -322,6 +575,26 @@ async def end_session(session_id: int, payload: EndSessionRequest, db: Session =
             "transcript": history,
         },
     }
+
+
+@router.post("/sessions/{session_id}/abandon")
+def abandon_session(session_id: int, payload: EndSessionRequest, request: Request,
+                    db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The trainee left the call before saying enough to grade: close it without a score."""
+    session = db.get(RoleplaySession, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    caller = getattr(request.state, "user_id", None)
+    if session.user_id and caller and caller != session.user_id and getattr(request.state, "role", "") != "admin":
+        raise HTTPException(status_code=403, detail="Not your session")
+    if session.status != "in_progress":
+        raise HTTPException(status_code=400, detail="Session is already finished")
+    session.status = "abandoned"
+    session.ended_at = datetime.utcnow()
+    if payload.duration_seconds is not None:
+        session.duration_seconds = payload.duration_seconds
+    db.commit()
+    return {"session_id": session.id, "status": session.status, "scored": False}
 
 
 def is_evaluation_reliable(ev: RoleplayEvaluation) -> bool:
@@ -379,6 +652,7 @@ def get_report(session_id: int, db: Session = Depends(get_db)) -> dict[str, Any]
         "suggested_responses": json.loads(evaluation.suggested_responses_json or "[]"),
         "coach_feedback": evaluation.coach_feedback,
         "evaluation_reliable": is_evaluation_reliable(evaluation),
+        "scorecard": json.loads(evaluation.scorecard_json) if evaluation.scorecard_json else None,
         "transcript": transcript,
     }
 

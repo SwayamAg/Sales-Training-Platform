@@ -3,24 +3,30 @@
 Callers are identified by the gateway's X-User-* headers. Learners can only use leads
 assigned to them; the monolith let anyone open any lead."""
 from contextlib import asynccontextmanager
+import asyncio
 import json
+import logging
 import random
 from datetime import datetime
 from typing import Dict, List, Optional
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Body, Depends, FastAPI, File, HTTPException, UploadFile
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..common import skills
 from ..common.identity import Caller, admin, caller
 from . import monolith
-from .calls import customer_reply, guidance_from_cache, sales_guidance, score_call
+from . import matching, policy_docs
+from . import models as store
+from .calls import CallTooShort, brochure_notes, customer_reply, guidance_from_cache, sales_guidance, score_call
+from .claims import learner_word_count
 from .config import settings
 from .leads import CATEGORIES, give_leads, parse_lead_csv, plan_assignment
 from .models import AssignmentRule, Attempt, Lead, get_db, init_db
+from .scenarios import as_lead
 from .schemas import (ApplyRules, AssignRequest, ChatRequest, EvaluateRequest, Invalidate, RuleIn, RuleOrder,
-                      TTSRequest)
+                      ScenarioCall, TTSRequest)
 from .tts import speak
 
 @asynccontextmanager
@@ -29,11 +35,18 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+log = logging.getLogger(__name__)
+
 app = FastAPI(title="Sales Training Platform - Roleplay Service", version="1.0.0", lifespan=lifespan)
 
 
 def startup() -> None:
     init_db()
+
+
+async def _check_policy(policy_id: Optional[int]) -> None:
+    if policy_id and policy_id not in {p["id"] for p in await policy_docs.policies()}:
+        raise HTTPException(status_code=400, detail=f"Policy {policy_id} does not exist")
 
 
 def lead_dict(lead: Lead) -> dict:
@@ -57,7 +70,7 @@ def health(db: Session = Depends(get_db)):
 
 # ── Lead pool ────────────────────────────────────────────────────────────────
 @app.get("/leads/practice")
-def practice_leads(count: int = 5, user_id: Optional[int] = None, who: Caller = Depends(caller),
+async def practice_leads(count: int = 5, user_id: Optional[int] = None, who: Caller = Depends(caller),
                    db: Session = Depends(get_db)) -> List[dict]:
     """A learner's own leads (handed four from the pool the first time). Admins: anyone's, or a random sample."""
     target = user_id if who.is_admin else who.id
@@ -65,12 +78,22 @@ def practice_leads(count: int = 5, user_id: Optional[int] = None, who: Caller = 
         leads = db.query(Lead).all()
         return [lead_dict(l) for l in random.sample(leads, min(count, len(leads)))]
     leads = db.query(Lead).filter(Lead.assigned_to_id == target).all()
-    if not leads and not who.is_admin and not db.query(AssignmentRule).filter(AssignmentRule.active.is_(True)).first():
-        pool = db.query(Lead).filter(Lead.assigned_to_id.is_(None)).all()
-        leads = random.sample(pool, min(4, len(pool)))
-        for lead in leads:
-            lead.assigned_to_id = target
-        db.commit()
+    if not who.is_admin:
+        # My Leads opens only after a passed assessment (the menu lock, enforced here too). A learner with no
+        # leads yet gets matched now. If the results cannot be read, the learner keeps what they already have.
+        try:
+            mine = await matching.profiles(db, [target])
+        except matching.ResultsUnavailable as exc:
+            log.warning("My Leads for user %s: results unavailable, lock not checked: %s", target, exc)
+            mine = []
+        if mine and not mine[0].passed_assessment:
+            raise HTTPException(status_code=403, detail="Pass an assessment to unlock My Leads")
+        if mine and not leads and mine[0].eligible:
+            try:
+                await matching.run(db, dry_run=False, rules_plan=_rules_plan)
+            except (matching.ResultsUnavailable, HTTPException) as exc:
+                log.warning("Lead matching for user %s skipped: %s", target, getattr(exc, "detail", exc))
+            leads = db.query(Lead).filter(Lead.assigned_to_id == target).all()
     return [lead_dict(l) for l in leads]
 
 
@@ -80,6 +103,7 @@ async def assign_lead(payload: AssignRequest, who: Caller = Depends(admin), db: 
     lead_ids = payload.lead_ids or ([payload.lead_id] if payload.lead_id else [])
     if not lead_ids:
         raise HTTPException(status_code=400, detail="No lead selected")
+    await _check_policy(payload.policy_id)
     user_ids = await monolith.auth().resolve_learners(
         user_ids=([payload.user_id] if payload.user_id else []) + payload.user_ids)
     if len(user_ids) != 1:
@@ -89,6 +113,9 @@ async def assign_lead(payload: AssignRequest, who: Caller = Depends(admin), db: 
         raise HTTPException(status_code=404, detail="Lead not found")
     for lead in leads:
         lead.assigned_to_id = user_ids[0]
+        lead.assignment_reason = None  # assigned by hand, not by performance matching
+        if payload.policy_id:
+            lead.policy_id = payload.policy_id
     db.commit()
     return {"ok": True, "assigned": len(leads)}
 
@@ -104,6 +131,10 @@ async def bulk_assign(payload: AssignRequest, who: Caller = Depends(admin), db: 
         payload.channel, payload.team_id, ([payload.user_id] if payload.user_id else []) + payload.user_ids)
     if not user_ids:
         raise HTTPException(status_code=400, detail="No active learners match this assignment")
+    await _check_policy(payload.policy_id)
+    if payload.policy_id:  # before copying, so learners' copies carry the product too
+        for lead in leads:
+            lead.policy_id = payload.policy_id
     added = give_leads(db, leads, user_ids)
     db.commit()
     return {"status": "success", "assignments_created": added, "learners": len(user_ids)}
@@ -115,11 +146,13 @@ async def bulk_upload(file: UploadFile = File(...), who: Caller = Depends(admin)
     db.add_all(leads)
     db.commit()
     result = {"status": "success", "leads_added": len(leads), "skipped": skipped}
-    if leads and db.query(AssignmentRule).filter(AssignmentRule.active.is_(True)).first():
+    if leads:  # admin rules first, then performance matching; the upload stands if either fails
         try:
-            result["auto_assigned"] = await apply_rules(db, dry_run=False)
-        except HTTPException as exc:  # the upload stands; the leads wait in the pool
-            result["auto_assigned"] = {"assigned": 0, "error": exc.detail}
+            report = await matching.run(db, dry_run=False, rules_plan=_rules_plan)
+            result["auto_assigned"] = {**report["rules"], "assigned": report["rules"].get("assigned", 0) + report["assigned"],
+                                       "by_rules": report["rules"].get("assigned", 0), "by_performance": report["assigned"]}
+        except (HTTPException, matching.ResultsUnavailable) as exc:
+            result["auto_assigned"] = {"assigned": 0, "error": getattr(exc, "detail", None) or str(exc)}
     return result
 
 
@@ -151,6 +184,14 @@ def _write_rule(rule: AssignmentRule, payload: RuleIn) -> None:
 
 async def apply_rules(db: Session, dry_run: bool) -> dict:
     """Hand every unassigned lead to a learner by the rules (see leads.plan_assignment)."""
+    return (await _rules_plan(db, dry_run))[0]
+
+
+async def _rules_plan(db: Session, dry_run: bool):
+    """The rules' report and the ids of the leads they hand out (committed unless dry_run).
+    With no active rule nothing is looked up."""
+    if not db.query(AssignmentRule).filter(AssignmentRule.active.is_(True)).first():
+        return {"assigned": 0, "unmatched": 0, "rules": [], "pool": 0, "dry_run": dry_run}, set()
     rules = [rule_dict(r) for r in _ordered_rules(db)]
     learners: Dict[int, List[int]] = {}
     try:
@@ -168,8 +209,9 @@ async def apply_rules(db: Session, dry_run: bool) -> dict:
     if not dry_run:
         for lead, user_id in plan:
             lead.assigned_to_id = user_id
+            lead.assignment_reason = None
         db.commit()
-    return {**report, "pool": len(pool), "dry_run": dry_run}
+    return {**report, "pool": len(pool), "dry_run": dry_run}, {lead.id for lead, _ in plan}
 
 
 @app.get("/leads/rules")
@@ -223,11 +265,61 @@ async def apply(payload: ApplyRules, who: Caller = Depends(admin), db: Session =
     return await apply_rules(db, payload.dry_run)
 
 
+# ── Performance-based lead assignment (performance.py, matching.py) ──────────
+_tasks: set = set()
+
+
+def trigger_matching(why: str) -> None:
+    """Run the matching in the background: the caller (a graded test, a scored call) does not wait for it."""
+    if not settings.auto_assign_on_results:
+        return
+    task = asyncio.get_running_loop().create_task(matching.run_quietly(store.session, _rules_plan, why))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+@app.get("/admin/leads/performance")
+async def performance_preview(who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Every learner's profile, tier and the leads they would get now (nothing is assigned)."""
+    try:
+        return await matching.run(db, dry_run=True, rules_plan=_rules_plan)
+    except matching.ResultsUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/admin/leads/performance/apply")
+async def performance_apply(who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    try:
+        return await matching.run(db, dry_run=False, rules_plan=_rules_plan)
+    except matching.ResultsUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/leads/my-profile")
+async def my_profile(who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """The learner's skill profile, tier and what is holding back new leads."""
+    try:
+        mine = await matching.profiles(db, [who.id])
+    except matching.ResultsUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    if not mine:
+        raise HTTPException(status_code=404, detail="Only active sales learners have a lead profile")
+    return {**mine[0].as_dict(), "open_leads": matching.open_load(db).get(who.id, 0)}
+
+
+@app.post("/internal/leads/auto-assign", status_code=202)
+async def auto_assign(reason: str = Body("results changed", embed=True)):
+    """Called by assessment-engine and the monolith after a graded test or a scored Roleplay call."""
+    trigger_matching(reason[:80])
+    return {"queued": True}
+
+
 @app.post("/guidance/invalidate")
 def invalidate_guidance(payload: Invalidate, who: Caller = Depends(admin), db: Session = Depends(get_db)):
     """Policies changed: cached guidance may recommend stale products, so regenerate on next view."""
     cleared = db.query(Lead).filter(Lead.ai_guidance.isnot(None)).update({Lead.ai_guidance: None}, synchronize_session=False)
     db.commit()
+    policy_docs.forget_documents()  # a re-uploaded brochure must be re-read
     return {"ok": True, "cleared": cleared}
 
 
@@ -246,7 +338,8 @@ async def guidance(lead_id: int, who: Caller = Depends(caller), db: Session = De
 @app.post("/leads/{lead_id}/chat")
 async def chat(lead_id: int, payload: ChatRequest, who: Caller = Depends(caller), db: Session = Depends(get_db)):
     lead = _lead_for(db, lead_id, who)
-    reply, source = await customer_reply(lead, [m.model_dump() for m in payload.message_history])
+    grounding = await policy_docs.grounding_for(db, lead)
+    reply, source = await customer_reply(lead, [m.model_dump() for m in payload.message_history], grounding)
     return {"response": reply, "source": source}
 
 
@@ -255,7 +348,11 @@ async def evaluate(lead_id: int, payload: EvaluateRequest, who: Caller = Depends
     user_id = (payload.user_id or who.id) if who.is_admin else who.id
     lead = _lead_for(db, lead_id, who)
     history = [m.model_dump() for m in payload.message_history]
-    data = await score_call(lead, history)
+    words = learner_word_count(history)  # checked before anything slow: the UI's minimum cannot be bypassed
+    if words < settings.min_learner_words:
+        raise HTTPException(status_code=400, detail=f"Say at least {settings.min_learner_words} words before ending the "
+                                                    f"call (you said {words}).")
+    data = await score_call(lead, history, await policy_docs.grounding_for(db, lead))
     emp, pers, pk = data["empathy_score"], data["persuasion_score"], data["product_knowledge_score"]
     overall = round((emp + pers + pk) / 3, 2)
     db.add(Attempt(user_id=user_id, assessment_id=lead_id, attempt_type="lead_roleplay", score_percent=overall,
@@ -264,16 +361,39 @@ async def evaluate(lead_id: int, payload: EvaluateRequest, who: Caller = Depends
                    created_at=datetime.utcnow()))
     db.commit()
     await skills.refresh(settings.analytics_url, user_id, who)
+    trigger_matching("a lead practice call")
     return {
+        "scorecard": data["scorecard"],
         "score_percent": overall, "empathy": emp, "persuasion": pers, "product_knowledge": pk,
-        "feedback": data.get("feedback", "Average performance."),
-        "customer_verdict": data.get("customer_verdict", "Will Not Buy"),
-        "likelihood_percentage": data.get("likelihood_percentage", 0),
-        "suggested_responses": data.get("suggested_responses", []),
-        "highlights": data.get("highlights", {}),
-        "scored_by": data.get("scored_by", "ai"),
+        "feedback": data["feedback"],
+        "customer_verdict": data["customer_verdict"],
+        "likelihood_percentage": data["likelihood_percentage"],
+        "suggested_responses": data["suggested_responses"],
+        "highlights": data["highlights"],
+        "scored_by": data["scored_by"],
         "integrity_flag": data.get("integrity_flag"),
     }
+
+
+# ── Roleplay-section scenarios (monolith → here, service token only; the gateway does not expose /internal) ──
+@app.post("/internal/scenario/notes")
+async def scenario_notes(payload: ScenarioCall, db: Session = Depends(get_db)):
+    """What the scenario customer read in the brochure, and a claim to push back on, for their next line."""
+    history = [m.model_dump() for m in payload.message_history]
+    grounding = await policy_docs.grounding_for_scenario(db, payload.policy_id)
+    return await brochure_notes(as_lead(payload.customer), history, grounding)
+
+
+@app.post("/internal/scenario/score")
+async def scenario_score(payload: ScenarioCall, db: Session = Depends(get_db)):
+    """The grounded scorecard for a scenario call; 400 when the learner said too little to grade."""
+    history = [m.model_dump() for m in payload.message_history]
+    try:
+        return await score_call(as_lead(payload.customer), history,
+                                await policy_docs.grounding_for_scenario(db, payload.policy_id))
+    except CallTooShort as short:
+        raise HTTPException(status_code=400, detail=f"Say at least {settings.min_learner_words} words before ending "
+                                                    f"the call (you said {short.words}).")
 
 
 def row(obj) -> dict:

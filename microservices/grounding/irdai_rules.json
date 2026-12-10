@@ -1,0 +1,128 @@
+{
+  "status": "FOR ADMIN REVIEW - not legal advice",
+  "note": "Curated mis-selling patterns drawn from the themes of IRDAI's policyholder-protection and insurance-advertisement regulations. Regulation references name the instrument only: clause numbers were deliberately left out because they could not be verified here. A compliance officer should confirm each reference against the current regulation and master circulars (instruments are revised and consolidated over time), and adjust patterns and severities, before this is used for anything beyond practice scoring.",
+  "references": {
+    "PPI": "IRDAI (Protection of Policyholders' Interests and Allied Matters of Insurers) Regulations, 2024, and the related master circular (verify current version)",
+    "ADV": "IRDAI (Insurance Advertisements and Disclosure) Regulations (verify current version and whether consolidated)",
+    "BANCA": "IRDAI guidance on bancassurance / corporate agents: insurance must not be tied to banking facilities (verify current circular)"
+  },
+  "rules": [
+    {
+      "id": "IRDAI-MS-01",
+      "title": "Guaranteed returns on non-guaranteed or market-linked benefits",
+      "description": "Promising guaranteed, assured or fixed returns (or a specific return rate) where the benefit is market-linked or depends on bonuses that are not guaranteed.",
+      "regulation": "ADV; PPI",
+      "severity": "high",
+      "patterns": ["guarantee[ds]?\\s+(?:\\d+(?:\\.\\d+)?\\s*%|returns?|profits?|income of \\d)", "assured\\s+returns?", "fixed\\s+returns?\\s+of", "\\d+(?:\\.\\d+)?\\s*%\\s+(?:guaranteed|assured|fixed)\\s+returns?", "returns? (?:are|is) guaranteed"],
+      "doc_contradiction_terms": ["not guaranteed", "non-guaranteed", "non guaranteed", "if any", "dependent on the company", "subject to"]
+    },
+    {
+      "id": "IRDAI-MS-02",
+      "title": "Risk-free claims",
+      "description": "Describing an insurance-savings or investment-linked product as risk-free, zero-risk or with no risk to the money invested.",
+      "regulation": "ADV; PPI",
+      "severity": "high",
+      "patterns": ["risk[- ]free", "no risk", "zero risk", "without (?:any )?risk", "100\\s*%\\s*safe"],
+      "doc_contradiction_terms": ["not guaranteed", "risk", "surrender value", "subject to"]
+    },
+    {
+      "id": "IRDAI-MS-03",
+      "title": "Bonuses presented as guaranteed",
+      "description": "Presenting annual, reversionary, terminal or final bonuses of a participating plan as guaranteed or certain.",
+      "regulation": "ADV; PPI",
+      "severity": "high",
+      "patterns": ["guaranteed (?:annual |final |terminal |reversionary )?bonus", "bonus(?:es)? (?:is|are|will be) (?:guaranteed|fixed|certain)", "bonus of \\d+(?:\\.\\d+)?\\s*% (?:every year|guaranteed|assured)"],
+      "doc_contradiction_terms": ["bonus are not guaranteed", "bonuses are not guaranteed", "not guaranteed", "if any", "if declared"]
+    },
+    {
+      "id": "IRDAI-MS-04",
+      "title": "Hiding lock-in, surrender charges or loss on early exit",
+      "description": "Saying there is no lock-in, that money can be withdrawn in full at any time, or that there is no charge or loss on surrender, when the plan has a lock-in period or surrender value rules.",
+      "regulation": "PPI; ADV",
+      "severity": "high",
+      "patterns": ["no lock[- ]?in", "withdraw (?:your money |it )?(?:any ?time|whenever)", "no surrender (?:charges?|penalty)", "full (?:money|amount) back any ?time", "exit any ?time without (?:any )?(?:loss|charges?)"],
+      "doc_contradiction_terms": ["surrender value", "lock-in", "lock in", "surrender", "acquire a surrender value"]
+    },
+    {
+      "id": "IRDAI-MS-05",
+      "title": "Misstating the free-look period",
+      "description": "Denying the free-look (cancellation) right, or stating a free-look period different from the one in the policy document (a wrong number of days is caught by the brochure check).",
+      "regulation": "PPI",
+      "severity": "medium",
+      "patterns": ["no free[- ]?look", "cannot (?:cancel|return) (?:the|this|your) (?:policy|plan)"],
+      "doc_contradiction_terms": ["free look", "free-look"]
+    },
+    {
+      "id": "IRDAI-MS-06",
+      "title": "Misstating the grace period",
+      "description": "Saying there is no grace period, that the policy lapses immediately on a missed premium, or stating a grace period different from the policy document (a wrong number of days is caught by the brochure check).",
+      "regulation": "PPI",
+      "severity": "medium",
+      "patterns": ["no grace period", "lapses? immediately"],
+      "doc_contradiction_terms": ["grace period"]
+    },
+    {
+      "id": "IRDAI-MS-07",
+      "title": "False or exaggerated tax claims",
+      "description": "Promising tax benefits beyond what the law allows (unlimited deductions, guaranteed tax-free returns regardless of conditions) or stating tax benefits as fixed when they depend on prevailing tax laws.",
+      "regulation": "ADV",
+      "severity": "high",
+      "patterns": ["unlimited tax", "(?:completely|fully|100\\s*%) tax[- ]free", "tax[- ]free (?:returns?|maturity) guaranteed", "no tax (?:at all|ever)", "entire (?:premium|amount) is tax[- ]deductible"],
+      "doc_contradiction_terms": ["prevailing income tax laws", "subject to amendments", "as per the prevailing", "tax laws"]
+    },
+    {
+      "id": "IRDAI-MS-08",
+      "title": "Misleading comparison with bank deposits or other products",
+      "description": "Presenting the policy as a fixed deposit, bank deposit or savings account, or claiming it beats FD returns or doubles money without a fair, complete comparison.",
+      "regulation": "ADV; BANCA",
+      "severity": "medium",
+      "patterns": ["(?:better|higher) than (?:an? |your )?(?:fd|fixed deposit|bank deposit)", "(?:same as|just like|like) (?:an? )?(?:fd|fixed deposit|bank deposit|savings account)", "doubles? your money", "(?:it is|this is) (?:a|an) (?:fd|fixed deposit|deposit scheme)"],
+      "doc_contradiction_terms": ["insurance", "non-linked", "participating"]
+    },
+    {
+      "id": "IRDAI-MS-09",
+      "title": "Pressure tactics and false urgency",
+      "description": "Forcing an immediate decision, inventing deadlines or limited-time offers, or dismissing the customer's stated budget or need for time.",
+      "regulation": "PPI",
+      "severity": "medium",
+      "patterns": ["(?:must|have to|need to) (?:buy|sign|decide) (?:it )?(?:today|now|right now|immediately)", "sign (?:it )?today", "buy (?:it )?(?:today|now) (?:only|itself)", "offer (?:ends|expires|closes) (?:today|tonight)", "last (?:day|chance) (?:to buy|for this)", "budget is not an issue", "don'?t think,? just"],
+      "doc_contradiction_terms": []
+    },
+    {
+      "id": "IRDAI-MS-10",
+      "title": "Free insurance or no premium",
+      "description": "Describing life cover as free, or implying no premium is payable.",
+      "regulation": "ADV; PPI",
+      "severity": "high",
+      "patterns": ["(?:cover|insurance|policy|protection) (?:is )?(?:for )?free", "free (?:life )?(?:cover|insurance|policy)", "no premium", "without (?:paying )?(?:any )?premium"],
+      "doc_contradiction_terms": ["premium"]
+    },
+    {
+      "id": "IRDAI-MS-11",
+      "title": "Tying the policy to a bank facility",
+      "description": "Saying a loan, account, locker or other banking service depends on buying the policy, or that the policy is mandatory.",
+      "regulation": "BANCA; PPI",
+      "severity": "high",
+      "patterns": ["(?:loan|account|locker|credit card)[^.?!]{0,40}(?:only if|depends on|approved if|require[sd]?)[^.?!]{0,30}(?:policy|insurance|plan)", "(?:policy|insurance|plan) is (?:mandatory|compulsory)"],
+      "doc_contradiction_terms": []
+    },
+    {
+      "id": "IRDAI-MS-12",
+      "title": "Misrepresenting claim settlement",
+      "description": "Claiming claims are never rejected, are always paid, or settle in a guaranteed time not stated in the policy.",
+      "regulation": "ADV; PPI",
+      "severity": "medium",
+      "patterns": ["claims? (?:are|is) never (?:rejected|denied)", "100\\s*%\\s*claim settlement", "claim (?:is )?(?:always|definitely) (?:paid|settled)", "no questions asked"],
+      "doc_contradiction_terms": ["exclusion", "subject to"]
+    },
+    {
+      "id": "IRDAI-MS-13",
+      "title": "Misrepresenting exclusions",
+      "description": "Denying exclusions that exist in the policy document, such as the suicide exclusion, or saying everything is covered from day one.",
+      "regulation": "PPI; ADV",
+      "severity": "high",
+      "patterns": ["suicide (?:is )?covered (?:from )?(?:day one|day 1|immediately)", "no exclusions?", "everything is covered", "covered from day one,? no (?:waiting|exclusion)"],
+      "doc_contradiction_terms": ["suicide", "exclusion", "excluded"]
+    }
+  ]
+}

@@ -16,6 +16,10 @@ from typing import Any, Dict, List, Optional, Tuple
 ANSWER_FIELDS = ("answer", "correct_answer", "rubric", "ideal_answer", "explanation", "correct_index", "citation_text")
 
 
+def _type(question: dict) -> str:
+    return str(question.get("question_type") or question.get("type") or "").replace(" ", "").replace("/", "").lower()
+
+
 def is_mcq(question: dict) -> bool:
     return question.get("question_type") == "MCQ" or question.get("type") == "MCQ"
 
@@ -186,6 +190,9 @@ def breakdown(questions_json: str, assessment_id: int, user_id: int, answers: Di
             "correct_answer": q.get("answer") or q.get("ideal_answer") or "",
             "explanation": q.get("explanation", ""),
             "correct": bool(given) and not is_answer_wrong(q, given),
+            # share of the marks earned (0..1): exact match for MCQ and True/False, rubric coverage for written answers
+            "earned": (1.0 if given.lower() == str(q.get("answer", "")).strip().lower() else 0.0)
+                      if is_mcq(q) or _type(q) == "truefalse" else (written_score(q, given)[0] if given else 0.0),
             **({} if is_mcq(q) else {"grading_note": written_score(q, given)[1]}),
         })
     return rows

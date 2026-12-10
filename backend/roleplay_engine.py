@@ -283,12 +283,19 @@ class RoleplayEngine:
         self,
         scenario: Any,
         history: list[dict[str, str]],
+        brochure: Optional[dict[str, Any]] = None,
     ) -> str:
-        """Simulate next customer line using bounded conversation history."""
+        """Simulate next customer line using bounded conversation history.
+
+        brochure: roleplay-service's notes on the agent's last line ({'notes', 'challenge'}); the customer
+        questions a claim the policy brochure contradicts."""
         if isinstance(scenario, dict):
             import types
             scenario = types.SimpleNamespace(**scenario)
         system_prompt = build_customer_system_prompt(scenario)
+        brochure = brochure or {}
+        if brochure.get("notes"):
+            system_prompt += "\n\n" + brochure["notes"]
 
         # Context bounding: take the last 8 messages (4 exchanges) to prevent context explosion on 8GB Mac
         recent_history = history[-8:] if len(history) > 8 else history
@@ -311,10 +318,17 @@ class RoleplayEngine:
             )
             # Clean speaker prefixes if model leaked them
             cleaned = re.sub(rf"^\s*({re.escape(getattr(scenario, 'customer_name', 'Customer'))}|Customer|You):\s*", "", response, flags=re.IGNORECASE).strip().strip('"')
-            return cleaned or self._heuristic_customer_reply(scenario, history)
+            return cleaned or self._fallback_reply(scenario, history, brochure)
         except LLMError as exc:
             logger.warning(f"Ollama customer simulation error: {exc}. Using deterministic persona fallback.")
-            return self._heuristic_customer_reply(scenario, history)
+            return self._fallback_reply(scenario, history, brochure)
+
+    def _fallback_reply(self, scenario: Any, history: list[dict[str, str]], brochure: dict[str, Any]) -> str:
+        challenge = brochure.get("challenge")
+        if challenge:
+            return (f"Wait, that's not what I understood. You said \"{challenge['quote'][:80]}\" — but from what I read, "
+                    "that isn't how it works. Can you show me where the brochure says that?")
+        return self._heuristic_customer_reply(scenario, history)
 
     def _heuristic_customer_reply(self, scenario: Any, history: list[dict[str, str]]) -> str:
         """Heuristic fallback response reacting meaningfully to the trainee's actual words."""

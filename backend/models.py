@@ -1,5 +1,6 @@
 from datetime import datetime
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
+from typing import Optional
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -117,6 +118,20 @@ class RoleplayMessage(Base):
     session = relationship("RoleplaySession", back_populates="messages")
 
 
+class RoleplayAssignment(Base):
+    """A Roleplay scenario an admin assigned to a learner, optionally with a due date. Every learner also has
+    every scenario on their path automatically; an assignment adds the trainer's request and deadline."""
+    __tablename__ = "roleplay_assignments"
+    __table_args__ = (UniqueConstraint("scenario_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scenario_id: Mapped[int] = mapped_column(ForeignKey("roleplay_scenarios.id"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)  # a core-auth-service user
+    assigned_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    due_date: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class RoleplayEvaluation(Base):
     __tablename__ = "roleplay_evaluations"
 
@@ -139,6 +154,7 @@ class RoleplayEvaluation(Base):
     critical_misinformation_flag: Mapped[int] = mapped_column(Integer, default=0)
     suggested_responses_json: Mapped[str] = mapped_column(Text, default="[]")
     coach_feedback: Mapped[str] = mapped_column(Text, default="")
+    scorecard_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # roleplay-service's grounded scorecard
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     session = relationship("RoleplaySession", back_populates="evaluation")

@@ -73,13 +73,15 @@ export async function render(root, ctx) {
     const allOn = shown.length && shown.every(q => f.sel.has(q.qid));
     root.querySelector('#qb-list').innerHTML = list.length ? `
       <div class="row between" style="padding:10px 20px;border-bottom:1px solid var(--line-2)">
-        <label class="check small"><input type="checkbox" id="qb-all" ${allOn ? 'checked' : ''}> Select all shown</label>
+        <span class="row" style="gap:12px"><label class="check small"><input type="checkbox" id="qb-all" ${allOn ? 'checked' : ''}> Select all shown</label>
+          ${list.length > shown.length && f.sel.size < list.length ? `<button class="btn btn-sm btn-quiet" id="qb-every">Select all ${list.length}</button>` : ''}</span>
         <span class="small muted">${list.length} question${list.length === 1 ? '' : 's'}</span></div>
       ${shown.map(item).join('')}
       ${list.length > shown.length ? `<div style="padding:14px 20px"><button class="btn btn-block" data-act="more">Show ${Math.min(PAGE, list.length - shown.length)} more of ${list.length - shown.length}</button></div>` : ''}`
       : empty(f.status === 'Needs Review' ? 'Nothing waiting for review' : 'No questions match', 'Change the filters, or generate questions in Create Content.');
     const allBox = root.querySelector('#qb-all');
     if (allBox) allBox.addEventListener('change', () => { shown.forEach(q => allBox.checked ? f.sel.add(q.qid) : f.sel.delete(q.qid)); drawList(); });
+    root.querySelector('#qb-every')?.addEventListener('click', () => { list.forEach(q => f.sel.add(q.qid)); drawList(); });
     root.querySelectorAll('.qitem > input').forEach(c => c.addEventListener('change', () => { c.checked ? f.sel.add(c.dataset.q) : f.sel.delete(c.dataset.q); drawList(); }));
     drawSel();
   }
@@ -88,8 +90,8 @@ export async function render(root, ctx) {
     const n = f.sel.size;
     root.querySelector('#qb-sel').innerHTML = n ? `<div class="selbar" role="region" aria-label="Selected questions">
       <span class="small"><b>${n}</b> selected</span>
-      <button class="btn btn-sm btn-primary" data-act="bulk" data-s="Approved">${icon('check', 14)}Approve</button>
-      <button class="btn btn-sm" data-act="bulk" data-s="Rejected">${icon('x', 14)}Reject</button>
+      <button class="btn btn-sm btn-primary" data-act="bulk" data-s="Approved">${icon('check', 14)}Approve ${n === 1 ? '' : `all ${n}`}</button>
+      <button class="btn btn-sm" data-act="bulk" data-s="Rejected">${icon('x', 14)}Reject ${n === 1 ? '' : `all ${n}`}</button>
       <select class="select" id="qb-move" aria-label="Change channel"><option value="">Change channel…</option>${channels().map(c => `<option>${esc(c)}</option>`).join('')}</select>
       <button class="btn btn-sm btn-danger" data-act="bulk-del">${icon('trash', 14)}Delete</button>
       <button class="btn btn-sm btn-icon" data-act="clear" aria-label="Clear selection" title="Clear selection">${icon('x', 14)}</button></div>` : '';

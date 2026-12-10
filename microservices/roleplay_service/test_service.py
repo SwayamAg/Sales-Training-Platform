@@ -34,8 +34,8 @@ from microservices.roleplay_service.models import Attempt, Lead  # noqa: E402
 from microservices.roleplay_service.config import settings  # noqa: E402
 from microservices.roleplay_service.main import app  # noqa: E402
 from microservices.roleplay_service.tts import voice_name  # noqa: E402
-from microservices.testkit import (SkillRefreshRecorder, ThreadedTransport, as_user, people, roleplay_db,  # noqa: E402
-                                   use_temp_databases)
+from microservices.testkit import (SkillRefreshRecorder, ThreadedTransport, as_user, lead_results,  # noqa: E402
+                                   passed_attempt, people, roleplay_db, scored_call, use_temp_databases)
 
 if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("a backend module was already imported against the real database", allow_module_level=True)
@@ -51,12 +51,17 @@ GOOD_CALL = [
     {"role": "agent", "content": "I understand you are busy. May I ask who depends on your income, and do you have any existing cover today?"},
     {"role": "customer", "content": "Wife and two kids. Office gives some cover."},
     {"role": "agent", "content": "That makes sense. A term plan with a sum assured of one crore protects your children's education for a small premium. Shall I send details on WhatsApp?"},
+    {"role": "customer", "content": "Okay, but what happens if I cannot pay one year?"},
+    {"role": "agent", "content": "That is a fair question, and I appreciate you asking it before deciding. There is a grace period after the due date, "
+                                 "so the cover does not stop the moment a premium is late. I will put the exact terms in writing for you, "
+                                 "so you and your wife can read them together and decide without any pressure at all."},
 ]
 
 
 @pytest.fixture(scope="module")
 def ctx():
     settings.llm_enabled = False
+    settings.pdf_service_url = "http://127.0.0.1:9"  # nothing listens: product claims are graded without a brochure here
     use_temp_databases(TMP, TMP / "training.db")
     recorder = skills.transport = SkillRefreshRecorder()
     with TestClient(auth_app) as auth, TestClient(monolith_app) as mono, TestClient(app) as client:
@@ -70,9 +75,10 @@ def ctx():
         finally:
             rdb.close()
         as_ = as_user
+        results = lead_results(learners[0][0])  # the first learner can get leads; the second has passed nothing
         yield {"c": client, "admin": as_(admin, "admin"), "learner": as_(learners[0], "sales"),
                "other": as_(learners[1], "sales"), "learner_id": learners[0][0], "other_id": learners[1][0],
-               "admin_id": admin[0], "skills": recorder}
+               "admin_id": admin[0], "skills": recorder, "results": results, "mono": mono}
     monolith.transport = monolith.auth_transport = skills.transport = None
     shutil.rmtree(TMP, ignore_errors=True)
 
@@ -92,7 +98,7 @@ def roleplay_attempts(user_id: int) -> list:
 def with_fake_model(reply):
     calls = []
 
-    async def fake(cfg, system, prompt, temperature=0.3):
+    async def fake(cfg, system, prompt, temperature=0.3, json_mode=False, num_ctx=0):
         calls.append(prompt)
         return json.dumps(reply) if not isinstance(reply, str) else reply
     original, settings.llm_enabled, llm.complete = llm.complete, True, fake
@@ -113,7 +119,10 @@ def test_identity_is_required(ctx):
 def test_learners_get_their_own_leads_only(ctx):
     c = ctx["c"]
     mine = c.get("/leads/practice", headers=ctx["learner"]).json()
-    assert len(mine) == 4 and all(l["assigned_to_id"] == ctx["learner_id"] for l in mine)  # handed from the pool
+    # matched from the pool by performance (testkit.lead_results: skills 8.4/10/6/6, average 7.6, Clean: Gold),
+    # within Gold's cap of 15 open leads, each with the reason it was matched
+    assert 1 <= len(mine) <= 15 and all(l["assigned_to_id"] == ctx["learner_id"] for l in mine)
+    assert all(l["assignment_reason"] for l in mine)
     # asking for someone else's leads returns your own
     spoof = c.get("/leads/practice", headers=ctx["learner"], params={"user_id": ctx["other_id"]}).json()
     assert {l["id"] for l in spoof} == {l["id"] for l in mine}
@@ -147,9 +156,44 @@ def test_evaluate_records_the_callers_attempt(ctx):
     assert ctx["learner_id"] in ctx["skills"].users  # analytics-service refreshes the averages
 
 
+def test_a_call_under_the_word_minimum_is_not_scored(ctx):
+    c, lead = ctx["c"], my_lead(ctx)
+    before = len(roleplay_attempts(ctx["learner_id"]))
+    short = GOOD_CALL[:3] + [{"role": "customer", "content": "talk " * 300}]  # customer words do not count
+    res = c.post(f"/leads/{lead}/evaluate", headers=ctx["learner"], json={"message_history": short})
+    assert res.status_code == 400 and "100 words" in res.json()["detail"]
+    assert len(roleplay_attempts(ctx["learner_id"])) == before, "nothing is recorded"
+    card = c.post(f"/leads/{lead}/evaluate", headers=ctx["learner"], json={"message_history": GOOD_CALL}).json()["scorecard"]
+    assert {"persuasion", "empathy", "domain_knowledge", "compliance_flags", "coaching"} <= set(card)
+    assert all(0 <= card[a]["score"] <= 10 for a in ("persuasion", "empathy", "domain_knowledge"))
+
+
+def test_assigning_a_lead_sets_its_product(ctx, monkeypatch):
+    from microservices.roleplay_service import policy_docs
+    policies = [{"id": 41, "title": "Promise4Future", "channel": "HSBC"}]
+
+    async def live():
+        return policies
+    monkeypatch.setattr(policy_docs, "policies", live)
+    c, lead = ctx["c"], my_lead(ctx)
+    bad = c.post("/leads/assign", headers=ctx["admin"], json={"lead_id": lead, "user_id": ctx["learner_id"], "policy_id": 987654})
+    assert bad.status_code == 400
+    ok = c.post("/leads/assign", headers=ctx["admin"], json={"lead_id": lead, "user_id": ctx["learner_id"],
+                                                             "policy_id": policies[0]["id"]})
+    assert ok.status_code == 200, ok.text
+    db = roleplay_db()
+    try:
+        assert db.get(Lead, lead).policy_id == policies[0]["id"]
+    finally:
+        db.close()
+
+
 def test_own_database_with_a_one_time_legacy_import(ctx):
     import sqlite3
-    legacy = sqlite3.connect(TMP / "training.db").execute("SELECT COUNT(*) FROM leads").fetchone()[0]
+    source = sqlite3.connect(TMP / "training.db")
+    if not source.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'leads'").fetchone():
+        pytest.skip("this training.db was created after leads moved to roleplay-service: no legacy leads to import")
+    legacy = source.execute("SELECT COUNT(*) FROM leads").fetchone()[0]
     db = roleplay_db()
     try:
         imported = db.query(Lead).filter(Lead.id <= 100000).count()
@@ -190,25 +234,30 @@ def test_instructions_aimed_at_the_grader_keep_the_ai_out(ctx):
         assert flagged["score_percent"] < 100
 
         clean = c.post(f"/leads/{lead}/evaluate", headers=ctx["learner"], json={"message_history": GOOD_CALL}).json()
-        assert len(calls) == 1 and "<transcript>" in calls[0]
-        assert clean["scored_by"] == "ai" and clean["integrity_flag"] is None
+        assert calls and any("<transcript>" in p for p in calls), "the clean call goes to the AI grader"
+        assert clean["integrity_flag"] is None and "scorecard" in clean
     finally:
         restore(original)
 
 
 def test_guidance_recommends_only_real_policies_and_is_invalidated(ctx):
+    import asyncio
+    from microservices.roleplay_service import monolith as mono
     c, lead = ctx["c"], my_lead(ctx)
+    titles = asyncio.run(mono.policy_titles())  # whatever policies this database has
+    if not titles:
+        pytest.skip("training.db has no policies to recommend")
     c.post("/guidance/invalidate", headers=ctx["admin"], json={})
     advice = {"lead_analysis": "x", "how_to_communicate": {}, "success_milestones": [],
               "recommended_policies": [{"product": "Imaginary Gold Plan", "reason": "made up"},
-                                       {"product": "Promise2Protect", "reason": "fits"}]}
+                                       {"product": titles[0], "reason": "fits"}]}
     calls, original = with_fake_model(advice)
     try:
         first = c.get(f"/leads/{lead}/guidance", headers=ctx["learner"]).json()["guidance"]
         again = c.get(f"/leads/{lead}/guidance", headers=ctx["learner"]).json()["guidance"]
     finally:
         restore(original)
-    assert [r["product"] for r in first["recommended_policies"]] == ["Promise2Protect"]
+    assert [r["product"] for r in first["recommended_policies"]] == [titles[0]]
     assert again == first and len(calls) == 1, "guidance is cached"
     cleared = c.post("/guidance/invalidate", headers=ctx["admin"], json={"reason": "policy changed"}).json()
     assert cleared["cleared"] >= 1
@@ -323,3 +372,86 @@ def test_assignment_rules_hand_out_uploaded_leads(ctx):
     for rule in (top, rest):
         assert c.delete(f"/leads/rules/{rule['id']}", headers=admin).json()["ok"]
     assert c.get("/leads/rules", headers=admin).json()["rules"] == []
+
+
+# ── Performance-based lead assignment (performance.py, matching.py) ──────────
+def test_my_leads_is_locked_until_an_assessment_is_passed(ctx):
+    c = ctx["c"]
+    locked = c.get("/leads/practice", headers=ctx["other"])
+    assert locked.status_code == 403 and "Pass an assessment" in locked.json()["detail"]
+    me = c.get("/leads/my-profile", headers=ctx["learner"]).json()
+    assert me["eligible"] and me["tier"] == "Gold" and me["cap"] == 15 and me["compliance"] == "Clean"
+    other = c.get("/leads/my-profile", headers=ctx["other"]).json()
+    assert not other["eligible"] and "Pass an assessment" in other["blockers"]
+
+
+def test_admin_preview_assigns_nothing_and_apply_hands_out_by_tier(ctx):
+    c, results = ctx["c"], ctx["results"]
+    results["attempts"].append(passed_attempt(ctx["other_id"], mcq=0.3, true_false=0.3, scenario=0.3))
+    results["calls"].append(scored_call(ctx["other_id"], 4, 4, 4))  # Starter: Mass Market and Emerging Affluent only
+    db = roleplay_db()
+    try:  # the copied demo data gave this learner 30 leads, over a Starter's cap: back to the pool
+        db.query(Lead).filter(Lead.assigned_to_id == ctx["other_id"]).update({Lead.assigned_to_id: None})
+        db.commit()
+        pool_before = db.query(Lead).filter(Lead.assigned_to_id.is_(None)).count()
+    finally:
+        db.close()
+    assert c.get("/admin/leads/performance", headers=ctx["learner"]).status_code == 403
+    preview = c.get("/admin/leads/performance", headers=ctx["admin"]).json()
+    assert preview["dry_run"]
+    rows = {r["user_id"]: r for r in preview["learners"]}
+    assert rows[ctx["other_id"]]["tier"] == "Starter" and rows[ctx["learner_id"]]["tier"] == "Gold"
+    db = roleplay_db()
+    try:
+        assert db.query(Lead).filter(Lead.assigned_to_id.is_(None)).count() == pool_before
+    finally:
+        db.close()
+
+    done = c.post("/admin/leads/performance/apply", headers=ctx["admin"]).json()
+    db = roleplay_db()
+    try:
+        theirs = db.query(Lead).filter(Lead.assigned_to_id == ctx["other_id"]).all()
+        assert done["assigned"] == pool_before - db.query(Lead).filter(Lead.assigned_to_id.is_(None)).count()
+    finally:
+        db.close()
+    assert len(theirs) == done["per_learner"][str(ctx["other_id"])]  # JSON object keys are strings
+    assert 0 < len(theirs) <= 5 and all(l.category in ("Mass Market", "Emerging Affluent") for l in theirs)
+    assert all(l.assignment_reason for l in theirs)
+    # run again: everyone is at their cap or out of fitting leads, so nothing moves
+    assert c.post("/admin/leads/performance/apply", headers=ctx["admin"]).json()["assigned"] == 0
+
+
+def test_a_compliance_hold_stops_new_leads(ctx):
+    c, results = ctx["c"], ctx["results"]
+    flagged = scored_call(ctx["other_id"], 4, 4, 4, flags=["high"], at="2026-03-01T00:00:00")
+    results["calls"].append(flagged)
+    try:
+        row = next(r for r in c.get("/admin/leads/performance", headers=ctx["admin"]).json()["learners"]
+                   if r["user_id"] == ctx["other_id"])
+        assert row["compliance"] == "Hold" and not row["eligible"] and not row["new_leads"]
+    finally:
+        results["calls"].remove(flagged)
+
+
+def test_assigning_by_hand_clears_the_matching_reason(ctx):
+    c = ctx["c"]
+    db = roleplay_db()
+    try:
+        lead = db.query(Lead).filter(Lead.assigned_to_id == ctx["other_id"], Lead.assignment_reason.isnot(None)).first()
+    finally:
+        db.close()
+    assert c.post("/leads/assign", headers=ctx["admin"], json={"lead_id": lead.id, "user_id": ctx["learner_id"]}).json()["ok"]
+    db = roleplay_db()
+    try:
+        moved = db.get(Lead, lead.id)
+        assert moved.assigned_to_id == ctx["learner_id"] and moved.assignment_reason is None
+    finally:
+        db.close()
+
+
+def test_results_triggers_and_the_monolith_call_list(ctx):
+    from microservices.common.service_auth import internal_headers
+    assert ctx["c"].post("/internal/leads/auto-assign", json={"reason": "a graded assessment"}).status_code == 202
+    calls = ctx["mono"].get("/api/internal/roleplay/calls", headers=internal_headers())
+    assert calls.status_code == 200 and isinstance(calls.json(), list)
+    assert ctx["mono"].get("/api/internal/roleplay/calls").status_code == 401

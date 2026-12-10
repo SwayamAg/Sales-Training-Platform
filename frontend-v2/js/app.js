@@ -8,6 +8,7 @@ const ADMIN = [
   { id: 'videos', label: 'Training Videos', title: 'Training Videos', desc: 'Review and publish AI-generated training videos.', group: 'modules', mod: './admin/videos.js' },
   { id: 'questions', label: 'Question Validation', title: 'Question Validation', desc: 'Review AI-generated questions by channel before they go into tests.', group: 'modules', mod: './admin/questions.js' },
   { id: 'tests', label: 'Test Management', title: 'Test Management', desc: 'Create, assign and schedule assessments.', group: 'modules', mod: './admin/tests.js' },
+  { id: 'roleplay', label: 'Roleplay', title: 'Roleplay', desc: 'Assign roleplays and follow each learner from Beginner to Advanced.', group: 'modules', mod: './admin/roleplay.js' },
   { id: 'leads', label: 'Leads', title: 'Lead Management', desc: 'View the enriched lead pool and assign practice leads.', group: 'modules', mod: './admin/leads.js' },
   { id: 'reports', label: 'Reports', title: 'Reports & Analytics', desc: 'Learner performance and channel analytics.', group: 'analytics', mod: './admin/reports.js' },
   { id: 'users', label: 'User Management', title: 'User Management', desc: 'Onboard and manage sales team members.', group: 'analytics', mod: './admin/users.js' },
@@ -46,6 +47,10 @@ async function route(force = false) {
     app.innerHTML = `<div class="loading" style="padding:80px">Loading your workspace…</div>`;
     try { await loadData(); await loadPhases(); }
     catch (e) { app.innerHTML = `<div class="page">${'<div class="callout bad">'}${esc(e.message)}</div></div>`; return; }
+  } else {
+    // Every page shows current numbers: videos watched, tests and calls since the last page are counted.
+    // Both calls are quick (~0.1-0.3 s); if they fail, the page shows what was loaded before.
+    await Promise.all([loadData(), loadPhases()]).catch(() => {});
   }
   const isAdmin = S.user.role === 'admin';
   if (isAdmin) {
@@ -147,18 +152,6 @@ function renderLogin() {
   document.title = 'Sign in · Sales Training';
   app.innerHTML = `
     <div class="login">
-      <section class="login-art">
-        <div>
-          <h1>Learn the product. Pass the test. Practise the call.</h1>
-          <p>The Canara HSBC Life sales training portal takes every learner through the same three stages.</p>
-          <ol class="login-path">
-            <li><span class="n">1</span><div><b>Training Videos</b><span>Short AI-produced modules for each product in your channel.</span></div></li>
-            <li><span class="n">2</span><div><b>Assessments</b><span>Timed, proctored tests with feedback on every answer.</span></div></li>
-            <li><span class="n">3</span><div><b>Roleplay &amp; My Leads</b><span>Practise calls with AI customers, then work the real leads assigned to you.</span></div></li>
-          </ol>
-        </div>
-        <footer>© ${new Date().getFullYear()} Canara HSBC Life Insurance</footer>
-      </section>
       <section class="login-form">
         <img src="/logo.png" alt="Canara HSBC Life Insurance" onerror="this.remove()">
         <h2>Sign in</h2>
@@ -170,6 +163,7 @@ function renderLogin() {
           <div class="form-error" id="login-error" role="alert"></div>
         </form>
       </section>
+      <footer class="login-foot">© ${new Date().getFullYear()} Canara HSBC Life Insurance</footer>
     </div>`;
   $('#login').addEventListener('submit', async (e) => {
     e.preventDefault();

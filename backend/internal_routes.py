@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import LearningAsset, Policy, UserProgress
+from .models import LearningAsset, Policy, RoleplayEvaluation, RoleplaySession, UserProgress
 from .services import policy_source_file, video_file_missing
 
 router = APIRouter(prefix="/api/internal")
@@ -143,3 +143,31 @@ def learning_state(user_id: int, channel: str = "HSBC", db: Session = Depends(ge
     return {"user_id": user_id, "channel": channel,
             "playable_video_ids": [v.id for v in videos if not video_file_missing(v)],  # missing files cannot be watched
             "watched_asset_ids": watched}
+
+
+@router.get("/roleplay/calls")
+def scored_roleplay_calls(user_id: Optional[int] = None, db: Session = Depends(get_db)) -> list[dict]:
+    """Scored Roleplay-section calls, newest first, for performance-based lead assignment (roleplay-service).
+    Scores are 0-10; flags are the severities of the call's compliance flags (none for the fallback evaluator)."""
+    query = (db.query(RoleplayEvaluation, RoleplaySession)
+             .join(RoleplaySession, RoleplaySession.id == RoleplayEvaluation.session_id)
+             .filter(RoleplaySession.status == "completed"))
+    if user_id is not None:
+        query = query.filter(RoleplayEvaluation.user_id == user_id)
+    calls = []
+    for ev, session in query.all():
+        card = _json(ev.scorecard_json) if ev.scorecard_json else None
+        when = session.ended_at or session.created_at
+        if isinstance(card, dict):
+            calls.append({"user_id": ev.user_id, "source": "roleplay", "session_id": session.id,
+                          "at": when.isoformat() if when else "",
+                          "persuasion": card["persuasion"]["score"], "empathy": card["empathy"]["score"],
+                          "domain_knowledge": card["domain_knowledge"]["score"],
+                          "flags": [f.get("severity", "") for f in card.get("compliance_flags") or []]})
+        else:
+            calls.append({"user_id": ev.user_id, "source": "roleplay", "session_id": session.id,
+                          "at": when.isoformat() if when else "",
+                          "persuasion": round((ev.persuasion_score or 0) / 10, 2), "empathy": round((ev.empathy_score or 0) / 10, 2),
+                          "domain_knowledge": round((ev.product_knowledge_score or 0) / 10, 2),
+                          "flags": ["high"] if ev.critical_misinformation_flag else []})
+    return sorted(calls, key=lambda c: c["at"], reverse=True)

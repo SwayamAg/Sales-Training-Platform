@@ -214,7 +214,25 @@ def test_api_roleplay_endpoints():
     assert "initial_message" in sess_data
 
     # 4. End session with evaluation
-    res_end = client.post(f"/api/roleplay/sessions/{session_id}/end", json={"duration_seconds": 95}, headers=headers)
+    # A call under 100 learner words is not scored, and stays open
+    res_short = client.post(f"/api/roleplay/sessions/{session_id}/end", json={"duration_seconds": 95}, headers=headers)
+    assert res_short.status_code == 400 and "100 words" in res_short.json()["detail"]
+    from backend import roleplay_routes
+    from backend.database import SessionLocal
+    from backend.models import RoleplayMessage
+    db = SessionLocal()
+    try:
+        db.add(RoleplayMessage(session_id=session_id, role="trainee", order_index=1,
+                               content="I understand you are busy, so I will be brief. " * 12))
+        db.commit()
+    finally:
+        db.close()
+    # roleplay-service unreachable here: the call is scored by this engine's own evaluator
+    service_url, roleplay_routes.ROLEPLAY_SERVICE_URL = roleplay_routes.ROLEPLAY_SERVICE_URL, "http://127.0.0.1:9"
+    try:
+        res_end = client.post(f"/api/roleplay/sessions/{session_id}/end", json={"duration_seconds": 95}, headers=headers)
+    finally:
+        roleplay_routes.ROLEPLAY_SERVICE_URL = service_url
     assert res_end.status_code == 200
     end_data = res_end.json()
     report = end_data["report"]

@@ -45,9 +45,10 @@ SALES_ROUTES = [
     ("POST", r"/api/progress"),
     ("GET", r"/api/roleplay/scenarios(/\d+)?"),
     ("POST", r"/api/roleplay/sessions"),
-    ("POST", r"/api/roleplay/sessions/\d+/(message|end)"),
+    ("POST", r"/api/roleplay/sessions/\d+/(message|end|abandon)"),
     ("GET", r"/api/roleplay/sessions/\d+/report"),
     ("GET", r"/api/roleplay/attempts"),
+    ("GET", r"/api/roleplay/my-path"),
     ("GET", r"/api/roleplay/documents"),
     ("POST", r"/api/roleplay/documents/ingest"),
 ]

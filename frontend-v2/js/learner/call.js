@@ -1,6 +1,6 @@
 // Shared practice call: used by Roleplay (scenario sessions) and My Leads (rehearsing a call with an assigned lead).
 // Voice in (Web Speech API), voice out (/tts, falling back to the browser voice), typed replies always available.
-import { S, api, esc, icon, avatar, meter, tag, money, loading, toast } from '../core.js';
+import { S, api, esc, icon, avatar, meter, tag, money, loading, toast, mountOverlay } from '../core.js';
 
 export const MIN_WORDS = 100;
 let call = null;
@@ -165,23 +165,45 @@ function setupMic() {
   });
 }
 
+// Under the word minimum the call cannot be scored: the learner either resumes it or ends the assessment unscored.
+function shortCallChoice(n) {
+  return new Promise((resolve) => {
+    const el = document.createElement('div');
+    el.className = 'dialog'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'cl-short-title');
+    el.innerHTML = `<h2 id="cl-short-title">${n}/${MIN_WORDS} minimum words completed</h2>
+      <div class="skill mt-12">${meter(100 * n / MIN_WORDS)}</div>
+      <p>The AI coach needs at least ${MIN_WORDS} words from you to score this call. Say ${MIN_WORDS - n} more word${MIN_WORDS - n === 1 ? '' : 's'} to get your scorecard, or end the roleplay assessment now without a score.</p>
+      <div class="row" style="gap:8px"><button class="btn btn-danger" data-choice="end">${icon('phoneOff', 16)}End roleplay assessment</button>
+      <button class="btn btn-primary" data-choice="resume" autofocus>${icon('phone', 16)}Resume roleplay</button></div>`;
+    let chosen = 'resume';
+    const h = mountOverlay(el, { onClose: () => resolve(chosen) });
+    el.querySelectorAll('[data-choice]').forEach(b => b.addEventListener('click', () => { chosen = b.dataset.choice; h.close(); }));
+  });
+}
+
 async function end() {
-  const c = call; if (!c) return;
-  const secs = Math.floor((Date.now() - c.started) / 1000);
+  const c = call; if (!c || c.choosing) return;
   const n = agentWords(c.history);
+  if (n < MIN_WORDS) {
+    if (c.recording) { c.dictation = ''; try { c.rec.abort(); } catch {} }
+    c.choosing = true;
+    const choice = await shortCallChoice(n);
+    c.choosing = false;
+    if (call !== c) return;
+    if (choice === 'resume') { status('Call resumed. Keep talking: your turn.'); c.root.querySelector('#cl-text')?.focus(); return; }
+    const secs = Math.floor((Date.now() - c.started) / 1000);
+    stopCall();
+    if (c.sessionId) api(`/roleplay/sessions/${c.sessionId}/abandon`, { method: 'POST', body: { duration_seconds: secs } }).catch(() => {});
+    toast(`Roleplay assessment ended without a score (${n}/${MIN_WORDS} words).`, 'warn', 5000);
+    return c.onBack();
+  }
+  const secs = Math.floor((Date.now() - c.started) / 1000);
   const history = c.history;
   stopCall();
   const root = c.root;
-  if (n < MIN_WORDS) {
-    root.innerHTML = `<section class="section" style="max-width:620px;margin:0 auto"><div class="section-body" style="text-align:center;padding:40px 32px">
-      <h2 style="font-size:21px;font-weight:600">Not enough conversation to score</h2>
-      <p class="muted mt-8">You spoke ${n} word${n === 1 ? '' : 's'} in ${Math.floor(secs / 60)}m ${secs % 60}s. The AI needs at least ${MIN_WORDS} words from you to score the call.</p>
-      <div class="score mt-24" style="max-width:340px;margin-left:auto;margin-right:auto"><b>${n}/${MIN_WORDS}</b>${meter(100 * n / MIN_WORDS)}</div>
-      <div class="row mt-24" style="justify-content:center;gap:10px"><button class="btn" id="cl-back">${esc(c.backLabel || 'Back')}</button><button class="btn btn-primary" id="cl-retry">Try again</button></div></div></section>`;
-    root.querySelector('#cl-back').addEventListener('click', c.onBack); root.querySelector('#cl-retry').addEventListener('click', c.onRetry);
-    return;
-  }
   root.innerHTML = `<section class="section"><div class="section-body" style="text-align:center;padding:56px 24px">${loading(`The AI coach is reviewing your ${Math.floor(secs / 60)}m ${secs % 60}s call with ${c.lead.name}…`)}
+    <p class="small muted mt-8">Checking your claims against the policy brochure. This takes about 2 to 3 minutes.</p>
     <p class="small muted mt-8">${history.filter(m => m.role === 'agent').length} messages from you, ${history.filter(m => m.role === 'customer').length} replies from the customer.</p></div></section>`;
   try {
     if (c.sessionId) {
@@ -207,6 +229,46 @@ function transcript(history, suggestions, customer) {
         : `<span class="strong">Try instead:</span> “${esc(sug.suggested_text || sug.suggested_better_text || '')}”${sug.reason ? `<div class="mt-8">${esc(sug.reason)}</div>` : ''}`}</div>` : ''}`; }).join('')}</div>`;
 }
 
+// The grounded scorecard from roleplay-service: three aspects out of 10 with quotes, each product claim checked
+// against the policy brochure (with page), IRDAI compliance flags, score caps and coaching for any aspect below 6.
+const ASPECTS = [['persuasion', 'Persuasion'], ['empathy', 'Empathy'], ['domain_knowledge', 'Domain knowledge']];
+const CLAIM_LABEL = { supported: ['good', 'Supported by the brochure'], contradicted: ['bad', 'Contradicted by the brochure'], unsupported: ['warn', 'Not in the brochure'] };
+function groundedScorecard(card) {
+  const tone = (x) => x >= 7 ? 'good' : x < 5 ? 'bad' : '';  // the analytics pages' meter tones
+  const product = card.product?.title || 'the policy brochure';
+  const quotes = (list) => (list || []).length ? `<div class="mt-8" style="display:grid;gap:6px">${list.map(q => `<div class="small muted">You said: “${esc(q)}”</div>`).join('')}</div>` : '';
+  const aspects = ASPECTS.map(([k, label]) => { const a = card[k] || {}; const sc = Number(a.score) || 0;
+    return `<div class="skill" style="padding:14px 0;border-bottom:1px solid var(--line-2)"><div class="row"><span class="strong">${label}</span><b>${sc.toFixed(1).replace(/\.0$/, '')} / 10</b></div>
+      ${meter(sc * 10, tone(sc))}${a.reason ? `<p class="small mt-8" style="color:var(--ink-2)">${esc(a.reason)}</p>` : ''}${quotes(a.evidence)}</div>`; }).join('');
+  const flags = card.compliance_flags || [];
+  const flagHtml = flags.map(f => `<div class="claim ${f.severity === 'high' ? 'bad' : 'warn'}"><div class="row between" style="gap:8px;flex-wrap:wrap"><span class="strong small">${esc(f.title || f.kind)}</span>
+      <span>${tag(`${f.severity} severity`, f.severity === 'high' ? 'bad' : 'warn')}${f.rule_id ? ` <span class="small muted">${esc(f.rule_id)}</span>` : ''}</span></div>
+      <div class="mt-8">“${esc(f.quote)}”</div>
+      ${f.correct_fact ? `<div class="small mt-8" style="color:var(--ink-2)"><span class="strong">The brochure says:</span> ${esc(f.correct_fact)}${f.source ? ` <span class="muted">(${esc(f.source)})</span>` : ''}</div>` : ''}
+      ${f.regulation ? `<div class="small muted mt-8">${esc(f.regulation)}</div>` : ''}</div>`).join('');
+  const claims = card.domain_knowledge?.claims || [];
+  const claimHtml = claims.map(c => { const [k, h] = CLAIM_LABEL[c.label] || ['warn', c.label];
+    return `<div class="claim ${k}"><div class="row between"><span class="strong small">${h}</span><span class="small muted">${c.page ? `${esc(product)}, page ${esc(c.page)}` : 'No matching passage'}</span></div>
+      <div class="mt-8">“${esc(c.quote)}”</div>${c.correct_fact && c.label !== 'supported' ? `<div class="small mt-8" style="color:var(--ink-2)"><span class="strong">Closest brochure text:</span> ${esc(c.correct_fact)}</div>` : ''}</div>`; }).join('');
+  const coaching = (card.coaching || []).map(c => `<div class="coach-note" style="max-width:none;align-self:stretch"><span class="strong">${esc((ASPECTS.find(([k]) => k === c.aspect) || [, c.aspect])[1])}:</span> ${esc(c.what_went_wrong)}
+      ${c.better_line ? `<div class="mt-8"><span class="strong">Try saying:</span> “${esc(c.better_line)}”</div>` : ''}${c.practise ? `<div class="mt-8"><span class="strong">Practise:</span> ${esc(c.practise)}</div>` : ''}</div>`).join('');
+  const offline = Object.entries(card.graded_by || {}).filter(([, v]) => v === 'offline').map(([k]) => k.replace(/_/g, ' and '));
+  return `
+    ${(card.caps || []).length ? `<div class="callout warn mt-16"><div><span class="strong">Score caps applied</span><ul class="small mt-8" style="padding-left:18px">${card.caps.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : ''}
+    <section class="section mt-24"><div class="stats">
+      ${ASPECTS.map(([k, label]) => `<div class="stat"><div class="v">${(Number(card[k]?.score) || 0).toFixed(1).replace(/\.0$/, '')}<span class="small muted"> / 10</span></div><div class="l">${label}</div></div>`).join('')}
+      <div class="stat"><div class="v">${esc(card.word_count ?? '—')}</div><div class="l">Words you said</div></div></div></section>
+    <div class="split mt-24">
+      <section class="section"><div class="section-head"><h2>How each aspect was scored</h2></div><div class="section-body" style="padding-top:4px">${aspects}</div></section>
+      <section class="section"><div class="section-head"><h2>${icon('spark', 16)} Coaching</h2><p>For any aspect below 6</p></div><div class="section-body" style="display:grid;gap:10px">
+        ${coaching || '<p class="small muted">Every aspect scored 6 or more. No coaching needed for this call.</p>'}</div></section></div>
+    <section class="section mt-24"><div class="section-head"><div><h2>Compliance flags</h2><p>IRDAI mis-selling rules (rules file pending admin review)</p></div>${flags.length ? tag(`${flags.length} flag${flags.length === 1 ? '' : 's'}`, 'bad') : tag('None', 'good')}</div>
+      <div class="section-body">${flagHtml || '<p class="small muted">No mis-selling or compliance issues found.</p>'}</div></section>
+    <section class="section mt-24"><div class="section-head"><div><h2>Product claims you made</h2><p>Checked against ${esc(product)}</p></div></div><div class="section-body">
+      ${claimHtml || '<p class="small muted">You made no specific product claims. Mention real benefits from the brochure to build trust.</p>'}</div></section>
+    ${offline.length ? `<p class="small muted mt-16">The AI grader ran out of time, so ${esc(offline.join(', '))} ${offline.length === 1 && !offline[0].includes(' and ') ? 'was' : 'were'} scored with rule-based checks.</p>` : ''}`;
+}
+
 export async function scenarioReport(root, r, { secs, history = [], onBack, onRetry, backLabel = 'Back to Roleplay', customer } = {}) {
   const overall = r.overall_score ?? r.score_percent ?? 0;
   const emp = r.empathy_score ?? r.empathy ?? 0, per = r.persuasion_score ?? r.persuasion ?? 0, prod = r.product_knowledge_score ?? r.product_knowledge ?? 0;
@@ -230,12 +292,7 @@ export async function scenarioReport(root, r, { secs, history = [], onBack, onRe
     ...(r.verified_claims || []).map(c => ({ c, k: 'good', h: 'Verified claim', src: `${c.doc_name}, page ${c.page}`, why: c.verified_fact })),
     ...(r.unverified_claims || []).map(c => ({ c, k: 'warn', h: 'Could not verify', src: 'No matching passage', why: c.reason }))];
 
-  root.innerHTML = `
-    <section class="track"><div class="row between" style="gap:20px;flex-wrap:wrap;align-items:center">
-      <div><p style="margin:0">Roleplay scorecard</p><h2 style="margin-top:4px">${esc(r.scenario_title || 'Consultative sales call')}</h2><p>With ${esc(who)}, ${dur(secs || r.duration_seconds)}</p></div>
-      <div class="row" style="gap:16px"><div class="grade" style="border-color:${overall >= 65 ? 'var(--green)' : overall >= 45 ? 'var(--marigold)' : 'var(--red)'}">${gradeOf(overall)}</div>
-        <div><div style="font-size:28px;font-weight:600;font-variant-numeric:tabular-nums">${overall.toFixed(1)}</div><div class="small" style="color:rgba(255,255,255,.65)">out of 100</div></div></div></div></section>
-    ${compare}
+  const legacyBody = `
     ${r.critical_misinformation_flag ? `<div class="callout bad mt-16"><div><span class="strong">You gave the customer incorrect policy information.</span> Something you said contradicts verified policy terms or regulations. Check the claims below; accuracy on exclusions and guarantees is mandatory.</div></div>` : ''}
     <section class="section mt-24"><div class="stats">
       <div class="stat"><div class="v">${Math.round(emp)}</div><div class="l">Empathy, 30% of score</div></div>
@@ -255,6 +312,14 @@ export async function scenarioReport(root, r, { secs, history = [], onBack, onRe
     <section class="section mt-24"><div class="section-head"><div><h2>Policy claims you made</h2><p>Checked against the policy documents</p></div></div><div class="section-body">
       ${claims.length ? claims.map(({ c, k, h, src, why }) => `<div class="claim ${k}"><div class="row between"><span class="strong small">${h}</span><span class="small muted">${esc(src)}</span></div><div class="mt-8">“${esc(c.statement)}”</div>${why ? `<div class="small mt-8" style="color:var(--ink-2)">${esc(why)}</div>` : ''}</div>`).join('')
         : '<p class="small muted">You made no specific policy or number claims. Mention real benefits and eligibility rules to build trust.</p>'}</div></section>
+`;
+  root.innerHTML = `
+    <section class="track"><div class="row between" style="gap:20px;flex-wrap:wrap;align-items:center">
+      <div><p style="margin:0">Roleplay scorecard</p><h2 style="margin-top:4px">${esc(r.scenario_title || 'Consultative sales call')}</h2><p>With ${esc(who)}, ${dur(secs || r.duration_seconds)}</p></div>
+      <div class="row" style="gap:16px"><div class="grade" style="border-color:${overall >= 65 ? 'var(--green)' : overall >= 45 ? 'var(--marigold)' : 'var(--red)'}">${gradeOf(overall)}</div>
+        <div><div style="font-size:28px;font-weight:600;font-variant-numeric:tabular-nums">${overall.toFixed(1)}</div><div class="small" style="color:rgba(255,255,255,.65)">out of 100</div></div></div></div></section>
+    ${compare}
+    ${r.scorecard ? groundedScorecard(r.scorecard) : legacyBody}
     <section class="section mt-24"><div class="section-head"><h2>Transcript with coaching</h2></div>${transcript(r.transcript || history, r.suggested_responses || [], who)}</section>
     <div class="row between mt-24"><button class="btn" id="rp-back">${icon('chevL', 16)}${esc(backLabel)}</button>${onRetry ? `<button class="btn btn-primary" id="rp-retry">${icon('refresh', 16)}Retry This Scenario</button>` : ''}</div>`;
   root.querySelector('#rp-back').addEventListener('click', onBack);

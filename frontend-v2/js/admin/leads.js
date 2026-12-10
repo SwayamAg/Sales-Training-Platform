@@ -1,6 +1,6 @@
 // Leads (admin): the lead pool — category mix, filter, bulk upload CSV, assign selected,
 // and assignment rules that hand unassigned leads to learners automatically.
-import { S, api, esc, icon, status, money, userById, actions, drawer, busy, toast, loadData, empty, confirmBox, loading } from '../core.js';
+import { S, api, esc, icon, status, money, userById, actions, drawer, busy, toast, loadData, empty, confirmBox, loading, tag, meter } from '../core.js';
 import { openAssign, audiencePicker } from './assign.js';
 
 const CATS = [['Ultra HNI', '#14243B'], ['Urban HNI', '#1467AC'], ['Urban HNI Salaries', '#5B9BD1'], ['Rural HNI', '#1D7A52'], ['Affluent', '#5B4BB7'], ['Emerging Affluent', '#F2B230'], ['Mass Market', '#9AA5B4']];
@@ -8,7 +8,7 @@ const PAGE = 60;
 const f = window.__v2leads ||= { cat: 'all', q: '', who: 'all', sort: 'id', dir: -1, limit: PAGE, sel: new Set() };
 
 export async function render(root, ctx) {
-  ctx.actionsEl.innerHTML = `<button class="btn" data-act="rules">${icon('settings', 16)}Assignment Rules</button><button class="btn" data-act="upload">${icon('upload', 16)}Bulk Upload CSV</button>`;
+  ctx.actionsEl.innerHTML = `<button class="btn" data-act="perf">${icon('spark', 16)}Performance Matching</button><button class="btn" data-act="rules">${icon('settings', 16)}Assignment Rules</button><button class="btn" data-act="upload">${icon('upload', 16)}Bulk Upload CSV</button>`;
   const leads = S.data.leads || [];
   const total = leads.length || 1;
   const countOf = (c) => leads.filter(l => (l.category || 'Unknown') === c).length;
@@ -80,7 +80,7 @@ export async function render(root, ctx) {
       onAssign: async (payload) => { await api('/admin/leads/bulk-assign', { method: 'POST', body: { lead_ids: [...f.sel], ...payload } });
         toast('Leads assigned', 'good'); f.sel.clear(); await loadData(); rerender(); } }),
   });
-  actions(ctx.actionsEl, { upload: () => upload(rerender), rules: () => openRules(rerender) });
+  actions(ctx.actionsEl, { upload: () => upload(rerender), rules: () => openRules(rerender), perf: () => openPerformance(rerender) });
   table();
 }
 
@@ -221,4 +221,41 @@ function ruleForm(rule, data, done) {
     try { await busy(e.currentTarget, () => api(rule ? `/admin/leads/rules/${rule.id}` : '/admin/leads/rules', { method: rule ? 'PUT' : 'POST', body })); } catch { return; }
     toast(rule ? 'Rule saved' : 'Rule added', 'good'); h.close(); done();
   });
+}
+
+
+// ── Performance matching ────────────────────────────────────────────────────
+// Each learner's results set a tier (how many leads, which segments) and strengths pick the kind of lead.
+const SKILL_COLS = [['product_knowledge', 'Product'], ['judgement', 'Judgement'], ['persuasion', 'Persuasion'], ['empathy', 'Empathy']];
+const LV = { Strong: 'good', Developing: '', Weak: 'bad', 'No data': '' };  // the analytics pages' meter tones
+const CT = { Clean: 'good', Warning: 'warn', Hold: 'bad' };
+function openPerformance(after) {
+  const h = drawer({ title: 'Performance Matching', wide: true,
+    sub: 'Leads go to learners by their results: latest attempt at each test (MCQ, True/False, scenario) and last 3 scored roleplay calls. Admin rules run first; matching hands out what they leave. It also runs by itself after every graded test, scored call and upload.',
+    body: loading('Reading every learner\'s results…'),
+    foot: '<button class="btn" data-close>Close</button><button class="btn btn-primary" data-p="apply">Assign Now</button>' });
+  const body = h.el.querySelector('.drawer-body');
+  const num = (v) => v == null ? '—' : v.toFixed(1).replace(/\.0$/, '');
+  const draw = (rep) => {
+    const rows = [...rep.learners].sort((a, b) => (b.eligible - a.eligible) || ((b.average || 0) - (a.average || 0)));
+    body.innerHTML = `<div class="callout ${rep.dry_run ? '' : 'good'}" role="status"><div><span class="strong">${rep.assigned} of ${rep.pool} pool lead${rep.pool === 1 ? '' : 's'} ${rep.dry_run ? 'would be' : 'were'} assigned by performance${rep.dry_run ? ' if you assign now' : ''}.</span>
+      ${rep.rules?.assigned ? ` Admin rules ${rep.dry_run ? 'would take' : 'took'} ${rep.rules.assigned} first.` : ''}</div></div>
+      <div class="table-wrap mt-16"><table class="tbl"><thead><tr><th style="min-width:180px">Learner</th><th>Tier</th><th style="min-width:230px">Skills (out of 10)</th><th>Compliance</th><th class="num">Open / cap</th><th>${rep.dry_run ? 'Would get' : 'Got'}</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td><span class="strong">${esc(r.name || `User ${r.user_id}`)}</span>${r.eligible ? '' : `<span class="sub">${esc(r.blockers.join('; '))}</span>`}</td>
+        <td>${r.tier ? tag(r.tier, r.tier === 'Platinum' || r.tier === 'Gold' ? 'good' : r.tier === 'Silver' ? 'info' : '') : tag('No leads', 'bad')}</td>
+        <td><div style="display:grid;gap:6px">${SKILL_COLS.map(([k, l]) => `<div class="score" title="${esc(l)}: ${esc(r.levels[k])}"><span class="small muted" style="width:76px">${l}</span><b>${num(r.skills[k])}</b>${meter(r.skills[k] == null ? 0 : r.skills[k] * 10, LV[r.levels[k]])}</div>`).join('')}</div></td>
+        <td>${tag(r.compliance, CT[r.compliance])}</td><td class="num">${r.eligible ? `${r.open_leads} / ${r.cap}` : `${r.open_leads} / —`}</td>
+        <td>${r.new_leads.length ? `<details><summary class="small" style="cursor:pointer">${r.new_leads.length} lead${r.new_leads.length === 1 ? '' : 's'}</summary><ul class="small mt-8" style="padding-left:16px;display:grid;gap:4px">${r.new_leads.map(l => `<li><span class="strong">${esc(l.name)}</span> (${esc(l.category)})<div class="muted">${esc(l.reason)}</div></li>`).join('')}</ul></details>` : '<span class="muted small">—</span>'}</td></tr>`).join('')}</tbody></table></div>
+      <p class="small muted mt-16">Skills are out of 10 (Strong 7+, Developing 5–7, Weak under 5). Tiers: Starter 5 leads (Mass Market, Emerging Affluent), Silver 10 (+ Affluent, average 5.5+),
+        Gold 15 (+ HNI segments, average 7+, no weak skill, clean compliance), Platinum 20 (+ Ultra HNI, average 8+, product knowledge and judgement 8+, clean).
+        A lead counts as open until the learner completes a scored practice call on it. Customers aged 60+ go only to learners with clean compliance and empathy 6+.</p>`;
+  };
+  const load = async () => { try { draw(await api('/admin/leads/performance')); } catch (e) { body.innerHTML = `<div class="callout bad">The results could not be read: ${esc(e.message)}</div>`; } };
+  h.el.querySelector('[data-p="apply"]').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;  // gone from the event once the dialog is awaited
+    if (!await confirmBox({ title: 'Assign leads by performance now?', text: 'Unassigned leads are handed to learners by their results. Leads already assigned are not moved.', ok: 'Assign Now' })) return;
+    let rep; try { rep = await busy(btn, () => api('/admin/leads/performance/apply', { method: 'POST' })); } catch { return; }
+    draw(rep); await loadData(); after(); toast(`Assigned ${rep.assigned} lead${rep.assigned === 1 ? '' : 's'} by performance`, 'good');
+  });
+  load();
 }

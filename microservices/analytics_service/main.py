@@ -63,19 +63,30 @@ async def learner(user_id: int, who: Caller = Depends(admin)):
 
 
 @app.post("/reports/learner/{user_id}/coaching")
-async def coaching(user_id: int, who: Caller = Depends(admin)):
-    report = await learner(user_id, who)
+async def coaching(user_id: int, who: Caller = Depends(caller)):
+    """Coaching for one learner. A trainer gets it about the learner (third person, by name); the learner
+    asking for their own gets it addressed to them ("you")."""
+    _own(who, user_id)
+    report = await learner(user_id, Caller(id=0, role="admin", channel="") if not who.is_admin else who)
+    name = report["user"]["name"]
+    first = name.split()[0]
+    for_trainer = who.is_admin
     compact = {k: report[k] for k in ("metrics", "summary", "integrity", "topics")}
     compact["recent_tests"] = [{k: t[k] for k in ("title", "score_percent", "status")} for t in report["tests"][:5]]
     compact["recent_calls"] = [{k: c[k] for k in ("score_percent", "verdict", "feedback")} for c in report["calls"][:3]]
+    voice = (f"The reader is {first}'s trainer, not {first}. Write about {first} in the third person, using their name "
+             f"and they/them pronouns (e.g. \"{first} explains term cover well\"). Never address the reader as \"you\"."
+             if for_trainer else
+             f"The reader is {first}, the learner. Speak to them directly as \"you\" (e.g. \"You explain term cover well\").")
     advice = await _ask(
         "You are a supportive but direct sales coach at an Indian life insurer.",
-        f"Write personalised coaching for {report['user']['name']} as 4-6 markdown bullet points: what they do well, "
+        f"Write personalised coaching for {name} as 4-6 markdown bullet points: what they do well, "
         "the specific gaps (cite topics and scores), and concrete practice steps for the next two weeks. "
-        "Use only the data given.\n\n" + json.dumps(compact, default=str)[:10000])
+        f"{voice} Use only the data given.\n\n" + json.dumps(compact, default=str)[:10000])
     if advice:
-        return {"advice": advice, "source": "ai"}
-    return {"advice": reports.coaching_fallback(report), "source": "offline"}
+        return {"advice": advice, "source": "ai", "audience": "trainer" if for_trainer else "learner"}
+    return {"advice": reports.coaching_fallback(report, for_trainer), "source": "offline",
+            "audience": "trainer" if for_trainer else "learner"}
 
 
 @app.get("/reports/leaderboard")

@@ -116,7 +116,7 @@ function composer(root, ctx) {
   root.innerHTML = `<div class="composer">
     <ol class="vsteps" aria-label="Steps"></ol>
     <section class="section"><div class="section-body" id="cp-body"></div>
-      <div class="row between" style="padding:14px 20px;border-top:1px solid var(--line-2);background:var(--sunken)" id="cp-foot"></div></section>
+      <div class="row between" style="padding:14px 20px;border-top:1px solid var(--line-2);background:var(--sunken);position:sticky;bottom:0;z-index:5;border-radius:0 0 var(--r-section) var(--r-section)" id="cp-foot"></div></section>
     <aside class="ticket" aria-label="Test summary"></aside></div>`;
   const body = root.querySelector('#cp-body');
 
@@ -130,11 +130,13 @@ function composer(root, ctx) {
   function ticket() {
     const sel = selected(); const marks = sel.reduce((s, q) => s + marksOf(q), 0); const max = parseInt(c.max, 10) || marks;
     const pol = S.data.policies.find(p => p.id === c.policy_id);
-    root.querySelector('.ticket').innerHTML = `<div class="ticket-top"><div class="t">${esc(c.title.trim() || 'Untitled test')}</div><div class="s">${esc(pol ? pol.title : 'General')}, ${esc(c.channel)}</div></div>
+    root.querySelector('.ticket').innerHTML = `<div class="ticket-top"><div class="t">${esc(c.title.trim() || 'Untitled test')}</div><div class="s">${esc(pol ? pol.title : 'General')}${c.step > 1 ? `. Questions from ${c.scopeAll ? 'all channels' : esc(c.channel)}` : ''}</div></div>
       <div style="padding:14px 18px 4px"><div class="big">${sel.length}</div><div class="small muted">question${sel.length === 1 ? '' : 's'} selected</div></div>
       <dl><dt>Total marks</dt><dd>${max}</dd><dt>Pass at</dt><dd>${c.pass}% (${Math.ceil(max * c.pass / 100)} marks)</dd><dt>Time limit</dt><dd>${c.duration} min</dd>
         <dt>Objective</dt><dd>${sel.filter(q => q._type !== 'Scenario').length}</dd><dt>Scenario</dt><dd>${sel.filter(q => q._type === 'Scenario').length}</dd>
-        ${c.aud ? `<dt>Audience</dt><dd>${esc(c.aud.label())}</dd>` : ''}</dl>`;
+        ${c.aud ? `<dt>Audience</dt><dd>${esc(c.aud.label())}</dd>` : ''}</dl>
+      <div style="padding:0 18px 16px">${c.step < 4 ? `<button class="btn btn-primary" style="width:100%;justify-content:center" data-act="next">Next: ${STEPS[c.step][0]}</button>`
+        : `<button class="btn btn-primary" style="width:100%;justify-content:center" data-act="publish">${icon('check', 16)}Publish Assessment</button>`}</div>`;
   }
 
   function steps() {
@@ -142,7 +144,7 @@ function composer(root, ctx) {
       return `<li class="${n < c.step ? 'is-done' : ''}" ${n === c.step ? 'aria-current="step"' : ''}><span class="n">${n < c.step ? icon('check', 14) : n}</span>
         ${n < c.step ? `<button data-act="goto" data-n="${n}">${t}<span class="d">${d}</span></button>` : `<span>${t}<span class="d">${d}</span></span>`}</li>`; }).join('');
     root.querySelector('#cp-foot').innerHTML = `${c.step > 1 ? '<button class="btn" data-act="back">Back</button>' : '<a class="btn" href="#/admin/tests">Cancel</a>'}
-      ${c.step < 4 ? '<button class="btn btn-primary" data-act="next">Continue</button>' : `<button class="btn btn-primary" data-act="publish">${icon('check', 16)}Publish Assessment</button>`}`;
+      ${c.step < 4 ? `<button class="btn btn-primary" data-act="next">Next: ${STEPS[c.step][0]}</button>` : `<button class="btn btn-primary" data-act="publish">${icon('check', 16)}Publish Assessment</button>`}`;
   }
 
   function draw() {
@@ -152,15 +154,13 @@ function composer(root, ctx) {
         <div class="field"><label for="cp-title">Test title <span class="req">*</span></label><input class="input" id="cp-title" value="${esc(c.title)}" placeholder="For example, Promise4Wealth product knowledge check"></div>
         <div class="form-grid">
           <div class="field"><label for="cp-pol">Product</label><select class="select" id="cp-pol"><option value="0">General (no product)</option>${policies.map(p => `<option value="${p.id}" ${p.id === c.policy_id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
-          <div class="field"><label for="cp-ch">Channel</label><select class="select" id="cp-ch">${channels().map(x => `<option ${x === c.channel ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><p class="small muted">Questions come from this channel's bank.</p></div>
           <div class="field"><label for="cp-dur">Time limit (minutes)</label><input class="input" id="cp-dur" type="number" min="5" max="240" value="${c.duration}"></div>
           <div class="field"><label for="cp-pass">Pass mark (%)</label><input class="input" id="cp-pass" type="number" min="1" max="100" value="${c.pass}"></div>
           <div class="field"><label for="cp-max">Maximum marks</label><input class="input" id="cp-max" type="number" min="1" value="${esc(c.max)}" placeholder="Automatic"><p class="small muted">Leave blank to use the total of question marks.</p></div>
-        </div></div>`;
+        </div><p class="small muted">You choose which channel's questions to use in the next step, and who takes the test after that.</p></div>`;
       const on = (id, ev, fn) => body.querySelector(id).addEventListener(ev, (e) => { fn(e.target.value); ticket(); });
       on('#cp-title', 'input', v => { c.title = v; });
-      on('#cp-pol', 'change', v => { c.policy_id = Number(v); if (c.policy_id) { c.channel = firstChannelOf(c.policy_id); body.querySelector('#cp-ch').value = c.channel; } });
-      on('#cp-ch', 'change', v => { c.channel = v; });
+      on('#cp-pol', 'change', v => { c.policy_id = Number(v); if (c.policy_id) c.channel = firstChannelOf(c.policy_id); });
       on('#cp-dur', 'input', v => { c.duration = parseInt(v, 10) || 30; });
       on('#cp-pass', 'input', v => { c.pass = parseFloat(v) || 70; });
       on('#cp-max', 'input', v => { c.max = v; });
@@ -170,7 +170,9 @@ function composer(root, ctx) {
         <div class="row between" style="gap:12px;flex-wrap:wrap">
           <div class="search grow" style="min-width:220px">${icon('search')}<input class="input" id="cp-q" placeholder="Search approved questions" aria-label="Search questions" value="${esc(c.q)}"></div>
           <select class="select" id="cp-type" aria-label="Question type" style="width:auto"><option value="All">All types</option>${Object.entries(TYPE_LABEL).map(([v, l]) => `<option value="${v}" ${v === c.type ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <label class="check small" style="align-items:center"><input type="checkbox" id="cp-all" ${c.scopeAll ? 'checked' : ''}> All products and channels</label>
+          <label class="row small" style="gap:8px;align-items:center"><span class="strong" style="white-space:nowrap">Questions from</span>
+            <select class="select" id="cp-from" style="width:auto">${channels().map(x => `<option value="${esc(x)}" ${!c.scopeAll && x === c.channel ? 'selected' : ''}>${esc(x)} channel${pol ? `, ${esc(pol.title)}` : ''}</option>`).join('')}
+              <option value="*" ${c.scopeAll ? 'selected' : ''}>All channels and products</option></select></label>
         </div>
         <div class="row mt-12" style="gap:8px;flex-wrap:wrap">
           <button class="btn btn-sm" data-act="auto" data-n="10">Add 10 at random</button><button class="btn btn-sm" data-act="auto" data-n="20">Add 20 at random</button>
@@ -197,10 +199,11 @@ function composer(root, ctx) {
       };
       let t; body.querySelector('#cp-q').addEventListener('input', (e) => { c.q = e.target.value; clearTimeout(t); t = setTimeout(list, 150); });
       body.querySelector('#cp-type').addEventListener('change', (e) => { c.type = e.target.value; list(); });
-      body.querySelector('#cp-all').addEventListener('change', (e) => { c.scopeAll = e.target.checked; list(); });
+      body.querySelector('#cp-from').addEventListener('change', (e) => { const v = e.target.value; c.scopeAll = v === '*'; if (!c.scopeAll) c.channel = v; list(); ticket(); });
       list();
     } else if (c.step === 3) {
-      body.innerHTML = `<div style="max-width:640px"><h3 class="strong" style="font-size:16px">Who should take it?</h3><div id="cp-aud" class="mt-12"></div>
+      body.innerHTML = `<div style="max-width:640px"><h3 class="strong" style="font-size:16px">Who should take it?</h3>
+        <p class="small muted" style="margin-top:4px">This is separate from where the questions came from. It starts on the ${esc(c.channel)} channel; choose another channel, a sales campaign, individual staff or everyone.</p><div id="cp-aud" class="mt-12"></div>
         <h3 class="strong mt-24" style="font-size:16px">When is it open?</h3>
         <div class="form-grid mt-12"><div class="field"><label for="cp-start">Opens</label><input class="input" id="cp-start" type="datetime-local" value="${c.start}"><p class="small muted">Leave blank to open now.</p></div>
           <div class="field"><label for="cp-end">Closes</label><input class="input" id="cp-end" type="datetime-local" value="${c.end}"><p class="small muted">Leave blank for no end date.</p></div></div>

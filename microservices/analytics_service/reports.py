@@ -180,26 +180,40 @@ def learner(user: dict, tests: List[dict], attempts: List[dict], calls: List[dic
     }
 
 
-def coaching_fallback(report: dict) -> str:
+def coaching_fallback(report: dict, for_trainer: bool = True) -> str:
+    """Rule-based coaching when the AI is offline: about the learner by name for a trainer, to "you" for the learner."""
     m, s = report["metrics"], report["summary"]
     name = report["user"]["name"].split()[0]
+    # (trainer wording, learner wording)
+    say = lambda trainer, learner: trainer if for_trainer else learner  # noqa: E731
     if not s["tests_taken"] and not s["roleplay_calls"]:
-        return f"- {name} has not taken a test or practice call yet. Start with the assigned videos, then the first test."
+        return say(f"- {name} has not taken a test or practice call yet. Start with the assigned videos, then the first test.",
+                   "- You have not taken a test or practice call yet. Start with the assigned videos, then your first test.")
     weakest = min(m, key=m.get)
+    their = f"{name}'s" if for_trainer else "your"
     tips = [{
-        "product_knowledge": f"- Product knowledge is the weakest area ({m['product_knowledge']}%). Re-watch the product modules and redo the question bank on missed topics.",
-        "persuasion": f"- Persuasion is the weakest area ({m['persuasion']}%). Practise linking benefits to the customer's stated need and always propose a next step.",
-        "empathy": f"- Empathy is the weakest area ({m['empathy']}%). Acknowledge concerns before answering and ask about family and goals early in the call.",
+        "product_knowledge": f"- Product knowledge is {their} weakest area ({m['product_knowledge']}%). "
+                             + say(f"{name} should re-watch the product modules and redo the question bank on missed topics.",
+                                   "Re-watch the product modules and redo the question bank on the topics you missed."),
+        "persuasion": f"- Persuasion is {their} weakest area ({m['persuasion']}%). "
+                      + say(f"{name} should practise linking benefits to the customer's stated need and always propose a next step.",
+                            "Practise linking benefits to the customer's stated need and always propose a next step."),
+        "empathy": f"- Empathy is {their} weakest area ({m['empathy']}%). "
+                   + say(f"{name} should acknowledge concerns before answering and ask about family and goals early in the call.",
+                         "Acknowledge concerns before answering and ask about family and goals early in the call."),
     }[weakest]]
     weak_topics = [t["topic"] for t in report["topics"] if t["accuracy"] < 60][:3]
     if weak_topics:
         tips.append(f"- Topics to revise: {', '.join(weak_topics)}.")
     if not s["passed"] and s["tests_taken"]:
-        tips.append(f"- Best score so far is {s['best_score']}%; schedule a reattempt after revising the topics above.")
+        tips.append(say(f"- {name}'s best score so far is {s['best_score']}%; schedule a reattempt after revising the topics above.",
+                        f"- Your best score so far is {s['best_score']}%; reattempt the test after revising the topics above."))
     if s["roleplay_calls"] < 3:
-        tips.append("- Complete at least three live-call practice sessions to build confidence on objections.")
+        tips.append(say(f"- {name} should complete at least three live-call practice sessions to build confidence on objections.",
+                        "- Complete at least three live-call practice sessions to build confidence on objections."))
     if report["integrity"]["violations"]:
-        tips.append(f"- {report['integrity']['violations']} proctoring violation(s) recorded — discuss test conduct before the next attempt.")
+        tips.append(say(f"- {report['integrity']['violations']} proctoring violation(s) recorded for {name}: discuss test conduct before the next attempt.",
+                        f"- {report['integrity']['violations']} proctoring violation(s) were recorded on your tests: follow the test rules on your next attempt."))
     return "\n".join(tips)
 
 
@@ -209,13 +223,17 @@ def phases(learning: dict, tests: List[dict], attempts: List[dict]) -> dict:
     playable = set(learning["playable_video_ids"])
     watched = len(playable & set(learning["watched_asset_ids"]))
     total = len(playable)
-    phase1_complete = total == 0 or watched >= total
+    # With no released videos there is nothing to watch: the step is not "done" (the dashboard showed every
+    # learner as having watched the videos), but it must not hold back the tests either.
+    no_videos = total == 0
+    phase1_complete = not no_videos and watched >= total
     best = max((a["score_percent"] or 0 for a in attempts), default=0.0)
     has_passed = any(passed(a, marks) for a in attempts)
     progress = round((watched / max(1, total)) * 70 + (30 if has_passed else min(30, best * 0.3)), 1)
     return {
-        "phase1": {"unlocked": True, "complete": phase1_complete, "watched": watched, "total": total},
-        "phase2": {"unlocked": phase1_complete, "complete": has_passed, "best_score": best},
+        "phase1": {"unlocked": True, "complete": phase1_complete, "watched": watched, "total": total,
+                   "no_videos": no_videos},
+        "phase2": {"unlocked": phase1_complete or no_videos, "complete": has_passed, "best_score": best},
         "phase3": {"unlocked": has_passed, "complete": False},
         "overall_progress": progress,
         "channel": learning["channel"],

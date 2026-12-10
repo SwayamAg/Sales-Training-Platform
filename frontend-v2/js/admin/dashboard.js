@@ -67,12 +67,15 @@ export async function render(root, ctx) {
   }).join('');
 
   const recent = d.attempts.slice(0, 8).map(a => {
-    const u = userById(a.user_id), test = assessmentById(a.assessment_id), ok = attemptPassed(a);
+    const u = userById(a.user_id), isTest = (a.attempt_type || 'assessment') === 'assessment';
+    const test = isTest ? assessmentById(a.assessment_id) : null, ok = isTest && attemptPassed(a);
+    // practice calls have no pass mark: show their score, not "Passed" / "Not passed"
+    const label = isTest ? (test ? test.title : 'Assessment') : a.attempt_type === 'roleplay_scenario' ? 'Roleplay call' : 'Lead call rehearsal';
     return `<tr>
       <td><div class="person">${avatar(u?.name)}<span class="name">${esc(u?.name || 'Unknown')}</span></div></td>
-      <td>${esc(test ? test.title : 'Lead call rehearsal')}<span class="sub">${fmtDate(a.created_at)}</span></td>
-      <td><div class="score"><b>${pct(a.score_percent, 1)}</b>${meter(a.score_percent, ok ? 'good' : 'bad')}</div></td>
-      <td>${status(ok ? 'Passed' : 'Not passed')}</td></tr>`;
+      <td>${esc(label)}<span class="sub">${fmtDate(a.created_at)}</span></td>
+      <td><div class="score"><b>${pct(a.score_percent, 1)}</b>${meter(a.score_percent, isTest ? (ok ? 'good' : 'bad') : a.score_percent >= 65 ? 'good' : a.score_percent < 45 ? 'bad' : '')}</div></td>
+      <td>${isTest ? status(ok ? 'Passed' : 'Not passed') : '<span class="tag plain">Practice call</span>'}</td></tr>`;
   }).join('');
 
   root.innerHTML = `
@@ -89,7 +92,7 @@ export async function render(root, ctx) {
         <div class="section-head"><div><h2>Where learners are</h2><p>Each learner counted once, at the furthest stage they reached</p></div></div>
         <div class="section-body"><ul class="stage-list">${byStage.map(s => `
           <li><div class="row between"><span>${esc(s.label)}</span><b class="strong">${s.people.length}</b></div>
-            <div class="hbar"><span style="width:${(s.people.length / maxStage) * 100}%"></span></div>
+            <div class="minibar"><span style="width:${(s.people.length / maxStage) * 100}%"></span></div>
             ${s.people.length ? `<div class="chips mt-8">${s.people.map(u => `<button class="chip is-clickable" data-learner="${u.id}" title="Open ${esc(u.name)}'s report">${esc(u.name)}</button>`).join('')}</div>` : ''}</li>`).join('')}</ul></div>
       </section>
       <section class="section">
@@ -104,7 +107,7 @@ export async function render(root, ctx) {
       <section class="section">
         <div class="section-head"><div><h2>Topics learners miss most</h2><p>Times each topic appeared as a weak area in test feedback</p></div></div>
         <div class="section-body">${weak.length ? `<ul class="stage-list">${weak.map(w => `<li><div class="row between"><span>${esc(w.topic)}</span><b class="strong">${w.misses}</b></div>
-          <div class="hbar"><span style="width:${(w.misses / maxMiss) * 100}%"></span></div></li>`).join('')}</ul>` : '<p class="small muted">No weak topics recorded yet.</p>'}</div>
+          <div class="minibar"><span style="width:${(w.misses / maxMiss) * 100}%"></span></div></li>`).join('')}</ul>` : '<p class="small muted">No weak topics recorded yet.</p>'}</div>
       </section>
       <section class="section">
         <div class="section-head"><div><h2>Hardest questions</h2><p>Highest share of wrong answers</p></div><a class="btn btn-sm" href="#/admin/questions">Question Validation</a></div>

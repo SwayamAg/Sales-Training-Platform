@@ -11,43 +11,83 @@ from .config import settings
 SYSTEM = "You are an empathetic, practical sales assessment coach for Indian life insurance training."
 
 
+SKILLS = ("empathy_score", "persuasion_score", "language_score")
+MIN_WORDS = 5  # fewer than this is not an answer that soft skills can be read from
+NON_ANSWERS = {"idk", "i dont know", "i don't know", "na", "n/a", "no idea", "nothing", "none", "-", "."}
+
+
+def is_written(question: dict) -> bool:
+    """Scenario / written questions: everything that is not MCQ or True/False."""
+    kind = str(question.get("question_type") or question.get("type") or "").replace(" ", "").replace("/", "").lower()
+    return kind not in ("mcq", "truefalse", "tf", "boolean")
+
+
+def is_real_answer(answer: str) -> bool:
+    text = " ".join(str(answer or "").split())
+    return text.lower().strip(" .!?") not in NON_ANSWERS and len(text.split()) >= MIN_WORDS
+
+
+def _clamp(value: Any) -> Optional[float]:
+    try:
+        return max(0.0, min(100.0, float(value)))
+    except (TypeError, ValueError):
+        return None
+
+
 async def written_answer_feedback(percent: float, policy_id: Optional[int], weak: List[str], strong: List[str],
                                   questions: List[dict], answers: Dict[str, str],
                                   summary: Dict[str, Any]) -> Tuple[Dict[str, Any], str, Optional[float], Optional[float]]:
-    """Returns (feedback dict for the response, ai_feedback text to store, empathy score, persuasion score)."""
-    text_answers = [f"Q: {q.get('prompt', 'Question')}\nA: {answers.get(str(i), '')}"
-                    for i, q in enumerate(questions) if q.get("question_type") != "MCQ" and q.get("type") != "MCQ"]
-    text = "\n\n".join(text_answers)
+    """Returns (feedback dict for the response, ai_feedback text to store, empathy score, persuasion score).
 
-    if len(text.strip()) > 15:
-        prompt = (
-            f"The learner scored {percent}% on an assessment for policy {policy_id}. "
-            f"Weak topics: {weak}. Strong topics: {strong}.\n\n"
-            f"Text-based answers provided by the learner:\n{text}\n\n"
-            "Based STRICTLY on these text-based answers, evaluate the soft skills. If the answers are very short, say 'idk', "
-            "or lack effort, score them very low (0-20).\n"
-            "Provide a JSON object with empathy_score (0-100), persuasion_score (0-100), language_score (0-100), "
-            "weak_topics (list), strong_topics (list), coaching_points (string), next_steps (list of strings), "
-            "summary (2 sentence string), and recommended_revision_videos (list of objects with keys 'title' and 'chapter')."
-            "\n\nReturn valid JSON only."
-        )
-        try:
-            parsed = llm.parse_json(await llm.complete(settings, SYSTEM, prompt))
-        except llm.LLMUnavailable:
-            parsed = None
-        feedback = parsed if isinstance(parsed, dict) else summary
-        for key in ("summary", "coaching_points", "recommendations", "weak_topics", "strong_topics"):
-            if key in feedback:
-                summary[key] = feedback[key]
-        return feedback, json.dumps(feedback, indent=2), feedback.get("empathy_score"), feedback.get("persuasion_score")
+    Soft skills are read only from the learner's own scenario answers. A blank or token answer scores 0 for
+    every skill and is never sent to the model (before, the question text alone was enough to get rated).
+    Each skill is averaged over ALL scenario questions, so a skipped question pulls it down."""
+    written = [(i, q) for i, q in enumerate(questions) if is_written(q)]
+    if not written:
+        summary["strong_topics"] = []
+        return {}, "Automatic Evaluation: MCQ Only. Assessed product knowledge.", None, None
 
-    if text_answers:
+    answered = [(i, q, " ".join(str(answers.get(str(i), "") or "").split())) for i, q in written]
+    answered = [(i, q, a) for i, q, a in answered if is_real_answer(a)]
+    if not answered:
         summary.update(
             empathy_score=0, persuasion_score=0, language_score=0, strong_topics=[],
-            summary="Your responses were empty or too short. AI grading requires detailed answers.",
-            coaching_points="You must provide comprehensive answers to the scenario questions to receive soft-skill feedback.",
+            summary=f"You left all {len(written)} scenario question{'s' if len(written) != 1 else ''} blank or too short to assess, so every soft skill scores 0.",
+            coaching_points="Answer each scenario question in full sentences: what you would say to the customer and why.",
             recommendations=["Complete all scenario questions thoroughly.", "Write full sentences explaining your thought process."])
-        return {}, "Your responses were empty or too short. AI grading requires detailed answers to assess soft skills.", 0, 0
+        return summary, json.dumps(summary, indent=2), 0, 0
 
-    summary["strong_topics"] = []
-    return {}, "Automatic Evaluation: MCQ Only. Assessed product knowledge.", None, None
+    text = "\n\n".join(f"Answer {n}. Q: {q.get('prompt', 'Question')}\nA: {a}" for n, (_, q, a) in enumerate(answered, 1))
+    prompt = (
+        f"The learner scored {percent}% on an assessment for policy {policy_id}. "
+        f"Weak topics: {weak}. Strong topics: {strong}.\n\n"
+        f"The learner's written answers to scenario questions:\n{text}\n\n"
+        "Score ONLY what the learner wrote, never the question. If an answer is vague, off-topic or lacks effort, "
+        "score it very low (0-20).\n"
+        "Provide a JSON object with empathy_score (0-100), persuasion_score (0-100), language_score (0-100), "
+        "weak_topics (list), strong_topics (list), coaching_points (string), next_steps (list of strings), "
+        "summary (2 sentence string), and recommended_revision_videos (list of objects with keys 'title' and 'chapter')."
+        "\n\nReturn valid JSON only."
+    )
+    try:
+        parsed = llm.parse_json(await llm.complete(settings, SYSTEM, prompt))
+    except llm.LLMUnavailable:
+        parsed = None
+    if not isinstance(parsed, dict):  # the model is offline or answered badly: no soft-skill scores rather than guesses
+        return summary, json.dumps(summary, indent=2), None, None
+    feedback = parsed
+    # The model rated the answered questions; blank ones are 0, so scale by the share answered
+    share = len(answered) / len(written)
+    for key in SKILLS:
+        score = _clamp(feedback.get(key))
+        feedback[key] = None if score is None else round(score * share, 1)
+        summary[key] = feedback[key]
+    skipped = len(written) - len(answered)
+    if skipped:
+        note = (f" {skipped} of {len(written)} scenario questions {'were' if skipped != 1 else 'was'} left blank or too short "
+                "and scored 0, which lowers these skill scores.")
+        feedback["summary"] = str(feedback.get("summary") or "").strip() + note
+    for key in ("summary", "coaching_points", "recommendations", "weak_topics", "strong_topics"):
+        if key in feedback:
+            summary[key] = feedback[key]
+    return feedback, json.dumps(feedback, indent=2), feedback.get("empathy_score"), feedback.get("persuasion_score")

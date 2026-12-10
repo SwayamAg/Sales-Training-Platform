@@ -40,7 +40,8 @@ from microservices.roleplay_service import monolith as roleplay_mono  # noqa: E4
 from microservices.roleplay_service.config import settings as roleplay_settings  # noqa: E402
 from microservices.roleplay_service.main import app as roleplay_app  # noqa: E402
 from microservices.common import skills  # noqa: E402
-from microservices.testkit import ThreadedTransport, auth_db, people as find_people, use_temp_databases  # noqa: E402
+from microservices.testkit import (ThreadedTransport, auth_db, lead_results, people as find_people,  # noqa: E402
+                                   use_temp_databases)
 import httpx  # noqa: E402
 
 if TMP.as_posix() not in get_settings().database_url:
@@ -75,9 +76,11 @@ def ctx():
         for who, answers in (("a", {"0": "A", "1": "B", "2": "A", "3": "B"}), ("b", {"0": "B", "1": "B", "2": "B", "3": "A"})):
             engine.get(f"/assessments/{test['id']}/paper", headers=h[who])
             assert engine.post("/attempts", headers=h[who], json={"assessment_id": test["id"], "answers": answers}).status_code == 200
+        lead_results(people["a"][0])  # performance matching: "a" counts as passed with a scored call
         lead = roleplay.get("/leads/practice", headers=h["a"]).json()[0]
         roleplay.post(f"/leads/{lead['id']}/evaluate", headers=h["a"], json={"message_history": [
-            {"role": "agent", "content": "I understand. Who depends on your income? A term plan protects your family."}]})
+            # over the 100 learner words a call needs before it is scored
+            {"role": "agent", "content": "I understand. Who depends on your income? A term plan protects your family. " * 8}]})
         mono.post("/api/progress", headers={"X-Internal-Token": INTERNAL_TOKEN, **h["a"]}, json={"user_id": 0, "asset_id": 40})
 
         yield {"c": TestClient(app), "h": h, "people": people, "test": test}
@@ -159,3 +162,14 @@ def test_skill_averages_span_tests_and_calls(ctx):
         db.close()
     assert expected and abs(stored - sum(expected) / len(expected)) < 0.01
     assert c.post(f"/users/{ctx['people']['b'][0]}/skills/refresh", headers=h["a"]).status_code == 403
+
+
+def test_no_released_videos_is_not_counted_as_watched():
+    from microservices.analytics_service import reports
+    none = reports.phases({"playable_video_ids": [], "watched_asset_ids": [], "channel": "HSBC"}, [], [])
+    assert none["phase1"]["no_videos"] and not none["phase1"]["complete"] and none["phase1"]["watched"] == 0
+    assert none["phase2"]["unlocked"]  # tests are not held back when there is nothing to watch
+    some = reports.phases({"playable_video_ids": [1, 2], "watched_asset_ids": [1], "channel": "HSBC"}, [], [])
+    assert not some["phase1"]["complete"] and not some["phase2"]["unlocked"]
+    done = reports.phases({"playable_video_ids": [1, 2], "watched_asset_ids": [1, 2], "channel": "HSBC"}, [], [])
+    assert done["phase1"]["complete"] and done["phase2"]["unlocked"]

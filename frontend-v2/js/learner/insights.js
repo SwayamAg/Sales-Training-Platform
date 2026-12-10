@@ -73,8 +73,9 @@ export async function render(root, ctx) {
     </section>
 
     <section class="section mt-24">
-      <div class="section-head"><div><h2>Personalised coaching</h2><p>Built from your test feedback and roleplay scores</p></div></div>
-      <div class="section-body">${coaching(tests, roleplays, rpAvg)}</div>
+      <div class="section-head"><div><h2>${icon('spark', 16)} Personalised coaching</h2><p>Built from your test feedback and roleplay scores</p></div>
+        <button class="btn btn-primary btn-sm" data-act="coach">Generate AI coaching</button></div>
+      <div class="section-body"><div id="my-coach"></div>${coaching(tests, roleplays, rpAvg)}</div>
     </section>
 
     <section class="section mt-24">
@@ -96,6 +97,16 @@ export async function render(root, ctx) {
     </section>`;
 
   actions(root, {
+    // The same AI coaching your trainer sees on Reports, written to you
+    coach: async (b) => {
+      const box = root.querySelector('#my-coach'); box.innerHTML = loading('Preparing your coaching…');
+      b.classList.add('is-busy'); b.disabled = true;
+      try { const res = await api(`/reports/learner/${u.id}/coaching`, { method: 'POST' }); if (ctx.stale()) return;
+        box.innerHTML = `<div class="callout" style="display:block;margin-bottom:16px"><div class="strong small">From your AI coach</div><div class="markdown mt-8">${md(res.advice)}</div>
+          ${res.source === 'offline' ? '<p class="small muted mt-12">The AI coach is offline, so this advice was built from your scores and weak topics.</p>' : ''}</div>`; }
+      catch (e) { box.innerHTML = `<div class="callout bad">${esc(e.message)}</div>`; }
+      finally { b.classList.remove('is-busy'); b.disabled = false; }
+    },
     exp: (b) => { const row = b.closest('tr').nextElementSibling; row.hidden = !row.hidden; b.setAttribute('aria-expanded', String(!row.hidden)); b.textContent = row.hidden ? 'Details' : 'Hide'; },
     report: async (b) => {
       b.classList.add('is-busy'); b.disabled = true;
