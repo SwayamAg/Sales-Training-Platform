@@ -11,7 +11,7 @@ cd vector-anim-engine/vector-anim-engine && npm install && cd ../..   # the anim
 
 For narrated videos with the presenter, unzip **Rhubarb Lip Sync** (`Rhubarb-Lip-Sync-1.14.0-Windows.zip` or `-Linux.zip` from https://github.com/DanielSWolf/rhubarb-lip-sync/releases) into `tools/`. See [presenter/README.md](../microservices/video_gen_service/presenter/README.md).
 
-Simplest: **`python start.py`** (or double-click `start.bat`). It starts every service in the background and opens the browser; Ctrl+C stops them all. Alternatively, on Windows **`run.bat`** starts each service in its own window (`dev.bat` adds auto-reload), and on macOS / Linux use `./run.sh`. Open http://127.0.0.1:8000 and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it).
+Simplest: **`python start.py`** (or double-click `start.bat`). It starts every service and the v2 UI in the background and opens the v2 UI; Ctrl+C stops them all. Alternatively, on Windows **`run.bat`** starts each service in its own window (`dev.bat` adds auto-reload), and on macOS / Linux use `./run.sh`; all of them start the v2 UI too. Open **http://127.0.0.1:8011** (the v2 UI, the default) and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). The old UI is still served by the gateway at http://127.0.0.1:8000: use it as the fallback when the v2 UI is not running.
 
 To start them by hand, run each in its own terminal:
 
@@ -25,6 +25,7 @@ python -m uvicorn microservices.roleplay_service.main:app --port 8006
 python -m uvicorn microservices.analytics_service.main:app --port 8007
 python -m uvicorn backend.main:app --port 8010
 python -m uvicorn microservices.gateway.main:app --port 8000
+python frontend-v2/serve.py          # v2 UI on :8011 (V2_PORT and GATEWAY_URL change its port and gateway)
 ```
 
 On first start the services copy their data out of `training.db` once (question banks into mcq-gen-service, tests and attempts into assessment-engine, leads and calls into roleplay-service); `training.db` itself is only read for that. A brand-new install gets its first passwords in the git-ignored `seed_credentials.txt`. Gateway health: http://127.0.0.1:8000/gateway/health.
@@ -43,7 +44,7 @@ Optional settings go in a `.env` file at the project root. Shared ones use the `
 | `VIDEO_{PLANNER,SCRIPT,REVIEWER}_{PROVIDER,MODEL,API_KEY}` | the model for each video agent role |
 | `TRAINING_AUTH_SECRET` | token signing key (auto-generated into `.auth_secret` if unset) |
 
-To host the frontend separately, run `frontend\serve.bat` and open http://127.0.0.1:5500. It calls the API on port 8000; change `frontend/config.js` if yours differs.
+The v2 UI can run on its own with `frontend-v2\serve.bat` (or `python frontend-v2/serve.py`): it serves http://127.0.0.1:8011 and passes `/api`, `/generated`, `/uploads` and `/static` to the gateway on :8000, so the backend needs no CORS change. To host the old frontend separately, run `frontend\serve.bat` and open http://127.0.0.1:5500; it calls the API on port 8000 (change `frontend/config.js` if yours differs).
 
 ## Tests
 
@@ -60,7 +61,7 @@ python -m pytest microservices/roleplay_service/test_service.py
 python -m pytest microservices/analytics_service/test_service.py
 ```
 
-All run offline on temporary storage, never modify `training.db` and never call ElevenLabs. `test_gateway.py` also checks that every API call in `frontend/*.js` still reaches a working handler.
+All run offline on temporary storage, never modify `training.db` and never call ElevenLabs. `test_gateway.py` also checks that every API call in `frontend/*.js` (the old UI) still reaches a working handler; it does not scan `frontend-v2/` yet. Check the v2 UI in a browser at http://127.0.0.1:8011.
 
 Browser check of the real UI (starts the whole stack on copies of the data, logs in as an admin and a learner, opens every page):
 

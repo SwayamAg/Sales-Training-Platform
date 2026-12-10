@@ -59,7 +59,7 @@ flowchart LR
     VID --> MP4[Narrated MP4<br/>ElevenLabs + Remotion + lip-sync]
 ```
 
-The platform is partway through moving from one FastAPI app to services. The browser talks only to the **gateway**, which serves the unchanged frontend: the question bank, video work, tests (papers, grading, proctoring), lead practice calls and reports go to their services; sign-in and tokens go to core-auth-service; everything else (users, teams, policies, content) still goes to the monolith. Questions and video scripts are generated from the uploaded document itself (hybrid search over its chunks, with page citations); when the LLM is unreachable they are built from the document's own facts instead, and the live call, reports and coaching use built-in fallbacks.
+The platform is partway through moving from one FastAPI app to services. The browser opens the **v2 UI** on :8011, which passes every API and media call to the **gateway** on :8000 (the gateway still serves the old frontend at :8000 as a fallback). The gateway routes them: the question bank, video work, tests (papers, grading, proctoring), lead practice calls and reports go to their services; sign-in and tokens go to core-auth-service; everything else (users, teams, policies, content) still goes to the monolith. Questions and video scripts are generated from the uploaded document itself (hybrid search over its chunks, with page citations); when the LLM is unreachable they are built from the document's own facts instead, and the live call, reports and coaching use built-in fallbacks.
 
 ## Tech Stack
 
@@ -92,7 +92,11 @@ The video pipeline in detail, with its review loop and settings: [Video_Gen.md](
 
 ```text
 .
-├── frontend/              # single-page app, served by the backend at /
+├── frontend-v2/           # the default UI, on :8011 (serve.py passes /api and media to the gateway)
+│   ├── serve.py / serve.bat  # serve the v2 UI alone: python frontend-v2/serve.py
+│   ├── js/                # app.js (router), core.js, learner/ and admin/ pages
+│   └── css/v2.css
+├── frontend/              # old single-page app, served by the gateway at :8000 (fallback)
 │   ├── app.js             # core: auth, layout, learner journey, live call, leads
 │   ├── admin-content.js   # Create Content hub
 │   ├── question-bank.js   # question review and approval
@@ -101,7 +105,7 @@ The video pipeline in detail, with its review loop and settings: [Video_Gen.md](
 │   ├── config.js          # BACKEND_URL when the frontend is hosted separately
 │   └── serve.bat          # serve the frontend alone on :5500
 ├── microservices/
-│   ├── gateway/           # API gateway on :8000 (routing, legacy JSON shapes, upload auto-generation, video courses)
+│   ├── gateway/           # API gateway on :8000, also serving the old UI (routing, legacy JSON shapes, upload auto-generation, video courses)
 │   ├── core_auth_service/ # sign-in, users and tokens (:8001)
 │   ├── pdf_service/       # parsing, OCR, tables, chunks and hybrid search (:8002)
 │   ├── mcq_gen_service/   # grounded question generation and the question bank (:8003)
@@ -127,8 +131,8 @@ The video pipeline in detail, with its review loop and settings: [Video_Gen.md](
 ├── docs/screenshots/      # images used in this README
 ├── Navigate.md            # user guide for admins and learners
 ├── Video_Gen.md           # the video engine: plan, pipeline, settings and status
-├── start.py / start.bat   # one-command launcher: starts every service, opens the browser, Ctrl+C stops all
-├── run.bat / dev.bat      # Windows: each service in its own window (dev.bat adds auto-reload)
+├── start.py / start.bat   # one-command launcher: starts every service and the v2 UI, opens :8011, Ctrl+C stops all
+├── run.bat / dev.bat      # Windows: each service and the v2 UI in its own window (dev.bat adds auto-reload)
 ├── run.sh                 # the same for macOS / Linux
 ├── pass.txt               # login credentials (local only, git-ignored)
 ├── uploads/               # uploaded PDFs (git-ignored)
@@ -143,16 +147,16 @@ The video pipeline in detail, with its review loop and settings: [Video_Gen.md](
 ```bash
 python -m pip install -r backend/requirements.txt
 cd vector-anim-engine/vector-anim-engine && npm install && cd ../..   # animation engine (Node.js)
-python start.py                                                     # starts every service, opens the browser
+python start.py                                                     # starts every service and the v2 UI, opens :8011
 ```
 
-Sign in at http://127.0.0.1:8000 with an account from `pass.txt` (git-ignored; ask the project owner). Tests: `python -m pytest backend/tests` plus one suite per service; `python scripts/ui_smoke.py` checks the real UI in a browser.
+Sign in at **http://127.0.0.1:8011** (the v2 UI) with an account from `pass.txt` (git-ignored; ask the project owner). The old UI at http://127.0.0.1:8000 is the fallback if the v2 UI is not running. Tests: `python -m pytest backend/tests` plus one suite per service; `python scripts/ui_smoke.py` checks the old UI (:8000) in a browser.
 
 Manual start, Rhubarb Lip Sync for the presenter, `.env` settings and every test command: [docs/setup.md](docs/setup.md).
 
 ## API Overview
 
-All routes are under `/api`. Interactive docs are at http://127.0.0.1:8000/docs.
+All routes are under `/api`, on the gateway at :8000 (the v2 UI on :8011 passes them through). Interactive docs are at http://127.0.0.1:8000/docs.
 
 | Method | Endpoint | Purpose |
 |---|---|---|

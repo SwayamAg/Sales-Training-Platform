@@ -2,7 +2,7 @@
 
 How to use the Canara HSBC Life Sales Training Platform as an **admin** or a **sales learner**: where each feature lives and what to do, step by step.
 
-Sign-in details for the demo accounts are in `pass.txt` (kept private, not in git). Open the app at http://127.0.0.1:8000 and sign in with email and password.
+Sign-in details for the demo accounts are in `pass.txt` (kept private, not in git). Open the app at **http://127.0.0.1:8011** (the v2 UI, the default) and sign in with email and password. If the v2 UI is not running, the old UI at http://127.0.0.1:8000 is the fallback.
 
 ---
 
