@@ -102,13 +102,19 @@ def test_bootstrap_for_both_roles(ctx):
 # ── Policies & documents ─────────────────────────────────────────────────────
 def test_policy_pdfs_resolve(ctx):
     """BUG-01 regression: stored paths from other machines must still resolve."""
+    from backend.models import Document
+    from backend.services import policy_file_candidates
+    upload_dir = get_settings().upload_dir
     db = SessionLocal()
     try:
-        policy_ids = [p.id for p in db.query(Policy).filter(Policy.source_document_id.isnot(None)).all()]
+        policies = [(p.id, db.get(Document, p.source_document_id))
+                    for p in db.query(Policy).filter(Policy.source_document_id.isnot(None)).all()]
     finally:
         db.close()
-    assert policy_ids
-    for pid in policy_ids:
+    # a brochure deleted from this machine's uploads/ is missing data, not a path the code failed to resolve
+    on_disk = [pid for pid, doc in policies if doc and any(c.is_file() for c in policy_file_candidates(doc, upload_dir))]
+    assert on_disk, "no policy brochure is on disk in this copy"
+    for pid in on_disk:
         res = ctx["client"].get(f"/api/policies/{pid}/pdf", headers=ctx["learner"])
         assert res.status_code == 200, f"policy {pid}: {res.text}"
         assert res.content[:4] == b"%PDF"

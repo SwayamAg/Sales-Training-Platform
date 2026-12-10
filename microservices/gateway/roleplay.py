@@ -50,6 +50,36 @@ async def bulk_upload(request: Request):
                         files={"file": (file.filename, await file.read(), file.content_type or "text/csv")})
 
 
+@router.get("/api/admin/leads/rules")
+async def list_rules(request: Request):
+    return await _relay(request, await require_admin(request), "GET", "/leads/rules")
+
+
+@router.post("/api/admin/leads/rules")
+async def create_rule(request: Request):
+    return await _relay(request, await require_admin(request), "POST", "/leads/rules", json=await _json(request))
+
+
+@router.post("/api/admin/leads/rules/order")
+async def order_rules(request: Request):
+    return await _relay(request, await require_admin(request), "POST", "/leads/rules/order", json=await _json(request))
+
+
+@router.post("/api/admin/leads/rules/apply")
+async def apply_rules(request: Request):
+    return await _relay(request, await require_admin(request), "POST", "/leads/rules/apply", json=await _json(request))
+
+
+@router.put("/api/admin/leads/rules/{rule_id}")
+async def update_rule(rule_id: int, request: Request):
+    return await _relay(request, await require_admin(request), "PUT", f"/leads/rules/{rule_id}", json=await _json(request))
+
+
+@router.delete("/api/admin/leads/rules/{rule_id}")
+async def delete_rule(rule_id: int, request: Request):
+    return await _relay(request, await require_admin(request), "DELETE", f"/leads/rules/{rule_id}")
+
+
 # ── Learner ──────────────────────────────────────────────────────────────────
 @router.get("/api/leads/practice")
 async def practice(request: Request, count: int = 5, user_id: Optional[int] = None):

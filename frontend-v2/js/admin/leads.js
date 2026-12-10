@@ -1,13 +1,14 @@
-// Leads (admin): the lead pool — category mix, filter, bulk upload CSV, assign selected.
-import { S, api, esc, icon, status, money, userById, actions, drawer, busy, toast, loadData, empty } from '../core.js';
-import { openAssign } from './assign.js';
+// Leads (admin): the lead pool — category mix, filter, bulk upload CSV, assign selected,
+// and assignment rules that hand unassigned leads to learners automatically.
+import { S, api, esc, icon, status, money, userById, actions, drawer, busy, toast, loadData, empty, confirmBox, loading } from '../core.js';
+import { openAssign, audiencePicker } from './assign.js';
 
-const CATS = [['Ultra HNI', '#14243B'], ['Urban HNI', '#1467AC'], ['Urban HNI Salaries', '#5B9BD1'], ['Rural HNI', '#1D7A52'], ['Emerging Affluent', '#F2B230'], ['Mass Market', '#9AA5B4']];
+const CATS = [['Ultra HNI', '#14243B'], ['Urban HNI', '#1467AC'], ['Urban HNI Salaries', '#5B9BD1'], ['Rural HNI', '#1D7A52'], ['Affluent', '#5B4BB7'], ['Emerging Affluent', '#F2B230'], ['Mass Market', '#9AA5B4']];
 const PAGE = 60;
 const f = window.__v2leads ||= { cat: 'all', q: '', who: 'all', sort: 'id', dir: -1, limit: PAGE, sel: new Set() };
 
 export async function render(root, ctx) {
-  ctx.actionsEl.innerHTML = `<button class="btn" data-act="upload">${icon('upload', 16)}Bulk Upload CSV</button>`;
+  ctx.actionsEl.innerHTML = `<button class="btn" data-act="rules">${icon('settings', 16)}Assignment Rules</button><button class="btn" data-act="upload">${icon('upload', 16)}Bulk Upload CSV</button>`;
   const leads = S.data.leads || [];
   const total = leads.length || 1;
   const countOf = (c) => leads.filter(l => (l.category || 'Unknown') === c).length;
@@ -79,7 +80,7 @@ export async function render(root, ctx) {
       onAssign: async (payload) => { await api('/admin/leads/bulk-assign', { method: 'POST', body: { lead_ids: [...f.sel], ...payload } });
         toast('Leads assigned', 'good'); f.sel.clear(); await loadData(); rerender(); } }),
   });
-  actions(ctx.actionsEl, { upload: () => upload(rerender) });
+  actions(ctx.actionsEl, { upload: () => upload(rerender), rules: () => openRules(rerender) });
   table();
 }
 
@@ -95,7 +96,7 @@ function openLead(l) {
 }
 
 function upload(after) {
-  const h = drawer({ title: 'Bulk Upload CSV', sub: 'Each lead is categorised automatically after upload.', body: `
+  const h = drawer({ title: 'Bulk Upload CSV', sub: 'Each lead is categorised automatically after upload. Active assignment rules then hand the new leads to learners.', body: `
     <label class="dropzone" for="ld-file">${icon('upload', 28)}<span class="strong">Choose a CSV file</span><span class="small muted" id="ld-fname">or drop it here</span>
       <input type="file" id="ld-file" accept=".csv" class="sr-only"></label>
     <h3 class="strong mt-24" style="font-size:14px">Columns we read</h3>
@@ -111,6 +112,113 @@ function upload(after) {
     if (!input.files[0]) { toast('Choose a CSV file first.', 'warn'); return; }
     const form = new FormData(); form.append('file', input.files[0]);
     let res; try { res = await busy(e.currentTarget, () => api('/admin/leads/bulk-upload', { method: 'POST', form })); } catch { return; }
-    await loadData(); h.close(); toast(`Added ${res.leads_added ?? 'all'} leads and categorised them`, 'good'); after();
+    const auto = res.auto_assigned;
+    await loadData(); h.close();
+    toast(`Added ${res.leads_added ?? 'all'} leads and categorised them${auto?.assigned ? `. Your rules assigned ${auto.assigned}` : ''}`, 'good');
+    if (auto?.error) toast(`The rules did not run: ${auto.error}`, 'warn');
+    after();
+  });
+}
+
+// ── Assignment rules ────────────────────────────────────────────────────────
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const audienceOf = (r) => r.channel ? `${r.channel} channel`
+  : r.team_id ? ((S.data.teams || []).find(t => t.id === r.team_id)?.name || 'A sales campaign')
+  : plural(r.user_ids.length, 'selected learner');
+const whichLeads = (r) => r.categories.length ? r.categories.join(', ') : 'Any lead';
+
+function reportHtml(rep) {
+  const verb = rep.dry_run ? 'would be' : 'were';
+  const lines = rep.rules.filter(r => r.matched || r.learners === 0).map(r => `<li><span class="strong">${esc(r.name)}</span>: ${plural(r.matched, 'lead')} matched, ${r.assigned} ${verb} assigned`
+    + `${r.full ? `. ${r.full} stay unassigned because its learners hold their limit` : ''}${r.learners === 0 ? '. Nobody is in this audience' : ''}.</li>`).join('');
+  return `<div class="callout ${rep.dry_run ? '' : 'good'}" role="status"><div><p><span class="strong">${rep.assigned} of ${plural(rep.pool, 'unassigned lead')} ${verb} assigned${rep.dry_run ? ' if you apply the rules now' : ''}.</span></p>
+    ${lines ? `<ul class="plain-list mt-8">${lines}</ul>` : ''}${rep.unmatched ? `<p class="mt-8">${plural(rep.unmatched, 'lead')} match no active rule and stay unassigned.</p>` : ''}</div></div>`;
+}
+
+function openRules(after) {
+  const h = drawer({ title: 'Assignment Rules', wide: true,
+    sub: 'Rules hand out unassigned leads, top rule first. Each lead goes to the first rule it matches, and to that rule\'s learner who holds the fewest leads. New uploads are handed out the same way.',
+    body: loading('Loading rules…'),
+    foot: `<button class="btn" data-close>Close</button><button class="btn" data-r="preview">Preview</button><button class="btn btn-primary" data-r="apply">Apply Rules Now</button>` });
+  const body = h.el.querySelector('.drawer-body');
+  let data = { rules: [], categories: [] }, report = null;
+
+  const draw = () => {
+    const rules = data.rules, open = (S.data.leads || []).filter(l => !l.assigned_to_id).length;
+    body.innerHTML = `${report ? reportHtml(report) : ''}
+      <div class="row between ${report ? 'mt-24' : ''}"><p class="small muted">${plural(open, 'lead')} unassigned right now.</p>
+        <button class="btn btn-sm" data-r="add">${icon('plus', 14)}Add Rule</button></div>
+      ${rules.length ? `<ol class="plain-list rule-list mt-12">${rules.map((r, i) => `<li class="rule${r.active ? '' : ' is-off'}">
+        <div class="grow"><div class="strong">${esc(r.name)}${r.active ? '' : ' <span class="chip">Off</span>'}</div>
+          <div class="small muted mt-4">Leads: ${esc(whichLeads(r))}</div>
+          <div class="small muted">Goes to: ${esc(audienceOf(r))}${r.max_per_learner ? `, until a learner holds ${r.max_per_learner} leads` : ''}</div></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          <button class="btn btn-sm btn-icon" data-r="up" data-id="${r.id}" aria-label="Move ${esc(r.name)} up" ${i ? '' : 'disabled'}>↑</button>
+          <button class="btn btn-sm btn-icon" data-r="down" data-id="${r.id}" aria-label="Move ${esc(r.name)} down" ${i < rules.length - 1 ? '' : 'disabled'}>↓</button>
+          <button class="btn btn-sm" data-r="toggle" data-id="${r.id}">${r.active ? 'Switch Off' : 'Switch On'}</button>
+          <button class="btn btn-sm" data-r="edit" data-id="${r.id}">${icon('edit', 14)}Edit</button>
+          <button class="btn btn-sm btn-icon" data-r="delete" data-id="${r.id}" aria-label="Delete ${esc(r.name)}" title="Delete">${icon('trash', 14)}</button></div></li>`).join('')}</ol>`
+      : `<div class="mt-12">${empty('No rules yet', 'Add a rule, for example: Ultra HNI leads go to the HSBC channel.')}</div>`}`;
+  };
+  const load = async () => { try { data = await api('/admin/leads/rules'); } catch { body.innerHTML = empty('Rules could not be loaded', 'Check that the training server is running, then open this again.'); return; } draw(); };
+  const byId = (id) => data.rules.find(r => r.id === Number(id));
+  const run = async (btn, dry) => {
+    try { report = await busy(btn, () => api('/admin/leads/rules/apply', { method: 'POST', body: { dry_run: dry } })); } catch { return; }
+    if (!dry) { await loadData(); after(); toast(`Rules assigned ${plural(report.assigned, 'lead')}`, 'good'); }
+    draw();
+  };
+
+  h.el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    const r = byId(b.dataset.id), act = b.dataset.r;
+    if (act === 'add' || act === 'edit') ruleForm(act === 'edit' ? r : null, data, () => { report = null; load(); });
+    else if (act === 'preview') run(b, true);
+    else if (act === 'apply') {
+      if (!data.rules.some(x => x.active)) { toast('Switch on or add a rule first.', 'warn'); return; }
+      if (await confirmBox({ title: 'Apply the rules now?', text: 'Every unassigned lead that matches a rule is handed to a learner. Leads already assigned are not moved.', ok: 'Apply Rules' })) run(b, false);
+    } else if (act === 'toggle') {
+      try { await busy(b, () => api(`/admin/leads/rules/${r.id}`, { method: 'PUT', body: { ...r, active: !r.active } })); } catch { return; }
+      report = null; load();
+    } else if (act === 'up' || act === 'down') {
+      const ids = data.rules.map(x => x.id), i = ids.indexOf(r.id), j = act === 'up' ? i - 1 : i + 1;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      try { data = { ...data, ...(await busy(b, () => api('/admin/leads/rules/order', { method: 'POST', body: { ids } }))) }; } catch { return; }
+      report = null; draw();
+    } else if (act === 'delete') {
+      if (!await confirmBox({ title: `Delete the rule "${r.name}"?`, text: 'Leads it already assigned stay with their learners.', ok: 'Delete Rule', danger: true })) return;
+      try { await api(`/admin/leads/rules/${r.id}`, { method: 'DELETE' }); } catch { return; }
+      toast('Rule deleted', 'good'); report = null; load();
+    }
+  });
+  load();
+}
+
+function ruleForm(rule, data, done) {
+  const r = rule || { name: '', active: true, categories: [], channel: null, team_id: null, user_ids: [], max_per_learner: 0 };
+  const boxes = (name, values, chosen, label = (v) => v) => `<div style="display:flex;flex-wrap:wrap;gap:8px 20px">${values.map(v =>
+    `<label class="check"><input type="checkbox" name="${name}" value="${esc(v)}" ${chosen.includes(v) ? 'checked' : ''}>${esc(label(v))}</label>`).join('')}</div>`;
+  const h = drawer({ title: rule ? 'Edit Rule' : 'Add Rule', wide: true, sub: 'Choose which leads this rule takes and who receives them.', body: `
+    <div class="field"><label class="label" for="rf-name">Rule name</label><input class="input" id="rf-name" maxlength="80" value="${esc(r.name)}" placeholder="For example: Ultra HNI to the HSBC channel"></div>
+    <h3 class="strong mt-24" style="font-size:14px">Which leads</h3>
+    <p class="small muted mt-4">Tick the wealth segments this rule takes. Leave them all empty to take any lead.</p>
+    <div class="field mt-12"><span class="label">Wealth segment</span>${boxes('rf-cat', data.categories, r.categories)}</div>
+    <h3 class="strong mt-24" style="font-size:14px">Who gets them</h3>
+    <div id="rf-aud" class="mt-8"></div>
+    <div class="field mt-24"><label class="label" for="rf-cap">Stop giving a learner leads once they hold</label>
+      <div class="row" style="gap:8px"><input class="input" id="rf-cap" type="number" min="0" max="10000" step="1" value="${r.max_per_learner || 0}" style="width:110px"><span class="small muted">leads (0 for no limit)</span></div></div>
+    <label class="check mt-16"><input type="checkbox" id="rf-on" ${r.active ? 'checked' : ''}>Rule is on</label>`,
+    foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="rf-save">${rule ? 'Save Rule' : 'Add Rule'}</button>` });
+  const mode = r.channel ? 'channel' : r.team_id ? 'team' : r.user_ids.length ? 'staff' : 'channel';
+  const pick = audiencePicker(h.el.querySelector('#rf-aud'), { modes: ['channel', 'team', 'staff'],
+    initial: { mode, channel: r.channel || undefined, team_id: r.team_id ?? undefined, user_ids: r.user_ids } });
+  h.el.querySelector('#rf-save').addEventListener('click', async (e) => {
+    const name = h.el.querySelector('#rf-name').value.trim();
+    if (!name) { toast('Give the rule a name.', 'warn'); h.el.querySelector('#rf-name').focus(); return; }
+    const err = pick.error(); if (err) { toast(err, 'warn'); return; }
+    const ticked = (n) => [...h.el.querySelectorAll(`[name="${n}"]:checked`)].map(c => c.value);
+    const body = { name, active: h.el.querySelector('#rf-on').checked, categories: ticked('rf-cat'),
+      max_per_learner: Math.max(0, parseInt(h.el.querySelector('#rf-cap').value, 10) || 0), ...pick.payload() };
+    try { await busy(e.currentTarget, () => api(rule ? `/admin/leads/rules/${rule.id}` : '/admin/leads/rules', { method: rule ? 'PUT' : 'POST', body })); } catch { return; }
+    toast(rule ? 'Rule saved' : 'Rule added', 'good'); h.close(); done();
   });
 }

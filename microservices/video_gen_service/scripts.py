@@ -30,6 +30,9 @@ def _figures(text: str) -> set:
     return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text or "") if len(n.replace(",", "")) >= 2}
 
 
+GENERIC_TOPIC_WORDS = {"overview", "module", "training", "introduction", "basics", "summary"}
+
+
 def _matches(topic: str, text: str) -> bool:
     wanted = set(tokenize(topic))
     if not wanted:
@@ -37,7 +40,7 @@ def _matches(topic: str, text: str) -> bool:
     text_words = set(tokenize(text))
     if wanted <= text_words:
         return True
-    meaningful = [w for w in wanted if w not in {"overview", "module", "training", "introduction", "basics", "summary"}]
+    meaningful = [w for w in wanted if w not in GENERIC_TOPIC_WORDS]
     if meaningful:
         return any(w in text_words for w in meaningful)
     return bool(wanted & text_words)
@@ -63,6 +66,11 @@ def _topic_sentences(topic: str, chunks: List[Dict[str, Any]], facts: List[Fact]
 
     topic_words = set(tokenize(topic))
     is_overview = bool(topic_words & {"overview", "introduction", "basics", "summary", "benefits", "features"})
+    # A topic the document never mentions is refused (NotGrounded), not filled with unrelated sentences.
+    meaningful = topic_words - GENERIC_TOPIC_WORDS
+    doc_words = set(tokenize(" ".join(c.get("content", "") for c in chunks)))
+    if not is_overview and meaningful and not meaningful & doc_words:
+        return []
 
     # 1. Pick facts matching topic keywords or general overview
     for fact in facts:

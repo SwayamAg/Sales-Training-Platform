@@ -202,11 +202,14 @@ def test_unknown_topic_is_refused(ctx):
     assert res.status_code == 422
 
 
-def test_llm_engine_reports_outage_and_auto_falls_back(ctx):
+def test_scripts_are_written_by_the_model_unless_template_is_asked_for(ctx):
+    """auto and llm both need the model (no silent template fallback); 'template' builds offline on request."""
     client = ctx["client"]
-    assert client.post("/scripts/generate", json={"document_id": ctx["doc"], "topic": "grace period", "engine": "llm"}).status_code == 503
-    auto = client.post("/scripts/generate", json={"document_id": ctx["doc"], "topic": "grace period"}).json()
-    assert auto["engine_used"] == "template" and auto["warnings"]
+    body = {"document_id": ctx["doc"], "topic": "grace period"}
+    assert client.post("/scripts/generate", json={**body, "engine": "llm"}).status_code == 503
+    assert client.post("/scripts/generate", json=body).status_code == 503
+    offline = client.post("/scripts/generate", json={**body, "engine": "template"}).json()
+    assert offline["engine_used"] == "template" and offline["module"]["talking_points"]
 
 
 def _with_fake_model(reply: dict):
@@ -239,12 +242,11 @@ def test_llm_script_is_checked_for_invented_figures(ctx):
     try:
         ok = client.post("/scripts/generate", json=body).json()
         invented = _with_fake_model({**grounded, "script": grounded["script"] + " The grace period is 45 days and the bonus is Rs. 99,999."})
-        fallback = client.post("/scripts/generate", json=body).json()
+        rejected = client.post("/scripts/generate", json=body)
     finally:
         grounding_llm.complete, settings.llm_enabled = original, False
     assert ok["engine_used"] == "llm" and ok["module"]["objections"]
-    assert fallback["engine_used"] == "template"
-    assert any("not in the document" in w for w in fallback["warnings"])
+    assert rejected.status_code == 422 and "not in the document" in rejected.json()["detail"]
 
 
 def test_llm_script_must_be_a_grounded_module_on_the_topic(ctx):
@@ -268,13 +270,13 @@ def test_llm_script_must_be_a_grounded_module_on_the_topic(ctx):
         results = {}
         for reason, script in cases.items():
             _with_fake_model({**base, "script": script})
-            results[reason] = client.post("/scripts/generate", json=body).json()
+            results[reason] = client.post("/scripts/generate", json=body)
     finally:
         grounding_llm.complete, settings.llm_enabled = original, False
     assert accepted["engine_used"] == "llm", accepted["warnings"]
-    for reason, result in results.items():
-        assert result["engine_used"] == "template", reason
-        assert any(reason in w for w in result["warnings"]), (reason, result["warnings"])
+    for reason, result in results.items():  # rejected drafts are refused, never replaced by template text
+        assert result.status_code == 422, (reason, result.text)
+        assert reason in result.json()["detail"], (reason, result.json()["detail"])
 
 
 def test_legacy_rerender_restores_missing_videos(ctx):
@@ -669,8 +671,10 @@ def test_models_only_an_unusable_model_fails_the_video_without_template_text(ctx
         answers.append(prompt)
         return "Sure! Here is a lovely script about policy loans."
     fakes("script", not_json)
-    course = wait_course(client, client.post("/courses", json={"document_id": ctx["doc"]}).json()["course_id"])
-    assert course["request"]["engine"] == "llm", "models only is the default"
+    from microservices.video_gen_service.schemas import CourseRequest
+    assert CourseRequest(document_id=ctx["doc"]).engine == "auto", "auto is the default: models first, then offline"
+    course = wait_course(client, client.post("/courses", json={"document_id": ctx["doc"], "engine": "llm"}).json()["course_id"])
+    assert course["request"]["engine"] == "llm"
     video = course["videos"][0]
     assert video["status"] == "failed" and video["attempts"] == settings.review_rounds
     assert "no usable script" in video["error"] and video["video_json_url"] is None

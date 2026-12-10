@@ -207,7 +207,7 @@ A 12-page brochure is planned as 4 modules × 3 videos = 12 videos of about 75 s
 | Topic | Decision |
 |---|---|
 | Engine output (for now) | **Scripts only:** `video.json` (scenes, elements, animations, timed narration) and `audio.json` (narration text, no timestamps) per video. No video API, TTS or rendering in this engine. |
-| Narrator | **ElevenLabs**, for the later pipeline. Rotate the leaked key first (BUG-11 in TO-Debug.md). |
+| Narrator | **ElevenLabs**, for the later pipeline. Keep the key only in the git-ignored `.env` (`TRAINING_ELEVENLABS_API_KEY`), and rotate any key that was ever committed. |
 | Video generation API | **To be decided**, for the later pipeline. Built behind an adapter. |
 | Agent LLM(s) | **To be decided.** Keys supplied per model when the build starts. Built behind an adapter. |
 | Video API failure or budget exhausted | **Fail the video** ("Preview Failed"). No slide fallback. |
@@ -770,4 +770,4 @@ Open decisions, to be settled before (or, for 9, after) the first build. Items 1
   - The automatic checks catch a planted defect: black frames, silence, a wrong figure, a late overlay.
 - **Gateway test:** upload → plan → N assets and N jobs → sync (extend `microservices/gateway/test_gateway.py`).
 - **One real run** on a small PDF with low caps. Compare the MP4 with its timeline: shot boundaries, cue words and overlays at their planned times, and the visual beats on screen when they are spoken. Read the review report. Plant one wrong figure in a script to confirm the reviewer catches it and re-runs the script.
-- **Existing suites** listed in TO-Debug.md, and `scripts/ui_smoke.py`, still pass.
+- **Existing suites** listed in [docs/setup.md](docs/setup.md#tests), and `scripts/ui_smoke.py`, still pass.

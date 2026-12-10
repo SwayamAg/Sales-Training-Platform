@@ -5,7 +5,7 @@ from typing import Iterator, Optional
 
 from pathlib import Path
 
-from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, event, text
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from ..common.legacy import import_once
@@ -65,6 +65,22 @@ class Attempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class AssignmentRule(Base):
+    """Which learners get which unassigned leads. Lists are JSON arrays; an empty one matches anything."""
+    __tablename__ = "assignment_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    categories: Mapped[str] = mapped_column(Text, default="[]")
+    channel: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    team_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    user_ids: Mapped[str] = mapped_column(Text, default="[]")
+    max_per_learner: Mapped[int] = mapped_column(Integer, default=0)  # 0: no limit
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 LEAD_PROFILE_FIELDS = [c.name for c in Lead.__table__.columns if c.name not in ("id", "assigned_to_id", "ai_guidance")]
 
 _sessions = None
@@ -94,10 +110,16 @@ def init_db() -> None:
                          {"b": settings.attempt_id_base})
     db = _sessions()
     try:
+        from .leads import categorize_lead, demo_leads
         if not db.query(Lead).first():
-            from .leads import demo_leads
             db.add_all(demo_leads())
-            db.commit()
+        # segments now come from income alone: correct leads stored under the old rules
+        for lead in db.query(Lead).all():
+            category = categorize_lead({"annual_income": lead.annual_income, "location": lead.location,
+                                        "family_profile": lead.family_profile})
+            if lead.category != category:
+                lead.category = category
+        db.commit()
     finally:
         db.close()
 

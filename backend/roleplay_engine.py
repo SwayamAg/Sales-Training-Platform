@@ -55,12 +55,17 @@ DIMENSION_WEIGHTS = {
 }
 
 
-def calculate_dimension_score(ratings: dict[str, int], weights: dict[str, float]) -> float:
-    """Deterministic score calculation: sum(metric_weight * metric_score / 5 * 100)."""
+def calculate_dimension_score(ratings: dict[str, int | None], weights: dict[str, float]) -> float:
+    """Deterministic score calculation: sum(metric_weight * metric_score / 5 * 100).
+
+    An unassessable metric (rating None: the call was too short to show it) earns nothing."""
     assert abs(sum(weights.values()) - 1.0) < 1e-4, f"Weights must sum to 1.0, got {sum(weights.values())}"
     score = 0.0
     for key, weight in weights.items():
-        rating = int(ratings.get(key, 0))
+        rating = ratings.get(key)
+        if rating is None:
+            continue
+        rating = int(rating)
         # Strictly clamp rating to 0-5
         clamped_rating = max(0, min(5, rating))
         score += weight * (clamped_rating / 5.0) * 100.0
@@ -514,7 +519,7 @@ class RoleplayEngine:
                 max_tokens=1500,
                 temperature=0.1,
             )
-            return self._validate_and_sanitize_dimension(data, EMPATHY_WEIGHTS, agent_messages)
+            return self._validate_and_sanitize_dimension(data, EMPATHY_WEIGHTS, agent_messages, from_model=True)
         except Exception as exc:
             logger.warning(f"Empathy LLM call fallback: {exc}")
             return self._heuristic_empathy_fallback(agent_messages)
@@ -565,7 +570,7 @@ class RoleplayEngine:
                 max_tokens=1500,
                 temperature=0.1,
             )
-            return self._validate_and_sanitize_dimension(data, PERSUASION_WEIGHTS, agent_messages)
+            return self._validate_and_sanitize_dimension(data, PERSUASION_WEIGHTS, agent_messages, from_model=True)
         except Exception as exc:
             logger.warning(f"Persuasion LLM call fallback: {exc}")
             return self._heuristic_persuasion_fallback(agent_messages)
@@ -618,7 +623,7 @@ class RoleplayEngine:
                 max_tokens=1500,
                 temperature=0.1,
             )
-            sanitized = self._validate_and_sanitize_dimension(data, PRODUCT_KNOWLEDGE_WEIGHTS, agent_messages)
+            sanitized = self._validate_and_sanitize_dimension(data, PRODUCT_KNOWLEDGE_WEIGHTS, agent_messages, from_model=True)
             if rag_verification.get("critical_misinformation_flag"):
                 sanitized["critical_misinformation"] = True
                 if sanitized["ratings"].get("factual_accuracy", 3) > 1:
@@ -636,6 +641,7 @@ class RoleplayEngine:
         data: dict[str, Any],
         expected_weights: dict[str, float],
         agent_messages: list[str],
+        from_model: bool = False,
     ) -> dict[str, Any]:
         """Validate rating ranges (0-5), ensure metric entries, verify quotes in transcript, and handle unassessable metrics."""
         ratings = {}
@@ -652,8 +658,10 @@ class RoleplayEngine:
 
             metric_entry = raw_metrics.get(metric_name, {})
 
-            # If transcript was too short or model marked unassessable
-            if is_short_transcript and raw_val is None:
+            # A single rep turn cannot show these skills. A model's number for it is not evidence (models
+            # answer a flat 3/5 instead of leaving it blank), so it is unassessable. The offline scorer only
+            # rates a single turn on explicit evidence (e.g. "you must buy today"), and that rating stays.
+            if is_short_transcript and (from_model or raw_val is None):
                 ratings[metric_name] = None
                 metrics[metric_name] = {
                     "rating": None,

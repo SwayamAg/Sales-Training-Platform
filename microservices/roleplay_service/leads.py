@@ -1,7 +1,8 @@
-"""Lead pool management: CSV import, categorisation, and handing leads to learners."""
+"""Lead pool management: CSV import, wealth segment, and handing leads to learners by hand or by
+assignment rules."""
 import csv
 import io
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -9,27 +10,64 @@ from .models import LEAD_PROFILE_FIELDS, Lead
 
 INT_FIELDS = {"age": 30, "cibil_score": 700, "annual_income": 500000}
 
+CATEGORIES = ["Ultra HNI", "Urban HNI", "Urban HNI Salaries", "Rural HNI", "Affluent", "Emerging Affluent", "Mass Market"]
 
 def categorize_lead(row: Dict[str, Any]) -> str:
-    """Wealth segment from income, CIBIL, location and vehicle (unchanged from the monolith)."""
+    """Wealth segment from annual income alone (rural leads have a lower HNI line).
+
+    The monolith's version also used the car and CIBIL score, so an SUV owner with CIBIL 750 on
+    ₹18 L came out 'Ultra HNI'. Car and CIBIL stay on the lead as signals, not as the segment."""
     income = int(row.get("annual_income", 0) or 0)
     location = str(row.get("location", "")).lower()
     occupation = str(row.get("family_profile", "")).lower()
-    cibil = int(row.get("cibil_score", 0) or 0)
-    vehicle = str(row.get("vehicle_profile", "")).lower()
     is_rural = "rural" in location or "village" in location or "tier 3" in location
-    has_luxury_car = "luxury" in vehicle or "premium" in vehicle or "suv" in vehicle
-    if income >= 10000000 or (has_luxury_car and cibil >= 750):
+    if income >= 10000000:
         return "Ultra HNI"
     if income >= 5000000 and not is_rural:
         return "Urban HNI Salaries" if "salari" in occupation else "Urban HNI"
     if income >= 4000000 and is_rural:
         return "Rural HNI"
-    if income >= 1500000 or cibil >= 780:
+    if income >= 1500000:
         return "Affluent"
-    if income >= 500000 or cibil >= 700:
+    if income >= 500000:
         return "Emerging Affluent"
     return "Mass Market"
+
+
+def rule_matches(rule: Dict[str, Any], lead: Lead) -> bool:
+    """A rule matches when the lead is in one of its segments (an empty list matches any)."""
+    return not rule["categories"] or lead.category in rule["categories"]
+
+
+def plan_assignment(leads: Iterable[Lead], rules: List[Dict[str, Any]], learners: Dict[int, List[int]],
+                    load: Dict[int, int]) -> Tuple[List[Tuple[Lead, int]], Dict[str, Any]]:
+    """Which learner each unassigned lead goes to, and a report per rule.
+
+    Rules are tried in order; the first active one that matches the lead decides. The lead goes to
+    that rule's learner holding the fewest leads (ties: lowest id), skipping anyone at the rule's
+    max_per_learner. `learners` maps rule id to its learner ids; `load` is leads held per learner
+    and is updated as leads are planned."""
+    report = {r["id"]: {"rule_id": r["id"], "name": r["name"], "matched": 0, "assigned": 0,
+                        "learners": len(learners.get(r["id"], [])), "full": 0} for r in rules}
+    plan, unmatched = [], 0
+    active = [r for r in rules if r["active"]]
+    for lead in leads:
+        rule = next((r for r in active if rule_matches(r, lead)), None)
+        if rule is None:
+            unmatched += 1
+            continue
+        entry = report[rule["id"]]
+        entry["matched"] += 1
+        cap = rule.get("max_per_learner") or 0
+        open_ = [u for u in learners.get(rule["id"], []) if not cap or load.get(u, 0) < cap]
+        if not open_:
+            entry["full"] += 1
+            continue
+        user_id = min(open_, key=lambda u: (load.get(u, 0), u))
+        load[user_id] = load.get(user_id, 0) + 1
+        plan.append((lead, user_id))
+        entry["assigned"] += 1
+    return plan, {"assigned": len(plan), "unmatched": unmatched, "rules": list(report.values())}
 
 
 def parse_lead_csv(content: bytes, max_rows: int) -> Tuple[List[Lead], List[Dict[str, Any]]]:

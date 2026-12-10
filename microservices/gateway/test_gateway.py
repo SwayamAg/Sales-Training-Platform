@@ -64,7 +64,7 @@ from microservices.video_gen_service.config import settings as video_settings  #
 from microservices.testkit import (ClientTransport, ThreadedTransport, engine_db, monolith_llm_off, people, roleplay_db,  # noqa: E402
                                    token_for, use_temp_databases)
 from microservices.common import skills  # noqa: E402
-from microservices.assessment_engine.models import Assessment as EngineAssessment, Attempt as TestAttempt  # noqa: E402
+from microservices.assessment_engine.models import Assessment as EngineAssessment, Attempt as EngineAttempt  # noqa: E402
 from microservices.roleplay_service.models import Attempt as CallAttempt, Lead  # noqa: E402
 
 if TMP.as_posix() not in get_settings().database_url:
@@ -328,39 +328,34 @@ def test_violations_are_logged_server_side(ctx):
     assert [e["event_type"] for e in log][:3] == ["submitted", "violation", "paper_issued"]
     db = engine_db()
     try:
-        attempt = db.query(TestAttempt).filter(TestAttempt.assessment_id == test["id"]).one()
+        attempt = db.query(EngineAttempt).filter(EngineAttempt.assessment_id == test["id"]).one()
     finally:
         db.close()
     assert attempt.proctor_warnings == 1
 
 
 # ── Video ────────────────────────────────────────────────────────────────────
-def test_content_module_creates_assets_and_render_result_is_written_back(ctx):
+def test_content_module_queues_an_animated_course(ctx):
+    """A module request plans and renders the policy's animated course (vector animation engine) in the background."""
     gw = ctx["gw"]
     res = gw.post("/api/content/module", headers=ctx["admin"], json={
         "policy_id": REAL_BROCHURE_POLICY, "topic": "policy loan", "voice": "indian", "render_video": True})
     assert res.status_code == 200, res.text
     module = res.json()
-    assert module["render_status"] == "Processing" and module["engine_used"] == "template"
-    assert any("20,000" in p for p in module["talking_points"])
-
-    body = wait_until(lambda: (b := asset_body(module["video_asset_id"]))["render_status"] != "Processing" and b)
-    assert body["render_status"] == "Preview Ready" and body["audio_status"] == "No TTS voice"
-    assert body["preview_video_url"] == f"/generated/asset-{module['video_asset_id']}-preview.mp4"
-    video = gw.get(body["preview_video_url"])
-    assert video.status_code == 200 and video.headers["content-type"] == "video/mp4"
-    assets = {a["id"]: a for a in gw.get("/api/bootstrap", headers=ctx["admin"]).json()["assets"]}
-    assert assets[module["video_asset_id"]]["video_missing"] is False
-    assert assets[module["script_asset_id"]]["asset_type"] == "trainer_script"
+    assert module["status"] == "queued" and module["render_status"] == "Processing"
+    assert module["engine_used"] == "vector-anim-engine" and module["policy_id"] == REAL_BROCHURE_POLICY
+    assert module["status_url"] == f"/api/admin/auto-generation/{REAL_BROCHURE_POLICY}"
+    run = gw.get(module["status_url"], headers=ctx["admin"])
+    assert run.status_code == 200 and run.json()["status"] in ("queued", "running", "done", "failed"), run.text
+    assert gw.get(module["status_url"], headers=ctx["learner"]).status_code == 403
 
 
-def test_rerender_returns_immediately(ctx):
+def test_rerendering_a_legacy_slide_video_is_refused(ctx):
+    """Only animation-engine scripts can be re-rendered; a legacy slide video asks for a regenerated course."""
     started = time.monotonic()
     res = ctx["gw"].post("/api/assets/40/render-video", headers=ctx["admin"])
-    assert res.status_code == 200 and time.monotonic() - started < 5
-    assert res.json()["render_status"] == "Processing"
-    body = wait_until(lambda: (b := asset_body(40))["render_status"] != "Processing" and b)
-    assert body["render_status"] == "Preview Ready"
+    assert res.status_code == 400 and time.monotonic() - started < 5
+    assert "legacy slide engine" in res.json()["detail"]
 
 
 # ── Upload with grounded auto-generation ─────────────────────────────────────
@@ -498,6 +493,8 @@ def test_every_frontend_call_reaches_a_handler(ctx):
         ("POST", "/admin/assets/assign"): (A, "/api/admin/assets/assign", {"json": {"asset_id": 40, "user_ids": [me]}}),
         ("POST", "/admin/leads/bulk-assign"): (A, "/api/admin/leads/bulk-assign", {"json": {"lead_ids": [lead], "user_ids": [me]}}),
         ("POST", "/admin/leads/bulk-upload"): (A, "/api/admin/leads/bulk-upload", {"files": {"file": csv}}),
+        ("GET", "/admin/auto-generation/{}"): (A, f"/api/admin/auto-generation/{gone}", {}),
+        ("POST", "/admin/policies/{}/regenerate-modules"): (A, f"/api/admin/policies/{gone}/regenerate-modules", {"json": {}}),
         ("PUT", "/admin/policies/{}/archive"): (A, f"/api/admin/policies/{gone}/archive", {}),
         ("PUT", "/admin/policies/{}/assign"): (A, "/api/admin/policies/6/assign", {"json": {"user_ids": [me]}}),
         ("POST", "/admin/teams"): (A, "/api/admin/teams", {"json": {"name": "Contract team 2", "channel": "HSBC"}}),

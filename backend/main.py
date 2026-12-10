@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import json
 import logging
 from typing import Optional
@@ -31,7 +32,13 @@ from .roleplay_routes import router as roleplay_router
 from .roleplay_engine import seed_scenarios
 
 settings = get_settings()
-app = FastAPI(title=settings.app_name)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    startup()
+    yield
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.include_router(ext_router)
 app.include_router(content_router)
 app.include_router(internal_router)
@@ -78,7 +85,6 @@ def ensure_database() -> None:
         db.close()
 
 
-@app.on_event("startup")
 def startup() -> None:
     ensure_database()
 

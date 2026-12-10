@@ -13,6 +13,8 @@ For narrated videos with the presenter, unzip **Rhubarb Lip Sync** (`Rhubarb-Lip
 
 Simplest: **`python start.py`** (or double-click `start.bat`). It starts every service and the v2 UI in the background and opens the v2 UI; Ctrl+C stops them all. Alternatively, on Windows **`run.bat`** starts each service in its own window (`dev.bat` adds auto-reload), and on macOS / Linux use `./run.sh`; all of them start the v2 UI too. Open **http://127.0.0.1:8011** (the v2 UI, the default) and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). The old UI is still served by the gateway at http://127.0.0.1:8000: use it as the fallback when the v2 UI is not running.
 
+If the backend is already running and only the v2 UI is down (or you closed its window), start the UI on its own with **`run_v2.bat`** on Windows or **`./run_v2.sh`** on macOS / Linux. Both serve http://127.0.0.1:8011, warn you if the gateway on :8000 is not answering, and stop with Ctrl+C.
+
 To start them by hand, run each in its own terminal:
 
 ```bash
@@ -44,7 +46,7 @@ Optional settings go in a `.env` file at the project root. Shared ones use the `
 | `VIDEO_{PLANNER,SCRIPT,REVIEWER}_{PROVIDER,MODEL,API_KEY}` | the model for each video agent role |
 | `TRAINING_AUTH_SECRET` | token signing key (auto-generated into `.auth_secret` if unset) |
 
-The v2 UI can run on its own with `frontend-v2\serve.bat` (or `python frontend-v2/serve.py`): it serves http://127.0.0.1:8011 and passes `/api`, `/generated`, `/uploads` and `/static` to the gateway on :8000, so the backend needs no CORS change. To host the old frontend separately, run `frontend\serve.bat` and open http://127.0.0.1:5500; it calls the API on port 8000 (change `frontend/config.js` if yours differs).
+The v2 UI can run on its own with `run_v2.bat` / `./run_v2.sh` (or `frontend-v2\serve.bat`, or `python frontend-v2/serve.py`): it serves http://127.0.0.1:8011 and passes `/api`, `/generated`, `/uploads` and `/static` to the gateway on :8000, so the backend needs no CORS change. To host the old frontend separately, run `frontend\serve.bat` and open http://127.0.0.1:5500; it calls the API on port 8000 (change `frontend/config.js` if yours differs).
 
 ## Tests
 

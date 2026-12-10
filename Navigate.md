@@ -2,7 +2,7 @@
 
 How to use the Canara HSBC Life Sales Training Platform as an **admin** or a **sales learner**: where each feature lives and what to do, step by step.
 
-Sign-in details for the demo accounts are in `pass.txt` (kept private, not in git). Open the app at **http://127.0.0.1:8011** (the v2 UI, the default) and sign in with email and password. If the v2 UI is not running, the old UI at http://127.0.0.1:8000 is the fallback.
+Open the app at **http://127.0.0.1:8011** and sign in with your email and password. Demo account details are in `pass.txt`, which is kept private and not in git. This guide describes that UI (v2). If it is not running, the old UI at http://127.0.0.1:8000 is the fallback; its pages have the same names, apart from the older "Lead Practice" in place of My Leads.
 
 ---
 
@@ -13,11 +13,12 @@ Sign-in details for the demo accounts are in `pass.txt` (kept private, not in gi
 | Upload documents, create content | ✓ | — |
 | Review and approve videos and questions | ✓ | — |
 | Create, assign and lock tests | ✓ | — |
-| Assign practice leads | ✓ | — |
-| Manage users, teams and channels | ✓ | — |
+| Assign leads, by hand or by rules | ✓ | — |
+| Manage users, sales campaigns and channels | ✓ | — |
 | Reports for everyone | ✓ | — |
-| Watch videos, take tests, practise calls | — | ✓ |
-| See own progress and insights | — | ✓ |
+| Watch videos, take tests, practise roleplays | — | ✓ |
+| Work on assigned leads | — | ✓ |
+| See own training report | — | ✓ |
 
 The system enforces this: learners cannot open admin pages or admin data.
 
@@ -25,105 +26,158 @@ The system enforces this: learners cannot open admin pages or admin data.
 
 ## 2. Admin guide
 
+The top bar has three groups: **Dashboard**, **Training modules** (Create Content, Training Videos, Question Validation, Test Management, Leads) and **Analytics** (Reports, User Management, Sales Management).
+
 ### Typical flow
-1. **Create Content → Upload Document**: upload the product PDF and choose its channel(s).
+1. **Create Content**: upload the product document, then generate videos, questions or both.
 2. **Training Videos**: review the generated modules and approve them.
-3. **Question Bank**: approve the questions you want to use.
-4. **Test Management → + Create Test**: compose a test and assign it.
-5. **Leads**: assign practice leads to learners.
-6. **Reports**: track results and coach weak learners.
+3. **Question Validation**: approve the questions you want to use.
+4. **Test Management → Create test**: compose a test and assign it.
+5. **Leads**: assign leads to learners by hand, or set Assignment Rules that do it automatically.
+6. **Reports**: track results and coach learners who are struggling.
+
+### Admin Dashboard
+- **Headline numbers**: active learners, the share who have passed, average test score, practice calls and proctoring violations.
+- **Where learners are**: how many learners are at each stage (not started; watching videos or practising; taking tests but not passed; passed but not on leads; working on leads). Click a name to open that learner's report.
+- **Team skill averages**, **Topics learners miss most** and **Hardest questions** show where the team is weak.
+- **Channels**: one row per channel. Click a row for its learners, products, training videos and tests. **Manage channels**, next to the heading, adds or removes channels.
+- **Needs your attention** lists what is waiting for you, such as questions to review. **Recent attempts** lists the latest test results.
 
 ### Create Content
-The page has four options at the top:
+The page has two steps.
+1. **Upload a document**: training name, product type, category, channels and optional instructions for the AI, then the PDF, DOCX or TXT file (up to 50 MB). Tick the box to plan and generate an animated video course straight after upload.
+2. **Generate training content**: pick a source document, then choose **Animated course videos**, **Questions** or both.
+   - **Videos**: the AI plans modules and renders short narrated videos with a lip-synced presenter.
+   - **Questions**: choose how many, the types (MCQ, true/false, scenario) and the difficulty. They go to Question Validation for review.
 
-| Option | What it does |
-|---|---|
-| 📄 Upload Document | Upload a PDF/DOCX/TXT. "Upload & Generate Now" also plans a video course from it and drafts a question bank. |
-| 📹 Video / Script Module | Pick a product and a topic; the AI writes the narration script, talking points, key takeaways and summary notes, and renders a preview video. It is saved as *Needs Review* under Training Videos. |
-| ❓ Create Questions | **Generate with AI**: choose product, channel, how many (1–30), types (MCQ, True/False, Scenario) and difficulty; the results land in the Question Bank as *Pending Review*. **Write your own**: type the question, options (click the circle for the correct one) and an explanation; it is approved straight away. |
-| 📝 Create Assessment | Opens the test composer, either from the question bank or with freshly generated questions. |
+A progress panel shows each generation as it runs. **Create assessment** at the top opens the test composer.
 
-> AI options need the AI service to be running. If it is down you get a clear "AI unavailable" message, and you can still write questions by hand.
+> AI options need the AI service. If it is down, generation falls back to content built from the document itself, and the page says so.
 
-### Question Bank (review and approval)
-- Tabs at the top: **Pending Review**, **Approved**, **Rejected**, **All**, each with a count.
+### Question Validation
+- Tabs: **Needs Review**, **Approved**, **Rejected** and **All**, each with a count.
 - Filter by channel, product and type, or search the question text.
-- On each question: **✓** approve, **✕** reject, **✏️** quick edit (edit, then *Save* or *Save & Approve*).
-- Bulk: tick questions (or *Select all shown*), then **Approve (N)**, **Reject (N)**, **Delete (N)** or **Change channel…**.
+- On each question you can approve, reject or edit it. When editing, choose *Save* or *Save and approve*.
+- Bulk actions: tick questions, then approve, reject, delete or change their channel.
 - Only **approved** questions can be used in tests.
 
 ### Test Management and the composer
-Click **+ Create Test** and follow the four steps:
-1. **Details**: title, product, channel, time limit, pass mark (%), max marks (blank = sum of question marks).
-2. **Questions**: tick approved questions, or use **Auto-select 10 / 20**. **Generate fresh** writes new questions and adds them to this test.
-3. **Audience & window**: whole channel, a team, specific learners, or everyone; optional start/end dates; optionally publish **locked**.
-4. **Review & publish**: check the summary, then **🚀 Publish Assessment**.
+Click **Create test** and follow the four steps:
+1. **Details**: title, product, channel, time limit, pass mark (%) and maximum marks.
+2. **Questions**: tick approved questions, or **Generate new questions** to write fresh ones and add them to this test.
+3. **Audience**: a whole channel, a sales campaign, chosen staff or everyone, with optional start and end dates. You can also publish it **locked**.
+4. **Review**: check the summary, then **Publish Assessment**.
 
-Each test in the list has:
-- **Assign**: change who can see it. The table shows how many learners currently can.
-- **Settings**: title, time limit, pass mark, window, lock/unlock.
-- **🗑**: delete the test.
-
-A test shows as *Live*, *Locked*, *Upcoming* or *Closed*.
+Each test in the list has **Assign** (change who can see it) and **Settings** (title, time limit, pass mark, window, lock or unlock, delete). A test shows as *Live*, *Locked*, *Upcoming* or *Closed*.
 
 ### Training Videos
-- Approve or delete each generated module per product.
-- New modules arrive as **Script Ready** (the script is written and reviewed), then turn **Preview Ready** once the video is rendered: the scenes, a narrator voice and a presenter in the bottom-right corner whose lips follow the speech. Rendering takes about a minute per video.
-- **Archive** hides a product from learners; **Unarchive** brings it back.
+- Approve or delete each generated module, per product, or **Approve all**.
+- New modules arrive as **Script Ready** (the script is written and reviewed). They turn **Preview Ready** once the video is rendered: the scenes, a narrator voice and a presenter in the bottom-right corner whose lips follow the speech. Rendering takes about a minute per video.
+- **Assign** sends a module to a channel, a sales campaign or chosen staff.
+- **Archive** hides a product from learners; unarchive it to bring it back.
 - A video marked **"Video file missing"** or **"Preview render failed"** cannot be watched. Click **Re-render** to rebuild it. Until then it does not count towards learners' progress.
 
 ### Leads
-- Tick leads, then **Assign Selected** and choose a channel, a team or individual staff. Each learner gets their own copy of the lead with its full profile.
-- **Bulk Upload CSV** adds leads; they are categorised automatically (Ultra HNI, Affluent, Mass Market…).
+- Tick leads, then **Assign Selected** and choose a channel, a sales campaign or individual staff. Each learner gets their own copy of the lead with its full profile.
+- **Bulk Upload CSV** adds leads; they are put into a wealth segment automatically. The segment comes from annual income alone:
 
-### Users, teams and channels
-- **User Management**: add, edit (including a new password), deactivate or reactivate users. **Report** opens that learner's deep dive.
-- **Teams Management**: create teams and add members; teams can be targeted when assigning tests and leads.
+  | Segment | Annual income |
+  |---|---|
+  | Ultra HNI | ₹1 Cr or more |
+  | Urban HNI | ₹50 L or more |
+  | Urban HNI Salaries | ₹50 L or more, salaried |
+  | Rural HNI | ₹40 L or more, in a rural area |
+  | Affluent | ₹15 L or more |
+  | Emerging Affluent | ₹5 L or more |
+  | Mass Market | Below ₹5 L |
+
+  The car and CIBIL score stay on the lead as signals, but they do not change its segment.
+- Filter the table by segment and by assigned or unassigned, and click a lead for its full profile.
+- **Assignment Rules** hand out unassigned leads automatically.
+  - **What a rule sets:** the segments it takes (none ticked takes any lead) and who receives them: a channel, a sales campaign or chosen staff. It can also limit how many leads one learner may hold.
+  - **Who gets each lead:** rules are tried from the top; use the arrows to reorder them. Each lead goes to the first active rule it matches, and to the learner in that rule who holds the fewest leads.
+  - **Running them:** **Preview** shows what would happen without changing anything. **Apply Rules Now** hands out the current unassigned leads, and every Bulk Upload CSV runs the active rules on the new leads.
+  - **Existing leads:** leads already assigned are never moved.
+
+### Users, sales campaigns and channels
+- **User Management**: add, edit (including a new password), deactivate or reactivate users. Filter by role (Sales or Admins) and status. **Report** opens that learner's deep dive.
+- **Sales Management**: create sales campaigns (teams) and choose their members. A campaign can be the audience for tests, videos and leads.
+- Channels are managed from the dashboard (**Manage channels**).
 
 ### Reports
 | Tab | Shows |
 |---|---|
-| Overview | Channel cards, learner table, phase of each learner |
-| Executive AI Report | Pass rate, channel comparison, team skill averages, most-missed topics, top failed questions, tests by pass rate, and an AI summary (**Generate summary**) |
-| Learner Deep Dive | Pick a learner: product knowledge, persuasion and empathy scores, progress, proctoring audit (violations, warnings, time taken), accuracy by topic, attempt history with a question-by-question breakdown, practice calls, and **Generate coaching** |
+| Overview | Channel comparison, learners at each stage, top performers and learners needing support |
+| Executive AI Report | Pass rate by channel, team skill averages, most-missed topics, top failed questions, tests by pass rate, and a written summary (**Generate summary**) |
+| Learner Deep Dive | Pick a learner: skill scores, accuracy by topic, attempt history with a question-by-question review, proctoring and integrity, practice calls, and **Generate coaching** |
 
 ---
 
 ## 3. Sales learner guide
 
+The top bar has My Dashboard, Training Videos, Assessments, Roleplay, My Leads and My Insights.
+
 ### Your journey
-| Phase | Where | Done when |
+| Step | Where | Done when |
 |---|---|---|
 | 1. Watch videos | Training Videos | Every available video for your channel is watched to the end |
-| 2. Assessments | Assessments | You pass at least one test |
-| 3. Lead practice | Lead Practice / Roleplay | Ongoing practice |
+| 2. Pass a test | Assessments | You pass at least one test |
+| 3. Work on your leads | My Leads | Opens once you pass a test |
 
-**My Dashboard** shows your phase, progress, **My Tests** (assigned tests with their status), recent results, your skills and a calendar of test deadlines.
+Roleplay practice is open at any time.
+
+**My Dashboard** shows your next step, your overall progress, **My tests** (assigned tests and their status) and a **Training calendar** of test deadlines.
+
+### Training Videos
+Watch the approved modules for your channel. Each product also lists its key features, who to offer it to and why, and an elevator pitch.
 
 ### Assessments
 Each test shows a status:
-- **Available to Start**: you can begin.
-- **In Progress**: you started but did not submit; starting again begins a fresh attempt.
-- **Completed: Pass / Fail**: your best result. You can retake to improve.
-- **Locked / Upcoming / Closed**: not available right now (locked by your trainer, not open yet, or the window has ended).
+- **Ready to start**: you can begin.
+- **In progress**: you started but did not submit; starting again begins a fresh attempt.
+- **Passed / Not passed**: your best result. You can retake it to improve.
+- **Locked / Upcoming / Closed**: not available right now. Either your trainer locked it, it has not opened yet, or the window has ended.
 
 **Rules during a test**
-- The test opens in fullscreen. Right-click and copy are disabled.
-- Leaving the test (switching tab, leaving fullscreen, clicking outside the window) gives you **one warning**. A second time submits the test automatically.
+- The test opens in full screen. Right-click and copy are disabled.
+- Leaving the test the first time (switching tab, leaving full screen, clicking outside the window) gives you **one warning**. The second time, the test is submitted automatically.
 - Scenario answers are marked on the key points they mention, so write full answers.
 
-After submitting you see your score, the pass mark, which answers were wrong, and suggested videos. **View History** reopens any past attempt.
+After you submit, you see your score and the pass mark, your skill scores, strong areas and areas to improve, and coaching points. You also get a question-by-question review and videos to revise, which you can play right there next to the retake button. **View History** reopens any past attempt.
 
-### Lead Practice and the live call
-1. Read your assigned leads and their **AI Strategy**, then click **📞 Practice Call**.
-2. Talk to the customer by tapping the **mic**, or **type** your reply in the box and press **Send**.
-3. The customer replies in character, using the lead's profile (income, family, credit score, vehicle).
-4. Click the red **End Call** button to get your **scorecard**: product knowledge, persuasion, empathy, the customer's verdict, your strongest and weakest moments, and better ways to phrase what you said.
+### Roleplay
+Practise selling to AI customers built from realistic personas. Filter scenarios by difficulty and click **Start Roleplay Session**.
+1. Talk to the customer by tapping the **mic**, or **type** your reply and send it.
+2. The customer replies in character, out loud.
+3. Click **End call and get feedback** for your report. It shows:
+   - your empathy, persuasion and product knowledge scores, and how each was scored
+   - the customer's decision
+   - your strengths and what to work on next
+   - any policy claims you made
+   - the transcript, with coaching on each turn
 
-> If the mic is blocked or your browser does not support voice input, just type. If the AI customer is offline, you practise with a scripted customer built from the same profile, and the screen tells you so.
+A call needs enough conversation to score; very short calls are not scored. **Roleplay history** lists your past sessions, each with **View Report**.
+
+> If the mic is blocked or your browser does not support voice input, just type. If the AI customer is offline, you practise with a scripted customer and the screen tells you so.
+
+### My Leads
+These are real leads assigned to you. The page opens after you pass a test.
+- The table lists each lead's contact number, segment, likely need, income and priority.
+- **Prepare** opens the AI guidance for that lead:
+  - what we know about them
+  - how to open the call
+  - conversation starters
+  - handling objections
+  - products to recommend
+  - milestones for the call
+- **Rehearse call** (or **Rehearse this call** inside Prepare) starts a practice call with an AI customer who plays that lead. You get the same report as in Roleplay.
 
 ### My Insights
-Your three skill scores, test history with scores, and your progress over time.
+Your training report:
+- **Headline numbers**: tests attempted and passed, average test score, roleplays, and average roleplay score.
+- **Assessment history**: every test attempt. Open one to see skill scores, strong and weak topics, and the AI's note.
+- **Personalised coaching**: your next steps, the note from your latest test, and topics to revise, each with a link to the video.
+- **Roleplays attempted**: each roleplay and lead rehearsal, with its empathy, persuasion and product-knowledge scores, overall grade and **View Report**.
 
 ---
 
@@ -131,13 +185,12 @@ Your three skill scores, test history with scores, and your progress over time.
 
 **Admins**
 - Approve questions before composing tests; reject weak AI questions rather than leaving them pending.
-- Check the **Assign** column so every test reaches someone.
-- Re-render videos flagged as missing so learners can finish Phase 1.
+- Check each test's audience so every test reaches someone.
+- Re-render videos flagged as missing so learners can finish step 1.
+- Set assignment rules before uploading a lead file, so new leads are handed out straight away.
 - Use the Learner Deep Dive before one-to-one coaching.
 
 **Learners**
 - Finish the videos before attempting tests.
-- Read the explanations for wrong answers after every attempt.
-- Practise several calls; ask about family and goals before pitching.
-
-For known issues and planned work, see [TO-Debug.md](TO-Debug.md).
+- Read the review of wrong answers after every attempt.
+- Practise several roleplays, and rehearse each lead before you call them. Ask about family and goals before pitching.

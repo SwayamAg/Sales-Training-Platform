@@ -3,6 +3,7 @@
 Only POST /auth/login is open. Everything else needs the internal service token: the gateway
 (adding the verified caller's X-User-* headers) or another service. Responses keep the
 monolith's shapes, so the frontend is unchanged."""
+from contextlib import asynccontextmanager
 import hmac
 import time
 from datetime import datetime
@@ -21,13 +22,18 @@ from .models import SalesChannel, Team, User, get_db, init_db
 from .passwords import hash_password, verify_password
 from .ratelimit import LoginLimiter
 
-app = FastAPI(title="Sales Training Platform - Core Auth Service", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    startup()
+    yield
+
+
+app = FastAPI(title="Sales Training Platform - Core Auth Service", version="1.0.0", lifespan=lifespan)
 limiter = LoginLimiter(settings.login_ip_attempts, settings.login_ip_window_seconds,
                        settings.login_email_failures, settings.login_email_window_seconds)
 _DUMMY_HASH = None  # spends the same time on unknown emails as on known ones
 
 
-@app.on_event("startup")
 def startup() -> None:
     global _DUMMY_HASH
     init_db()

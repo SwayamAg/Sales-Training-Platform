@@ -64,11 +64,23 @@ def policy_source_file(db: Session, policy_id: int) -> tuple[Path, Document]:
     doc = db.get(Document, policy.source_document_id)
     if not doc:
         raise HTTPException(status_code=404, detail="PDF not found on disk")
-    doc_p = Path(doc.path)
-    for candidate in (doc_p, ROOT_DIR / doc.path, upload_dir / doc_p.name, upload_dir / doc.filename):
+    candidates = policy_file_candidates(doc, upload_dir)
+    for candidate in candidates:
         if candidate.is_file():
             return candidate, doc
     raise HTTPException(status_code=404, detail=f"PDF not found on disk: {doc.filename}")
+
+
+def policy_file_candidates(doc: "Document", upload_dir: Path) -> list[Path]:
+    """Where a document's file may be: its stored path (absolute or relative, from any machine), its name in
+    the upload folder, or pdf-service's copy in the same folder, saved as <name>_<12-hex content hash><ext>."""
+    doc_p = Path(str(doc.path).replace("\\", "/"))
+    found = [doc_p, ROOT_DIR / doc_p, upload_dir / doc_p.name, upload_dir / doc.filename]
+    name = Path(doc.filename)
+    pattern = re.compile(rf"^{re.escape(name.stem)}_[0-9a-f]{{12}}{re.escape(name.suffix)}$", re.I)
+    if upload_dir.is_dir():
+        found += sorted(p for p in upload_dir.iterdir() if pattern.match(p.name))
+    return found
 
 
 def extract_docx_text(path: Path) -> str:

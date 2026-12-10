@@ -27,6 +27,25 @@ class AssignRequest(BaseModel):
     user_ids: List[int] = []
 
 
+class RuleIn(BaseModel):
+    """An assignment rule: leads in these segments go to this channel, campaign or staff."""
+    name: str = Field(min_length=1, max_length=80)
+    active: bool = True
+    categories: List[str] = Field(default=[], max_length=20)
+    channel: Optional[str] = Field(default=None, max_length=80)
+    team_id: Optional[int] = None
+    user_ids: List[int] = Field(default=[], max_length=1000)
+    max_per_learner: int = Field(default=0, ge=0, le=10000)
+
+
+class RuleOrder(BaseModel):
+    ids: List[int] = Field(max_length=500)
+
+
+class ApplyRules(BaseModel):
+    dry_run: bool = False
+
+
 class TTSRequest(BaseModel):
     text: str = Field(min_length=1)
     voice: Optional[str] = None

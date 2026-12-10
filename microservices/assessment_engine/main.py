@@ -2,6 +2,7 @@
 
 Callers are identified by the gateway's X-User-ID / X-User-Role / X-User-Channel headers;
 the service never takes a learner's identity from a request body."""
+from contextlib import asynccontextmanager
 import json
 from datetime import datetime
 from typing import List, Optional
@@ -26,10 +27,15 @@ from .schemas import (
 
 VIOLATIONS = {"violation", "tab_switch", "window_blur", "fullscreen_exit", "paste_attempt", "copy_attempt"}
 
-app = FastAPI(title="Sales Training Platform - Assessment Engine", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    startup()
+    yield
 
 
-@app.on_event("startup")
+app = FastAPI(title="Sales Training Platform - Assessment Engine", version="1.0.0", lifespan=lifespan)
+
+
 def startup() -> None:
     init_db()
 

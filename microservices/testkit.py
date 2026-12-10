@@ -122,4 +122,8 @@ def monolith_llm_off() -> None:
     from backend.config import get_settings
     settings = get_settings()
     settings.ollama_mode = "local"
+    settings.llm_provider = "ollama"
     settings.local_ollama_endpoint = "http://127.0.0.1:9/api/chat"
+    settings.ollama_base_url = "http://127.0.0.1:9"  # what llm_provider (local chat, roleplay engine) calls
+    from backend import llm_provider
+    llm_provider._active_provider = None  # rebuilt from the closed port on next use

@@ -2,10 +2,11 @@
 
 Callers are identified by the gateway's X-User-* headers. Learners can only use leads
 assigned to them; the monolith let anyone open any lead."""
+from contextlib import asynccontextmanager
 import json
 import random
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from sqlalchemy import text
@@ -16,15 +17,21 @@ from ..common.identity import Caller, admin, caller
 from . import monolith
 from .calls import customer_reply, guidance_from_cache, sales_guidance, score_call
 from .config import settings
-from .leads import give_leads, parse_lead_csv
-from .models import Attempt, Lead, get_db, init_db
-from .schemas import AssignRequest, ChatRequest, EvaluateRequest, Invalidate, TTSRequest
+from .leads import CATEGORIES, give_leads, parse_lead_csv, plan_assignment
+from .models import AssignmentRule, Attempt, Lead, get_db, init_db
+from .schemas import (ApplyRules, AssignRequest, ChatRequest, EvaluateRequest, Invalidate, RuleIn, RuleOrder,
+                      TTSRequest)
 from .tts import speak
 
-app = FastAPI(title="Sales Training Platform - Roleplay Service", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    startup()
+    yield
 
 
-@app.on_event("startup")
+app = FastAPI(title="Sales Training Platform - Roleplay Service", version="1.0.0", lifespan=lifespan)
+
+
 def startup() -> None:
     init_db()
 
@@ -58,7 +65,7 @@ def practice_leads(count: int = 5, user_id: Optional[int] = None, who: Caller = 
         leads = db.query(Lead).all()
         return [lead_dict(l) for l in random.sample(leads, min(count, len(leads)))]
     leads = db.query(Lead).filter(Lead.assigned_to_id == target).all()
-    if not leads and not who.is_admin:
+    if not leads and not who.is_admin and not db.query(AssignmentRule).filter(AssignmentRule.active.is_(True)).first():
         pool = db.query(Lead).filter(Lead.assigned_to_id.is_(None)).all()
         leads = random.sample(pool, min(4, len(pool)))
         for lead in leads:
@@ -107,7 +114,113 @@ async def bulk_upload(file: UploadFile = File(...), who: Caller = Depends(admin)
     leads, skipped = parse_lead_csv(await file.read(), settings.lead_upload_max_rows)
     db.add_all(leads)
     db.commit()
-    return {"status": "success", "leads_added": len(leads), "skipped": skipped}
+    result = {"status": "success", "leads_added": len(leads), "skipped": skipped}
+    if leads and db.query(AssignmentRule).filter(AssignmentRule.active.is_(True)).first():
+        try:
+            result["auto_assigned"] = await apply_rules(db, dry_run=False)
+        except HTTPException as exc:  # the upload stands; the leads wait in the pool
+            result["auto_assigned"] = {"assigned": 0, "error": exc.detail}
+    return result
+
+
+# ── Assignment rules ─────────────────────────────────────────────────────────
+def rule_dict(rule: AssignmentRule) -> dict:
+    return {"id": rule.id, "name": rule.name, "position": rule.position, "active": bool(rule.active),
+            "categories": json.loads(rule.categories or "[]"),
+            "channel": rule.channel, "team_id": rule.team_id, "user_ids": json.loads(rule.user_ids or "[]"),
+            "max_per_learner": rule.max_per_learner or 0}
+
+
+def _ordered_rules(db: Session) -> List[AssignmentRule]:
+    return db.query(AssignmentRule).order_by(AssignmentRule.position, AssignmentRule.id).all()
+
+
+def _write_rule(rule: AssignmentRule, payload: RuleIn) -> None:
+    bad = [c for c in payload.categories if c not in CATEGORIES]
+    if bad:
+        raise HTTPException(status_code=400, detail=f"Unknown segment: {', '.join(bad)}")
+    if not (payload.channel or payload.team_id or payload.user_ids):
+        raise HTTPException(status_code=400, detail="Choose who gets the leads: a channel, a sales campaign or staff")
+    rule.name, rule.active, rule.max_per_learner = payload.name.strip(), payload.active, payload.max_per_learner
+    rule.categories = json.dumps(payload.categories)
+    # one audience per rule, as the assign drawer sends it
+    rule.channel = payload.channel if payload.channel else None
+    rule.team_id = payload.team_id if not payload.channel else None
+    rule.user_ids = json.dumps(payload.user_ids if not (payload.channel or payload.team_id) else [])
+
+
+async def apply_rules(db: Session, dry_run: bool) -> dict:
+    """Hand every unassigned lead to a learner by the rules (see leads.plan_assignment)."""
+    rules = [rule_dict(r) for r in _ordered_rules(db)]
+    learners: Dict[int, List[int]] = {}
+    try:
+        for rule in rules:
+            if rule["active"]:
+                learners[rule["id"]] = sorted(await monolith.auth().resolve_learners(
+                    rule["channel"], rule["team_id"], rule["user_ids"]))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not look up learners for the rules: {exc}")
+    load: Dict[int, int] = {}
+    for (user_id,) in db.query(Lead.assigned_to_id).filter(Lead.assigned_to_id.isnot(None)).all():
+        load[user_id] = load.get(user_id, 0) + 1
+    pool = db.query(Lead).filter(Lead.assigned_to_id.is_(None)).order_by(Lead.id).all()
+    plan, report = plan_assignment(pool, rules, learners, load)
+    if not dry_run:
+        for lead, user_id in plan:
+            lead.assigned_to_id = user_id
+        db.commit()
+    return {**report, "pool": len(pool), "dry_run": dry_run}
+
+
+@app.get("/leads/rules")
+def list_rules(who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    return {"rules": [rule_dict(r) for r in _ordered_rules(db)], "categories": CATEGORIES}
+
+
+@app.post("/leads/rules")
+def create_rule(payload: RuleIn, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    rule = AssignmentRule(position=(max((r.position for r in _ordered_rules(db)), default=-1) + 1))
+    _write_rule(rule, payload)
+    db.add(rule)
+    db.commit()
+    return rule_dict(rule)
+
+
+@app.put("/leads/rules/{rule_id}")
+def update_rule(rule_id: int, payload: RuleIn, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    rule = db.get(AssignmentRule, rule_id)
+    if not rule:
+        raise HTTPException(status_code=404, detail="Rule not found")
+    _write_rule(rule, payload)
+    db.commit()
+    return rule_dict(rule)
+
+
+@app.delete("/leads/rules/{rule_id}")
+def delete_rule(rule_id: int, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    rule = db.get(AssignmentRule, rule_id)
+    if not rule:
+        raise HTTPException(status_code=404, detail="Rule not found")
+    db.delete(rule)
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/leads/rules/order")
+def order_rules(payload: RuleOrder, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Rules are tried top to bottom; ids not listed keep their place after the listed ones."""
+    rules = {r.id: r for r in _ordered_rules(db)}
+    ids = [i for i in payload.ids if i in rules] + [i for i in rules if i not in payload.ids]
+    for position, rule_id in enumerate(ids):
+        rules[rule_id].position = position
+    db.commit()
+    return {"rules": [rule_dict(r) for r in _ordered_rules(db)]}
+
+
+@app.post("/leads/rules/apply")
+async def apply(payload: ApplyRules, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Hand out the unassigned leads by the rules now; dry_run reports what would happen."""
+    return await apply_rules(db, payload.dry_run)
 
 
 @app.post("/guidance/invalidate")
