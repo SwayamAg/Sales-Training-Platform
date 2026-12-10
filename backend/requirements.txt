@@ -13,8 +13,7 @@ moviepy
 imageio-ffmpeg  # the ffmpeg binary video-gen-service renders and composes with
 pdf2image
 pytesseract
-edge-tts
-onnxruntime>=1.20,<2   # PiVo-1.4M, the local AI-customer voice (roleplay service)
+edge-tts>=7.4.2  # older releases get 403 from the Microsoft speech endpoint
 # pdf-service: tables, and hybrid retrieval (Qwen3-Embedding + bge-reranker, downloaded on first use, ~3.4 GB)
 pdfplumber>=0.11,<0.11.8
 numpy
