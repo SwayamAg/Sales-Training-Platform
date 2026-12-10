@@ -92,7 +92,7 @@ export async function render(root, ctx) {
         <div class="section-head"><div><h2>Where learners are</h2><p>Each learner counted once, at the furthest stage they reached</p></div></div>
         <div class="section-body"><ul class="stage-list">${byStage.map(s => `
           <li><div class="row between"><span>${esc(s.label)}</span><b class="strong">${s.people.length}</b></div>
-            <div class="minibar"><span style="width:${(s.people.length / maxStage) * 100}%"></span></div>
+            <div class="stage-bar"><span style="width:${(s.people.length / maxStage) * 100}%"></span></div>
             ${s.people.length ? `<div class="chips mt-8">${s.people.map(u => `<button class="chip is-clickable" data-learner="${u.id}" title="Open ${esc(u.name)}'s report">${esc(u.name)}</button>`).join('')}</div>` : ''}</li>`).join('')}</ul></div>
       </section>
       <section class="section">
@@ -107,7 +107,7 @@ export async function render(root, ctx) {
       <section class="section">
         <div class="section-head"><div><h2>Topics learners miss most</h2><p>Times each topic appeared as a weak area in test feedback</p></div></div>
         <div class="section-body">${weak.length ? `<ul class="stage-list">${weak.map(w => `<li><div class="row between"><span>${esc(w.topic)}</span><b class="strong">${w.misses}</b></div>
-          <div class="minibar"><span style="width:${(w.misses / maxMiss) * 100}%"></span></div></li>`).join('')}</ul>` : '<p class="small muted">No weak topics recorded yet.</p>'}</div>
+          <div class="stage-bar"><span style="width:${(w.misses / maxMiss) * 100}%"></span></div></li>`).join('')}</ul>` : '<p class="small muted">No weak topics recorded yet.</p>'}</div>
       </section>
       <section class="section">
         <div class="section-head"><div><h2>Hardest questions</h2><p>Highest share of wrong answers</p></div><a class="btn btn-sm" href="#/admin/questions">Question Validation</a></div>
