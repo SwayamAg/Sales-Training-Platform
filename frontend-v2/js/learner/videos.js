@@ -11,7 +11,7 @@ function scope() {
   const watched = new Set((S.data.user_progress || []).filter(p => p.user_id === S.user.id && p.progress_type === 'video_watched').map(p => p.asset_id));
   return { policies, videos, watched };
 }
-const assignedToMe = (p) => parseJSON(p.assigned_to_users || '[]', []).includes?.(S.user.id);
+const assignedToMe = (p) => parseJSON(p.user_ids || '[]', []).includes?.(S.user.id);
 export async function render(root, ctx) {
   const { policies, videos } = scope();
   if (!policies.length || !videos.length) {

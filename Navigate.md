@@ -109,8 +109,8 @@ Each test in the list has **Assign** (change who can see it) and **Settings** (t
 | Tab | Shows |
 |---|---|
 | Overview | Channel comparison, learners at each stage, top performers and learners needing support |
-| Executive AI Report | Pass rate by channel, team skill averages, most-missed topics, top failed questions, tests by pass rate, and a written summary (**Generate summary**) |
-| Learner Deep Dive | Pick a learner: skill scores, accuracy by topic, attempt history with a question-by-question review, proctoring and integrity, practice calls, and **Generate coaching** |
+| Executive AI Report | Pass rate by channel, team skill averages (filter them by **Channel** and **Sales Campaign**), most-missed topics, top failed questions, tests by pass rate, and a written summary (**Generate summary**) |
+| Learner Deep Dive | Pick a learner: skill scores, accuracy by topic, attempt history with a question-by-question review, proctoring and integrity, practice calls, and **Get Personalized Recommendation** |
 
 ---
 
@@ -177,7 +177,7 @@ These are real leads assigned to you. The page opens after you pass a test.
 Your training report:
 - **Headline numbers**: tests attempted and passed, average test score, roleplays, and average roleplay score.
 - **Assessment history**: every test attempt. Open one to see skill scores, strong and weak topics, and the AI's note.
-- **Personalised coaching**: your next steps, the note from your latest test, and topics to revise, each with a link to the video.
+- **Personalized Recommendation**: your next steps, the note from your latest test, and topics to revise, each with a link to the video. **Get Personalized Recommendation** asks the AI for a fuller one.
 - **Roleplays attempted**: each roleplay and lead rehearsal, with its empathy, persuasion and product-knowledge scores, overall grade and **View Report**.
 
 ---

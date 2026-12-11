@@ -152,7 +152,7 @@ export async function render(root, ctx) {
   actions(root, { channels: () => openChannels() });
 
   function reach(test) {
-    const ids = parseJSON(test.assigned_to_users || '[]', []);
+    const ids = parseJSON(test.user_ids || '[]', []);
     if (Array.isArray(ids) && ids.length) return true;
     const ch = test.channel || 'HSBC';
     return learners.some(u => ch === 'All' || ch === 'Global' || (u.channel || 'HSBC') === ch);

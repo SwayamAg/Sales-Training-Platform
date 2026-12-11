@@ -112,7 +112,7 @@ export function attemptPassed(at) {
 }
 export function isAssessmentForUser(a, user) {
   if (!user || !a) return false;
-  const uids = parseJSON(a.assigned_to_users || '[]', []);
+  const uids = parseJSON(a.user_ids || '[]', []);
   if (Array.isArray(uids) && uids.includes(user.id)) return true;
   const ch = a.channel || 'HSBC';
   return ch === 'All' || ch === (user.channel || 'HSBC');

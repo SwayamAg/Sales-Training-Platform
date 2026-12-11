@@ -58,7 +58,7 @@ export async function render(root, ctx) {
     assign: (b) => {
       const p = S.data.policies.find(x => x.id === Number(b.dataset.id));
       openAssign({ title: `Assign ${p.title}`, sub: 'Learners you choose see this product in Training Videos.',
-        alreadyAssigned: parseJSON(p.assigned_to_users || '[]', []),
+        alreadyAssigned: parseJSON(p.user_ids || '[]', []),
         onAssign: async (payload) => { await api(`/admin/policies/${p.id}/assign`, { method: 'PUT', body: { asset_id: p.id, ...payload } }); toast('Training assigned', 'good'); await loadData(); rerender(); } });
     },
     edit: (b) => editProduct(Number(b.dataset.id), rerender),

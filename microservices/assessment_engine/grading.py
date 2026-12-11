@@ -151,7 +151,7 @@ def json_id_list(raw: Optional[str]) -> List[int]:
 def is_for_user(assessment: Any, user_id: int, user_channel: Optional[str]) -> bool:
     """Same rule as the frontend's isAssessmentForUser: assigned by id, targets 'All', or the learner's channel.
     'Global' tests are for their assigned learners only."""
-    if user_id in json_id_list(assessment.assigned_to_users):
+    if user_id in json_id_list(assessment.user_ids):
         return True
     channel = assessment.channel or "HSBC"
     return channel == "All" or channel == (user_channel or "HSBC")
@@ -172,6 +172,8 @@ def utc_iso(value: Optional[datetime]) -> Optional[str]:
 
 def row_dict(row: Any) -> dict:
     data = {c.name: getattr(row, c.name) for c in row.__table__.columns}
+    if row.__tablename__ == "assessments":
+        data["assigned_to_users"] = data["user_ids"]  # old name, kept for older clients
     return {k: utc_iso(v) if isinstance(v, datetime) else v for k, v in data.items()}
 
 

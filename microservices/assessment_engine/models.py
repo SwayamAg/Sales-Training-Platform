@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator, Optional
 
-from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, event
+from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from ..common.legacy import import_once
@@ -34,7 +34,7 @@ class Assessment(Base):
     active_window_start: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     active_window_end: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(40), default="Approved")
-    assigned_to_users: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    user_ids: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON list of learner ids (was assigned_to_users)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
@@ -86,8 +86,13 @@ def init_db() -> None:
         event.listen(_engine, "connect", lambda conn, _: conn.execute("PRAGMA busy_timeout = 30000"))
     _sessions = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
     Base.metadata.create_all(_engine, checkfirst=True)
+    if sqlite:  # naming standard: a list of learner ids is user_ids
+        with _engine.begin() as conn:
+            columns = {row[1] for row in conn.execute(text("PRAGMA table_info(assessments)"))}
+            if "assigned_to_users" in columns and "user_ids" not in columns:
+                conn.execute(text("ALTER TABLE assessments RENAME COLUMN assigned_to_users TO user_ids"))
     import_once(_engine, settings.legacy_db_path, "legacy_import_v1", [
-        (Assessment.__table__, None),
+        (Assessment.__table__, None, {"assigned_to_users": "user_ids"}),
         (Attempt.__table__, "attempt_type = 'assessment'"),
         (ProctorEvent.__table__, None),
     ])

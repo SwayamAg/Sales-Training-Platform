@@ -38,20 +38,20 @@ Trainers upload a policy brochure. The platform parses and indexes it, then LLM 
 - **Question Validation:** approve, reject or edit each question, filters by status, channel, product and type, and bulk actions: "Select all N" then "Approve all N" / "Reject all N"
 - **Test composer:** 4 steps (details → questions → audience and window → review and publish), with per-test pass marks. The Next button stays in view on every step (also in the summary card), questions are picked with one "Questions from" channel filter, and the audience is chosen separately in step 3
 - **Assignment:** send tests, videos, policies and leads to a channel, a sales campaign or specific learners
-- **Lead assignment rules:** leads are segmented by annual income; rules hand new and unassigned leads to a channel, a campaign or named learners, balanced by how many leads each holds. Rules run first, as overrides
+- **Lead assignment rules:** leads are segmented by assessed income (annual income + 10% GST turnover + 20% vehicle value − 15% loans; Rural HNI from ₹20 L), uploaded from a CSV template whose headers are the database column names; rules hand new and unassigned leads to a channel, a campaign or named learners, balanced by how many leads each holds. Rules run first, as overrides
 - **Performance Matching (Leads page):** previews each learner's skill profile (product knowledge, judgement, persuasion, empathy out of 10), tier, compliance status and the leads they would get, then assigns them with "Assign Now". It also runs on its own after every graded test, every scored call and every lead upload ([details](#performance-based-lead-assignment))
 - **Roleplay page:** every learner's progress through each scenario (To do, Not passed, Passed, Locked), current level, and an "Assign Roleplay" drawer to send scenarios to a channel, a sales campaign, chosen staff or everyone, with an optional due date
-- **Reports:** executive AI summary (pass rates, channel comparison, most-failed questions) and a per-learner deep dive with proctoring audit and AI coaching written about the learner by name (third person, for the trainer)
+- **Reports:** executive AI summary (pass rates, channel comparison, most-failed questions) team skill averages filtered by channel and sales campaign, and a per-learner deep dive with proctoring audit and a Personalized Recommendation written about the learner by name (third person, for the trainer)
 
 **Learner portal**
 - Journey with progress tracking: videos → pass a test → My Leads
 - Journey shows "No videos released yet" when there are none, instead of marking the videos as watched
 - Proctored tests (full screen, one warning, then auto-submit) with instant feedback, videos to revise, and empathy / persuasion / language scores read only from the learner's own scenario answers ([details](#scenario-answer-skill-scores))
-- **Roleplay path:** scenarios grouped Level 1 Beginner → Level 2 Intermediate → Level 3 Advanced. Each card leads with the customer's name, then the scenario. Locked levels open once every roleplay below is passed; trainer assignments show "Assigned by your trainer, due …" or "Overdue"
+- **Roleplay path:** scenarios grouped Level 1 Beginner → Level 2 Intermediate → Level 3 Advanced. Each card leads with the customer's name, then the scenario. Locked levels open once every roleplay below is passed; trainer assignments show "Assigned by your trainer" or "Overdue", with the deadline in red as "Due by <date>"
 - **Live call** with an AI customer by voice or typing. Calls need 100 words from the learner: ending earlier shows "x/100 minimum words completed" with **Resume roleplay** or **End roleplay assessment** (ended early, the call is not scored)
 - **Grounded scorecard** after each call: persuasion, empathy and domain knowledge out of 10 with quotes from the call, product claims marked supported / contradicted / unsupported against the brochure (with page), compliance flags, score caps and coaching for any aspect below 6 ([details](#grounded-call-scorecard))
 - My Leads (opens after passing a test): leads matched to the learner's skills, each with the reason it was given, a tier panel (Starter, Silver, Gold, Platinum) showing their skill profile, plus AI guidance and a rehearsal call for each lead
-- My Insights: a training report with test history, personalised coaching (and "Generate AI coaching", written to the learner as "you") and every roleplay's scores
+- My Insights: a training report with test history, a Personalized Recommendation (button "Get Personalized Recommendation", written to the learner as "you") and every roleplay's scores
 
 ## How Scoring and Assignment Work
 
@@ -98,9 +98,9 @@ Empathy, persuasion and language on a test come only from the learner's written 
 - Each skill is averaged over **all** scenario questions, so a skipped question lowers it, and the feedback says how many were skipped.
 - Model scores are clamped to 0–100; an unusable reply gives no skill scores rather than a guess.
 
-### Personalised coaching
+### Personalized Recommendation
 
-The same AI coaching is written two ways: about the learner by name for trainers (Reports), and to the learner as "you" (My Insights). A learner can only generate their own.
+The same AI recommendation is written two ways: about the learner by name for trainers (Reports), and to the learner as "you" (My Insights). A learner can only generate their own.
 
 ## System Architecture
 
@@ -234,6 +234,7 @@ All routes are under `/api`, on the gateway at :8000 (the v2 UI on :8011 passes 
 | PUT | `/assessments/{id}/assign` | Reassign an existing test |
 | POST | `/assessments/submit` | Learner submits a test |
 | POST | `/admin/leads/bulk-assign` | Give leads to learners |
+| GET | `/admin/leads/template` | The lead CSV template (headers are the `leads` column names) |
 | GET, POST · PUT, DELETE | `/admin/leads/rules` · `/admin/leads/rules/{id}` | Lead assignment rules |
 | POST | `/admin/leads/rules/apply` | Hand out unassigned leads by the rules (`dry_run` to preview) |
 | POST | `/leads/{id}/chat` · `/leads/{id}/evaluate` | Live-call turn and grounded scorecard |
@@ -242,7 +243,8 @@ All routes are under `/api`, on the gateway at :8000 (the v2 UI on :8011 passes 
 | POST | `/roleplay/sessions` · `/roleplay/sessions/{id}/end` · `/roleplay/sessions/{id}/abandon` | Start (level-locked), score, or end a scenario call without scoring |
 | GET | `/roleplay/my-path` · `/roleplay/progress` | A learner's roleplay path; every learner's (admin) |
 | GET, POST · DELETE | `/roleplay/assignments` · `/roleplay/assignments/{id}` | Trainer roleplay assignments with due dates |
-| POST | `/reports/learner/{id}/coaching` | AI coaching: third person for trainers, "you" for the learner |
+| POST | `/reports/learner/{id}/coaching` | Personalized Recommendation: third person for trainers, "you" for the learner |
+| GET | `/reports/team-skills` | Team skill averages, filtered by `channel` and `team_id` (sales campaign) |
 | GET | `/reports/executive` · `/reports/learner/{id}` | Reports |
 
 The full list, grouped by area: [backend.md](backend.md#api-summary).

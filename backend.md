@@ -247,7 +247,17 @@ The monolith still owns policies, documents, learning assets (videos, question-b
 | `microservices/gateway/data/gateway.db` | gateway | Policy-to-document links, pending render results, auto-generation status |
 | `uploads/`, `OUTPUT/`, `generated/` | monolith, video-gen | Uploaded files; rendered MP4s, scripts and voice cache (served at `/generated/`) |
 
-**Column naming.** A column that points at another record is named `<entity>_id`: `user_id` (the learner), `trainer_id` (the admin who assigned it), `team_id` (the sales campaign), `policy_id`, `scenario_id`. Older names are renamed at start-up: `leads.assigned_to_id` became `user_id` and `roleplay_assignments.assigned_by` became `trainer_id`. The leads API still returns `assigned_to_id` as an alias for older clients. Sheets follow the same names: the lead CSV template (`GET /api/admin/leads/template`) has the `leads` column names as its headers.
+**Column naming.** A column that points at another record is named `<entity>_id`: `user_id` (the learner), `trainer_id` (the admin who assigned it), `team_id` (the sales campaign), `policy_id`, `scenario_id`. A list of learner ids is `user_ids`. Older names are renamed at start-up:
+
+| Table | Old name | New name |
+|---|---|---|
+| `leads` (roleplay-service) | `assigned_to_id` | `user_id` |
+| `roleplay_assignments` (monolith) | `assigned_by` | `trainer_id` |
+| `policies` (monolith) | `source_document_id` | `document_id` |
+| `policies`, `learning_assets` (monolith) | `assigned_to_users` | `user_ids` |
+| `assessments` (assessment-engine) | `assigned_to_users` | `user_ids` |
+
+The API still returns each old name next to the new one, and `/api/content/module` and `/api/questions/generate-batch` still accept `source_document_id`, so the old UI on :8000 keeps working. Sheets follow the same names: the lead CSV template (`GET /api/admin/leads/template`) has the `leads` column names as its headers.
 
 **Lead wealth fields.** `leads` has `annual_income`, `gst_value` (yearly GST turnover), `vehicle_value` and `liabilities` (loans), all in rupees. The segment comes from the assessed income: income + 10% GST + 20% vehicle − 15% liabilities. The Rural HNI line is ₹20 L.
 

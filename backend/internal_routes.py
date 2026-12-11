@@ -50,7 +50,8 @@ def policy_info(policy_id: int, db: Session = Depends(get_db)) -> dict:
     videos = db.query(LearningAsset).filter(LearningAsset.policy_id == policy_id,
                                             LearningAsset.asset_type == "video_package").order_by(LearningAsset.id).all()
     return {"id": policy.id, "title": policy.title, "channel": policy.channel, "summary": policy.summary,
-            "target_customer": _json(policy.target_customer), "source_document_id": policy.source_document_id,
+            "target_customer": _json(policy.target_customer), "document_id": policy.document_id,
+            "source_document_id": policy.document_id,  # old name, kept for older callers
             "assets": [{"id": a.id, "title": a.title, "asset_type": a.asset_type, "status": a.status} for a in videos]}
 
 

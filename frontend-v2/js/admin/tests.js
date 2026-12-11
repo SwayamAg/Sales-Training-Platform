@@ -10,14 +10,14 @@ const marksOf = (q) => q.marks || (q._type === 'Scenario' ? 2 : 1);
 const toLocal = (dt) => { if (!dt) return ''; const d = new Date(dt); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 
 function audienceLabel(t) {
-  const ids = parseJSON(t.assigned_to_users || '[]', []);
+  const ids = parseJSON(t.user_ids || '[]', []);
   if (t.channel === 'All') return 'Everyone';
   if (t.channel === 'Global') return `${ids.length} selected learner${ids.length === 1 ? '' : 's'}`;
   return `${t.channel || 'HSBC'} channel${ids.length ? ` and ${ids.length} more` : ''}`;
 }
 function initialAudience(t) {
   if (t.channel === 'All') return { mode: 'all' };
-  if (t.channel === 'Global') return { mode: 'staff', user_ids: parseJSON(t.assigned_to_users || '[]', []) };
+  if (t.channel === 'Global') return { mode: 'staff', user_ids: parseJSON(t.user_ids || '[]', []) };
   return { mode: 'channel', channel: t.channel || 'HSBC' };
 }
 

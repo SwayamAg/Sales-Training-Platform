@@ -59,9 +59,9 @@ def policy_source_file(db: Session, policy_id: int) -> tuple[Path, Document]:
     from .config import get_settings
     upload_dir = get_settings().upload_dir
     policy = db.get(Policy, policy_id)
-    if not policy or not policy.source_document_id:
+    if not policy or not policy.document_id:
         raise HTTPException(status_code=404, detail="PDF not found")
-    doc = db.get(Document, policy.source_document_id)
+    doc = db.get(Document, policy.document_id)
     if not doc:
         raise HTTPException(status_code=404, detail="PDF not found on disk")
     candidates = policy_file_candidates(doc, upload_dir)
@@ -193,7 +193,7 @@ async def ingest_policy_pdf(
         summary=extracted.get("summary") or fallback["summary"],
         target_customer=json.dumps(extracted.get("target_customer") or fallback["target_customer"]),
         suitability_rules=json.dumps(extracted.get("suitability_rules") or fallback["suitability_rules"]),
-        source_document_id=document.id,
+        document_id=document.id,
         approval_status="Needs Review",
     )
     db.add(policy)
@@ -379,8 +379,8 @@ async def generate_assets_for_policy(
     if not channels: channels = ["HSBC"]
     channels = list(dict.fromkeys(channels))
 
-    if not source_text and policy.source_document_id:
-        doc = db.get(Document, policy.source_document_id)
+    if not source_text and policy.document_id:
+        doc = db.get(Document, policy.document_id)
         source_text = doc.extracted_text if doc else ""
     source_text = clean_pdf_text(source_text or "")
     

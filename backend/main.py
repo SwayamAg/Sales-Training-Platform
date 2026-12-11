@@ -57,9 +57,16 @@ app.mount("/generated", StaticFiles(directory=str(settings.generated_dir)), name
 ALL_CHANNELS = ["HSBC", "Canara", "Direct Distribution", "Agency"]
 
 
+# Old column names still sent next to the new ones, so older clients keep working.
+LEGACY_ALIASES = {"policies": {"document_id": "source_document_id", "user_ids": "assigned_to_users"},
+                  "learning_assets": {"user_ids": "assigned_to_users"}}
+
+
 def row_dict(row) -> dict:
     data = {column.name: getattr(row, column.name) for column in row.__table__.columns}
     data.pop("password_hash", None)
+    for new, old in LEGACY_ALIASES.get(row.__tablename__, {}).items():
+        data[old] = data[new]
     for key, value in data.items():
         if isinstance(value, datetime):
             data[key] = utc_iso(value)
@@ -121,7 +128,7 @@ def list_documents(db: Session = Depends(get_db)) -> list[dict]:
     results = []
     for d in docs:
         row = row_dict(d)
-        policy = db.query(Policy).filter(Policy.source_document_id == d.id).first()
+        policy = db.query(Policy).filter(Policy.document_id == d.id).first()
         row["policy_id"] = policy.id if policy else None
         row["policy_title"] = policy.title if policy else None
         row["channel"] = policy.channel if policy else "HSBC"
@@ -135,7 +142,7 @@ def get_document(document_id: int, db: Session = Depends(get_db)) -> dict:
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     row = row_dict(doc)
-    policy = db.query(Policy).filter(Policy.source_document_id == doc.id).first()
+    policy = db.query(Policy).filter(Policy.document_id == doc.id).first()
     row["policy_id"] = policy.id if policy else None
     row["policy_title"] = policy.title if policy else None
     row["channel"] = policy.channel if policy else "HSBC"
@@ -211,7 +218,7 @@ def delete_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
     # The policy's tests (assessment-engine) and the leads' cached guidance (roleplay-service) are cleaned
     # up by those services; the API gateway asks them after this succeeds.
     db.query(LearningAsset).filter(LearningAsset.policy_id == policy.id).delete(synchronize_session=False)
-    document = db.get(Document, policy.source_document_id) if policy.source_document_id else None
+    document = db.get(Document, policy.document_id) if policy.document_id else None
     db.delete(policy)
     if document:
         try:
@@ -520,6 +527,14 @@ def migrate_sqlite() -> None:
             for name in ("gst_value", "vehicle_value", "liabilities"):
                 if cols and name not in cols:
                     conn.exec_driver_sql(f"ALTER TABLE roleplay_scenarios ADD COLUMN {name} INTEGER DEFAULT 0")
+
+            # naming standard: a list of learner ids is user_ids, a document reference is document_id
+            for table, renames in (("policies", {"source_document_id": "document_id", "assigned_to_users": "user_ids"}),
+                                   ("learning_assets", {"assigned_to_users": "user_ids"})):
+                cols = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()}
+                for old, new in renames.items():
+                    if old in cols and new not in cols:
+                        conn.exec_driver_sql(f"ALTER TABLE {table} RENAME COLUMN {old} TO {new}")
 
             # roleplay_assignments: naming standard <entity>_id (assigned_by -> trainer_id)
             cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(roleplay_assignments)").fetchall()}

@@ -23,7 +23,8 @@ DIFFICULTIES = {"Easy", "Medium", "Hard", "Mixed"}
 
 class ModuleCreateRequest(BaseModel):
     policy_id: Optional[int] = None
-    source_document_id: Optional[int] = None
+    document_id: Optional[int] = None
+    source_document_id: Optional[int] = None  # old name of document_id, still accepted
     topic: str = Field(min_length=3)
     instructions: str = ""
     channel: Optional[str] = None
@@ -33,7 +34,8 @@ class ModuleCreateRequest(BaseModel):
 
 class QuestionBatchRequest(BaseModel):
     policy_id: Optional[int] = 0
-    source_document_id: Optional[int] = None
+    document_id: Optional[int] = None
+    source_document_id: Optional[int] = None  # old name of document_id, still accepted
     channel: str = "HSBC"
     count: int = Field(default=5, ge=1, le=30)
     types: list[str] = ["MCQ"]
@@ -60,7 +62,7 @@ class QuestionBulkUpdateRequest(BaseModel):
 
 
 def _policy_context(db: Session, policy: Policy, limit: int = 6000) -> str:
-    doc = db.get(Document, policy.source_document_id) if policy.source_document_id else None
+    doc = db.get(Document, policy.document_id) if policy.document_id else None
     text = (doc.extracted_text if doc else "") or ""
     return f"Summary: {policy.summary}\nTarget customer: {policy.target_customer}\n\n{text[:limit]}"
 
@@ -80,16 +82,17 @@ async def create_module(payload: ModuleCreateRequest, background_tasks: Backgrou
     policy = None
     if payload.policy_id:
         policy = db.get(Policy, payload.policy_id)
-    elif payload.source_document_id:
-        policy = db.query(Policy).filter(Policy.source_document_id == payload.source_document_id).first()
+    elif payload.document_id or payload.source_document_id:
+        document_id = payload.document_id or payload.source_document_id
+        policy = db.query(Policy).filter(Policy.document_id == document_id).first()
         if not policy:
-            doc = db.get(Document, payload.source_document_id)
+            doc = db.get(Document, document_id)
             if doc:
                 policy = Policy(
                     title=Path(doc.filename).stem,
                     channel=payload.channel or "HSBC",
                     summary=doc.extracted_text[:500] if doc.extracted_text else "",
-                    source_document_id=doc.id,
+                    document_id=doc.id,
                     approval_status="Needs Review"
                 )
                 db.add(policy)
@@ -226,16 +229,17 @@ async def generate_question_batch(payload: QuestionBatchRequest, db: Session = D
     policy = None
     if payload.policy_id and payload.policy_id > 0:
         policy = db.get(Policy, payload.policy_id)
-    elif payload.source_document_id:
-        policy = db.query(Policy).filter(Policy.source_document_id == payload.source_document_id).first()
+    elif payload.document_id or payload.source_document_id:
+        document_id = payload.document_id or payload.source_document_id
+        policy = db.query(Policy).filter(Policy.document_id == document_id).first()
         if not policy:
-            doc = db.get(Document, payload.source_document_id)
+            doc = db.get(Document, document_id)
             if doc:
                 policy = Policy(
                     title=Path(doc.filename).stem,
                     channel=payload.channel or "HSBC",
                     summary=doc.extracted_text[:500] if doc.extracted_text else "",
-                    source_document_id=doc.id,
+                    document_id=doc.id,
                     approval_status="Needs Review"
                 )
                 db.add(policy)

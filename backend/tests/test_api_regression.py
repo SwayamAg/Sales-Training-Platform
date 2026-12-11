@@ -107,8 +107,8 @@ def test_policy_pdfs_resolve(ctx):
     upload_dir = get_settings().upload_dir
     db = SessionLocal()
     try:
-        policies = [(p.id, db.get(Document, p.source_document_id))
-                    for p in db.query(Policy).filter(Policy.source_document_id.isnot(None)).all()]
+        policies = [(p.id, db.get(Document, p.document_id))
+                    for p in db.query(Policy).filter(Policy.document_id.isnot(None)).all()]
     finally:
         db.close()
     # a brochure deleted from this machine's uploads/ is missing data, not a path the code failed to resolve
@@ -216,7 +216,7 @@ def test_assignments_ask_core_auth_for_the_learners(ctx):
     db = SessionLocal()
     try:
         from backend.models import LearningAsset
-        assert ctx["learner_id"] in json.loads(db.get(LearningAsset, 40).assigned_to_users or "[]")
+        assert ctx["learner_id"] in json.loads(db.get(LearningAsset, 40).user_ids or "[]")
     finally:
         db.close()
     res = c.put("/api/admin/policies/6/assign", headers=h, json={"channel": ctx["learner_channel"]})

@@ -11,7 +11,7 @@ export async function render(root, ctx) {
   const docs = S.data.documents || [];
   if (!st.docId && docs.length) st.docId = docs[0].id;
   const doc = docs.find(d => String(d.id) === String(st.docId));
-  const policyOf = (docId) => S.data.policies.find(p => String(p.source_document_id) === String(docId));
+  const policyOf = (docId) => S.data.policies.find(p => String(p.document_id) === String(docId));
   const linked = doc ? policyOf(doc.id) : null;
   const activePolicies = S.data.policies.filter(p => !p.is_archived);
 
@@ -204,7 +204,7 @@ async function generate(btn, root, ctx, doc, linked) {
   if (wantV) {
     const policyId = parseInt($('#v-policy').value || linked?.id || 0, 10);
     const channel = $('#v-channel').value;
-    const payload = { policy_id: policyId, source_document_id: doc.id, topic: $('#v-topic').value.trim() || `${linked?.title || 'Product'} Overview and Benefits`,
+    const payload = { policy_id: policyId, document_id: doc.id, topic: $('#v-topic').value.trim() || `${linked?.title || 'Product'} Overview and Benefits`,
       instructions: $('#v-notes').value.trim(), channel, voice: $('#v-voice').value, render_video: $('#v-render').checked };
     tasks.push((policyId
       ? api(`/admin/policies/${policyId}/regenerate-modules`, { method: 'POST', body: { modules: 6, channel } })
@@ -216,7 +216,7 @@ async function generate(btn, root, ctx, doc, linked) {
     const types = [...document.querySelectorAll('.q-type:checked')].map(c => c.value);
     if (!types.length) { toast('Choose at least one question type.', 'warn'); return; }
     tasks.push(api('/questions/generate-batch', { method: 'POST', body: {
-      policy_id: parseInt($('#q-policy').value, 10), source_document_id: doc.id, channel: $('#q-channel').value,
+      policy_id: parseInt($('#q-policy').value, 10), document_id: doc.id, channel: $('#q-channel').value,
       count: Math.max(1, Math.min(30, parseInt($('#q-count').value, 10) || 10)), types, difficulty: $('#q-diff').value, instructions: $('#q-notes').value.trim(),
     } }).then(r => { st.qResult = r; toast(`${r.added} questions generated`, 'good'); }).catch(e => { st.qError = e.message; }));
   }

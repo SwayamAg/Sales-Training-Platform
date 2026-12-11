@@ -97,14 +97,14 @@ def test_identity_is_required(ctx):
 
 def test_compose_and_assign(ctx):
     test = compose(ctx)
-    assert test["channel"] == "Global" and json.loads(test["assigned_to_users"]) == [ctx["learner_id"]]
+    assert test["channel"] == "Global" and json.loads(test["user_ids"]) == [ctx["learner_id"]]
     assert test["max_marks"] == 3 and test["policy_id"] == 6 and test["created_at"].endswith("Z")
     general_first = compose(ctx, questions=[dict(Q_MCQ, policy_id=None), Q_SCN])
     assert general_first["policy_id"] == 6, "a general question first must not hide the test's policy"
     bad = ctx["c"].post("/tests", headers=ctx["admin"], json={"title": "x", "qids": ["a", "b"], "questions": [Q_MCQ]})
     assert bad.status_code == 400
     by_channel = ctx["c"].put(f"/assessments/{test['id']}/assign", headers=ctx["admin"], json={"channel": "Canara"}).json()
-    assert by_channel["channel"] == "Canara" and by_channel["assigned_to_users"] is None
+    assert by_channel["channel"] == "Canara" and by_channel["user_ids"] is None
     nobody = ctx["c"].put(f"/assessments/{test['id']}/assign", headers=ctx["admin"], json={"user_ids": [987654]})
     assert nobody.status_code == 400  # resolved by the monolith: no such active learner
 

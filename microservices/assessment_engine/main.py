@@ -65,15 +65,15 @@ async def _assign(assessment: Assessment, channel: Optional[str], team_id: Optio
     """Point a test at a whole channel, or at specific learners (channel 'Global')."""
     if channel and not (team_id or user_ids):
         assessment.channel = channel
-        assessment.assigned_to_users = None
+        assessment.user_ids = None
         return
     ids = await monolith.resolve_learners(team_id=team_id, user_ids=user_ids)
     if not ids:
         raise HTTPException(status_code=400, detail="No active learners match this assignment")
     if not replace:
-        ids = list(dict.fromkeys(json_id_list(assessment.assigned_to_users) + ids))
+        ids = list(dict.fromkeys(json_id_list(assessment.user_ids) + ids))
     assessment.channel = "Global"
-    assessment.assigned_to_users = json.dumps(ids)
+    assessment.user_ids = json.dumps(ids)
 
 
 def _record(db: Session, user_id: int, assessment_id: Optional[int], event_type: str, details: dict = None) -> None:
