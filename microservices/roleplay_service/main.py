@@ -22,7 +22,7 @@ from . import models as store
 from .calls import CallTooShort, brochure_notes, customer_reply, guidance_from_cache, sales_guidance, score_call
 from .claims import learner_word_count
 from .config import settings
-from .leads import CATEGORIES, give_leads, parse_lead_csv, plan_assignment
+from .leads import CATEGORIES, CSV_COLUMNS, assessed_income, csv_template, give_leads, parse_lead_csv, plan_assignment
 from .models import AssignmentRule, Attempt, Lead, get_db, init_db
 from .scenarios import as_lead
 from .schemas import (ApplyRules, AssignRequest, ChatRequest, EvaluateRequest, Invalidate, RuleIn, RuleOrder,
@@ -50,14 +50,17 @@ async def _check_policy(policy_id: Optional[int]) -> None:
 
 
 def lead_dict(lead: Lead) -> dict:
-    return {c.name: getattr(lead, c.name) for c in Lead.__table__.columns}
+    data = {c.name: getattr(lead, c.name) for c in Lead.__table__.columns}
+    data["assigned_to_id"] = lead.user_id  # the column's old name, for clients written before the rename
+    data["assessed_income"] = assessed_income(data)
+    return data
 
 
 def _lead_for(db: Session, lead_id: int, who: Caller) -> Lead:
     lead = db.get(Lead, lead_id)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
-    if not who.is_admin and lead.assigned_to_id != who.id:
+    if not who.is_admin and lead.user_id != who.id:
         raise HTTPException(status_code=403, detail="This lead is not assigned to you")
     return lead
 
@@ -77,7 +80,7 @@ async def practice_leads(count: int = 5, user_id: Optional[int] = None, who: Cal
     if target is None:
         leads = db.query(Lead).all()
         return [lead_dict(l) for l in random.sample(leads, min(count, len(leads)))]
-    leads = db.query(Lead).filter(Lead.assigned_to_id == target).all()
+    leads = db.query(Lead).filter(Lead.user_id == target).all()
     if not who.is_admin:
         # My Leads opens only after a passed assessment (the menu lock, enforced here too). A learner with no
         # leads yet gets matched now. If the results cannot be read, the learner keeps what they already have.
@@ -93,7 +96,7 @@ async def practice_leads(count: int = 5, user_id: Optional[int] = None, who: Cal
                 await matching.run(db, dry_run=False, rules_plan=_rules_plan)
             except (matching.ResultsUnavailable, HTTPException) as exc:
                 log.warning("Lead matching for user %s skipped: %s", target, getattr(exc, "detail", exc))
-            leads = db.query(Lead).filter(Lead.assigned_to_id == target).all()
+            leads = db.query(Lead).filter(Lead.user_id == target).all()
     return [lead_dict(l) for l in leads]
 
 
@@ -112,7 +115,7 @@ async def assign_lead(payload: AssignRequest, who: Caller = Depends(admin), db: 
     if not leads:
         raise HTTPException(status_code=404, detail="Lead not found")
     for lead in leads:
-        lead.assigned_to_id = user_ids[0]
+        lead.user_id = user_ids[0]
         lead.assignment_reason = None  # assigned by hand, not by performance matching
         if payload.policy_id:
             lead.policy_id = payload.policy_id
@@ -138,6 +141,12 @@ async def bulk_assign(payload: AssignRequest, who: Caller = Depends(admin), db: 
     added = give_leads(db, leads, user_ids)
     db.commit()
     return {"status": "success", "assignments_created": added, "learners": len(user_ids)}
+
+
+@app.get("/leads/template")
+def lead_template(who: Caller = Depends(admin)) -> dict:
+    """The lead sheet to fill in: its columns are the database's column names."""
+    return {"filename": "leads_template.csv", "columns": CSV_COLUMNS, "csv": csv_template()}
 
 
 @app.post("/leads/bulk-upload")
@@ -202,13 +211,13 @@ async def _rules_plan(db: Session, dry_run: bool):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not look up learners for the rules: {exc}")
     load: Dict[int, int] = {}
-    for (user_id,) in db.query(Lead.assigned_to_id).filter(Lead.assigned_to_id.isnot(None)).all():
+    for (user_id,) in db.query(Lead.user_id).filter(Lead.user_id.isnot(None)).all():
         load[user_id] = load.get(user_id, 0) + 1
-    pool = db.query(Lead).filter(Lead.assigned_to_id.is_(None)).order_by(Lead.id).all()
+    pool = db.query(Lead).filter(Lead.user_id.is_(None)).order_by(Lead.id).all()
     plan, report = plan_assignment(pool, rules, learners, load)
     if not dry_run:
         for lead, user_id in plan:
-            lead.assigned_to_id = user_id
+            lead.user_id = user_id
             lead.assignment_reason = None
         db.commit()
     return {**report, "pool": len(pool), "dry_run": dry_run}, {lead.id for lead, _ in plan}
@@ -410,7 +419,7 @@ def export_leads(who: Caller = Depends(caller), db: Session = Depends(get_db)) -
     """Leads, newest first (the bootstrap's 'leads'). Learners get only the leads assigned to them."""
     query = db.query(Lead)
     if not who.is_admin:
-        query = query.filter(Lead.assigned_to_id == who.id)
+        query = query.filter(Lead.user_id == who.id)
     return [row(l) for l in query.order_by(Lead.id.desc()).limit(5000).all()]
 
 

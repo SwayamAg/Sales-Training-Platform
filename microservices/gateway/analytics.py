@@ -11,9 +11,9 @@ from .upstreams import detail_of
 router = APIRouter()
 
 
-async def _relay(request: Request, identity: dict, method: str, path: str) -> JSONResponse:
+async def _relay(request: Request, identity: dict, method: str, path: str, params: Any = None) -> JSONResponse:
     try:
-        response = await ctx.ups.analytics.request(method, path, headers=user_headers(request, identity))
+        response = await ctx.ups.analytics.request(method, path, headers=user_headers(request, identity), params=params)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"analytics-service is unreachable: {exc}")
     if response.status_code >= 400:
@@ -31,6 +31,12 @@ async def _own(request: Request, user_id: int) -> Any:
 @router.get("/api/reports/executive")
 async def executive(request: Request):
     return await _relay(request, await require_admin(request), "GET", "/reports/executive")
+
+
+@router.get("/api/reports/team-skills")
+async def team_skills(request: Request):
+    params = {k: v for k, v in request.query_params.items() if k in ("channel", "team_id") and v}
+    return await _relay(request, await require_admin(request), "GET", "/reports/team-skills", params)
 
 
 @router.post("/api/reports/executive/ai-summary")

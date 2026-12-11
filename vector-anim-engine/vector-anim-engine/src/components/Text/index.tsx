@@ -17,8 +17,9 @@ type BaseComponentProps = {
 export const TextElementComponent: React.FC<BaseComponentProps> = ({ element, animations, localFrame, fps, resolvedPosition, theme, debug }) => {
   const { text, style: textStyle } = element;
   const isBody = textStyle === 'body';
-  const w = element.width || (isBody ? 520 : 700);
-  const h = element.height || (isBody ? 72 : 120);
+  const isCaption = textStyle === 'caption';
+  const w = element.width || (isBody ? 520 : isCaption ? 1600 : 700);
+  const h = element.height || (isBody ? 72 : isCaption ? 150 : 120);
 
   const typeTextAnim = animations.find((a: any) => a.type === 'typeText');
   let displayedText = text;
@@ -108,14 +109,18 @@ export const TextElementComponent: React.FC<BaseComponentProps> = ({ element, an
       );
       break;
     case 'caption':
+      // Subtitles must be readable on a phone: 32px (was 20px) on a near-opaque band
       style = {
         ...baseStyle,
-        fontSize: '20px',
-        fontWeight: 500,
+        fontSize: '32px',
+        fontWeight: 600,
+        lineHeight: 1.25,
         color: theme.colors.text,
         fontFamily: theme.typography.body,
+        padding: '10px 28px',
+        textShadow: '0 1px 2px rgba(0,0,0,0.35)',
       };
-      backing = <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={12} fill={theme.colors.surface} fillOpacity={0.85} />;
+      backing = <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={14} fill={theme.colors.surface} fillOpacity={0.94} />;
       break;
     case 'label':
       style = {

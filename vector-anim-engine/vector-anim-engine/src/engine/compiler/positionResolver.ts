@@ -113,7 +113,7 @@ export function nudgeIfOverlapping(
     const nextY = maxBottom + ITEM_GAP + eh;
 
     // Boundary for bottom elements (reserving margin + space for bottom captions)
-    const maxAllowedY = canvas.height - MARGIN - 70 - eh;
+    const maxAllowedY = canvas.height - MARGIN - 160 - eh;  // keep clear of the 150px caption band
 
     if (nextY <= maxAllowedY) {
       currentPos.y = nextY;

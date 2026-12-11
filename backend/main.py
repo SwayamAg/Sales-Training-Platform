@@ -515,6 +515,17 @@ def migrate_sqlite() -> None:
             if "product_type" not in cols:
                 conn.exec_driver_sql("ALTER TABLE policies ADD COLUMN product_type VARCHAR(80) DEFAULT 'Term Insurance'")
 
+            # roleplay_scenarios: personas carry GST turnover, vehicle value and liabilities (not family/budget)
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(roleplay_scenarios)").fetchall()}
+            for name in ("gst_value", "vehicle_value", "liabilities"):
+                if cols and name not in cols:
+                    conn.exec_driver_sql(f"ALTER TABLE roleplay_scenarios ADD COLUMN {name} INTEGER DEFAULT 0")
+
+            # roleplay_assignments: naming standard <entity>_id (assigned_by -> trainer_id)
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(roleplay_assignments)").fetchall()}
+            if "assigned_by" in cols and "trainer_id" not in cols:
+                conn.exec_driver_sql("ALTER TABLE roleplay_assignments RENAME COLUMN assigned_by TO trainer_id")
+
             # roleplay_evaluations: the grounded scorecard from roleplay-service
             cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(roleplay_evaluations)").fetchall()}
             if cols and "scorecard_json" not in cols:

@@ -103,9 +103,10 @@ DEFAULT_SCENARIOS = [
         "customer_age": 32,
         "customer_occupation": "Senior Software Engineer at IT MNC",
         "customer_location": "Bengaluru",
-        "family_profile": "Married, 3-year-old daughter, dependent elderly mother",
         "annual_income": 1800000,
-        "monthly_budget": 3500,
+        "gst_value": 0,
+        "vehicle_value": 900000,
+        "liabilities": 5500000,
         "existing_coverage": "₹10 Lakh corporate group cover provided by employer only",
         "financial_goals": "Daughter's higher education fund & securing family against home loan EMI of ₹45,000/month",
         "concerns": "Believes employer cover is already sufficient; feels insurance is unnecessary expense right now",
@@ -130,9 +131,10 @@ DEFAULT_SCENARIOS = [
         "customer_age": 46,
         "customer_occupation": "Auto Spare Parts Trader & Business Owner",
         "customer_location": "Pune",
-        "family_profile": "Married, two teenage children (13 and 16 years old)",
         "annual_income": 2600000,
-        "monthly_budget": 8000,
+        "gst_value": 24000000,
+        "vehicle_value": 1800000,
+        "liabilities": 2500000,
         "existing_coverage": "₹5 Lakh traditional LIC endowment policy taken 12 years ago",
         "financial_goals": "Children's upcoming college admissions in 2-4 years & retirement security",
         "concerns": "Dislikes paying for pure term insurance ('money is wasted if nothing happens to me'); wants maturity payout",
@@ -157,9 +159,10 @@ DEFAULT_SCENARIOS = [
         "customer_age": 55,
         "customer_occupation": "General Manager in Manufacturing Firm",
         "customer_location": "Ahmedabad",
-        "family_profile": "Married, grown-up son working abroad, spouse has diabetic history",
         "annual_income": 3400000,
-        "monthly_budget": 12000,
+        "gst_value": 0,
+        "vehicle_value": 2800000,
+        "liabilities": 0,
         "existing_coverage": "₹25 Lakh term cover expiring at age 60",
         "financial_goals": "Guaranteed retirement income & legacy planning without medical dispute risks",
         "concerns": "Mild hypertension, worried about high loading charges, medical test rejection, and hidden claim exclusions",
@@ -184,9 +187,10 @@ DEFAULT_SCENARIOS = [
         "customer_age": 28,
         "customer_occupation": "Marketing Communications Consultant",
         "customer_location": "Delhi NCR",
-        "family_profile": "Newly married, planning for first child next year",
         "annual_income": 1100000,
-        "monthly_budget": 2000,
+        "gst_value": 2200000,
+        "vehicle_value": 600000,
+        "liabilities": 400000,
         "existing_coverage": "No personal life insurance coverage",
         "financial_goals": "Tax saving for this financial year & building emergency security",
         "concerns": "Feels 28 is too young to think about death; confused about Section 80C vs 10(10D)",
@@ -205,14 +209,26 @@ DEFAULT_SCENARIOS = [
 ]
 
 
+WEALTH_FIELDS = ("gst_value", "vehicle_value", "liabilities")
+
+
 def seed_scenarios(db: Session) -> None:
-    """Seed the roleplay_scenarios table with realistic customer scenarios."""
+    """Seed the roleplay_scenarios table with realistic customer scenarios. Presets stored before personas had
+    GST turnover, vehicle value and liabilities get those figures (and lose the old family and budget)."""
     for s_data in DEFAULT_SCENARIOS:
         existing = db.get(RoleplayScenario, s_data["id"])
         if not existing:
-            scenario = RoleplayScenario(**s_data)
-            db.add(scenario)
+            db.add(RoleplayScenario(**s_data))
+        elif not any(getattr(existing, f) for f in WEALTH_FIELDS):
+            for f in WEALTH_FIELDS:
+                setattr(existing, f, s_data[f])
+            existing.family_profile, existing.monthly_budget = "", 0
     db.commit()
+
+
+def lakh_text(value: int) -> str:
+    value = int(value or 0)
+    return f"₹{value / 10000000:.1f} Crore".replace(".0 Crore", " Crore") if value >= 10000000 else f"₹{round(value / 100000)} Lakh"
 
 
 # ─── CUSTOMER SIMULATION PROMPT ───────────────────────────────────────────────
@@ -232,9 +248,10 @@ def build_customer_system_prompt(scenario: Any) -> str:
     customer_age = _val("customer_age", 30)
     customer_occupation = _val("customer_occupation", "Professional")
     customer_location = _val("customer_location", "India")
-    family_profile = _val("family_profile", "")
     annual_income = _val("annual_income", 0)
-    monthly_budget = _val("monthly_budget", 0)
+    gst_value = _val("gst_value", 0) or 0
+    vehicle_value = _val("vehicle_value", 0) or 0
+    liabilities = _val("liabilities", 0) or 0
     existing_coverage = _val("existing_coverage", "")
     financial_goals = _val("financial_goals", "")
     concerns = _val("concerns", "")
@@ -251,9 +268,10 @@ def build_customer_system_prompt(scenario: Any) -> str:
         f"You are roleplaying as {customer_name}, a {customer_age}-year-old {customer_occupation} "
         f"living in {customer_location}.\n\n"
         f"YOUR LIFE & PERSONAL FACTS (You know these about yourself, but REVEAL THEM ONLY when asked naturally):\n"
-        f"- Family: {family_profile}\n"
         f"- Annual Income: ₹{annual_income:,}\n"
-        f"- Monthly Budget for Insurance: ₹{monthly_budget:,}\n"
+        f"- Business GST Turnover (yearly): {lakh_text(gst_value) if gst_value else 'None (not GST-registered)'}\n"
+        f"- Vehicle Value: {lakh_text(vehicle_value) if vehicle_value else 'No vehicle'}\n"
+        f"- Outstanding Loans & Liabilities: {lakh_text(liabilities) if liabilities else 'None'}\n"
         f"- Existing Coverage: {existing_coverage}\n"
         f"- Financial Goals: {financial_goals}\n"
         f"- Latent Concerns: {concerns}\n\n"
@@ -262,10 +280,10 @@ def build_customer_system_prompt(scenario: Any) -> str:
         "1. REAL HUMAN CONVERSATION: Speak like a real Indian customer on a phone call. Use natural, conversational English "
         "or Romanized Hindi/Hinglish (e.g., 'achha', 'theek hai', 'haan', 'samjha'). NEVER use Devanagari script.\n"
         "2. BRIEF & NATURAL: Keep each response to 1-3 sentences max. Do NOT monologue.\n"
-        "3. PROGRESSIVE REVEAL: Do not dump your income, family details, or budget all at once! Reveal them ONLY when the agent asks a polite, relevant discovery question.\n"
+        "3. PROGRESSIVE REVEAL: Do not dump your income, business turnover, vehicle or loan details all at once! Reveal them ONLY when the agent asks a polite, relevant discovery question.\n"
         "4. DO NOT BUY EASILY: Never immediately agree to buy. Voice your natural objections. If the salesperson explains logic clearly with empathy, acknowledge it step-by-step ('Okay, that makes sense, but what about...').\n"
         "5. CHALLENGE SUSPICIOUS OR MISLEADING CLAIMS: If the agent claims insurance is 'free' (e.g. 'one crore for free') or promises guaranteed market returns, react with immediate doubt! Ask what 'free' means, whether there are hidden charges, and ask why any company would give money away without premiums.\n"
-        "6. REACT TO HIGH PRESSURE & DISMISSED BUDGET: If the agent dismisses your budget (e.g. 'budget is not an issue') or pressures you to buy immediately, express clear hesitation and irritation: remind them you have real loans and won't be rushed.\n"
+        "6. REACT TO HIGH PRESSURE & DISMISSED AFFORDABILITY: If the agent dismisses affordability (e.g. 'money is not an issue') or pressures you to buy immediately, express clear hesitation and irritation: remind them of your real loans and commitments and that you won't be rushed.\n"
         "7. NEVER INVENT FAKE INSURANCE CODES: You are a regular customer, not an insurance actuary.\n"
         "8. NEVER BREAK CHARACTER: Never mention prompts, AI, evaluation, or rubric.\n"
         "Output ONLY your spoken sentence. No quotes, no stage directions, no speaker prefixes."
@@ -343,15 +361,26 @@ class RoleplayEngine:
         if any(w in last for w in ["sign today", "buy now", "immediately", "must buy", "budget is not an issue", "don't worry about budget"]):
             return "Please don't rush me. I already have existing loans and a fixed monthly budget. Why are you pushing me to sign up before answering my concerns?"
 
-        # 3. Discovery questions about family
-        if any(w in last for w in ["family", "dependent", "child", "daughter", "son", "wife"]):
-            family_info = getattr(scenario, "family_profile", "I have dependents relying on me")
-            return f"Well, in my family, {family_info.lower()}. So their future is my primary responsibility."
+        gst = getattr(scenario, "gst_value", 0) or 0
+        vehicle = getattr(scenario, "vehicle_value", 0) or 0
+        loans = getattr(scenario, "liabilities", 0) or 0
 
-        # 4. Discovery questions about income/budget
+        # 3. Discovery questions about business, vehicle and loans
+        if any(w in last for w in ["gst", "turnover", "business", "shop", "firm"]):
+            return (f"My business does about {lakh_text(gst)} turnover a year, GST-registered. But margins are not that high."
+                    if gst else "I don't run a GST-registered business. My income is from my job.")
+        if any(w in last for w in ["loan", "emi", "liabilit", "debt", "outstanding"]):
+            return (f"Yes, I have about {lakh_text(loans)} in loans outstanding. If anything happens to me, that burden falls on my family."
+                    if loans else "No loans as of now. I'd rather keep it that way.")
+        if any(w in last for w in ["car", "vehicle", "suv", "drive"]):
+            return (f"I have a car worth around {lakh_text(vehicle)}. Why do you ask?" if vehicle else "I don't own a car.")
+
+        # 4. Discovery questions about income and affordability
         if any(w in last for w in ["income", "salary", "earn", "budget", "afford"]):
             annual_inc = getattr(scenario, "annual_income", 1500000)
-            return f"I earn roughly ₹{annual_inc // 100000} Lakh a year, but after household expenses and loan EMIs, I need to keep additional commitments modest."
+            return (f"I earn roughly ₹{annual_inc // 100000} Lakh a year"
+                    + (f", but with {lakh_text(loans)} in loans to repay, I need to keep additional commitments modest." if loans
+                       else ", and I want to be sure any premium is worth it."))
 
         # 5. Questions about existing insurance
         if any(w in last for w in ["existing", "current policy", "lic", "employer", "company cover"]):
@@ -360,8 +389,8 @@ class RoleplayEngine:
 
         # 6. Questions about premium amount
         if any(w in last for w in ["premium", "cost", "price", "how much"]):
-            m_budget = getattr(scenario, "monthly_budget", 3000)
-            return f"Monthly I can allocate around ₹{m_budget:,}. But what exact payout or protection does that guarantee my family?"
+            return ("With my loan EMIs running, the premium has to be reasonable. What exact payout or protection does it guarantee?"
+                    if loans else "What would the premium be for my age? And what exact payout or protection does it guarantee?")
 
         # 7. Tax benefits
         if any(w in last for w in ["80c", "tax", "deduction", "exempt"]):

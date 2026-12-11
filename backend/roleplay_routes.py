@@ -54,7 +54,8 @@ async def _scorer(path: str, scenario: Any, history: list[dict[str, str]], timeo
     body = {
         "customer": {"name": scenario.customer_name, "age": scenario.customer_age,
                      "occupation": scenario.customer_occupation or "", "location": scenario.customer_location or "",
-                     "family_profile": scenario.family_profile or "", "financial_goals": scenario.financial_goals or "",
+                     "gst_value": scenario.gst_value or 0, "vehicle_value": scenario.vehicle_value or 0,
+                     "liabilities": scenario.liabilities or 0, "financial_goals": scenario.financial_goals or "",
                      "concerns": scenario.concerns or "", "category": scenario.category or ""},
         "message_history": [{"role": m["role"], "content": m["content"][:4000]} for m in history][-200:],
     }
@@ -232,7 +233,7 @@ def roleplay_assignments(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     for a in db.query(RoleplayAssignment).order_by(RoleplayAssignment.created_at.desc()).all():
         item = next((i for lv in learner_path(db, a.user_id)["levels"] for i in lv["scenarios"]
                      if i["scenario_id"] == a.scenario_id), {})
-        rows.append({"id": a.id, "scenario_id": a.scenario_id, "user_id": a.user_id,
+        rows.append({"id": a.id, "scenario_id": a.scenario_id, "user_id": a.user_id, "trainer_id": a.trainer_id,
                      "due_date": a.due_date.date().isoformat() if a.due_date else None,
                      "assigned_at": a.created_at.isoformat() if a.created_at else None,
                      "status": item.get("status"), "best_score": item.get("best_score"), "overdue": item.get("overdue")})
@@ -269,7 +270,7 @@ async def assign_roleplay(payload: AssignRoleplay, request: Request, db: Session
                 updated += 1
             else:
                 db.add(RoleplayAssignment(scenario_id=sid, user_id=uid, due_date=due,
-                                          assigned_by=getattr(request.state, "user_id", None), created_at=datetime.utcnow()))
+                                          trainer_id=getattr(request.state, "user_id", None), created_at=datetime.utcnow()))
                 created += 1
     db.commit()
     return {"ok": True, "learners": len(user_ids), "created": created, "updated": updated}
@@ -317,9 +318,10 @@ def list_scenarios(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
             "customer_age": s.customer_age,
             "customer_occupation": s.customer_occupation,
             "customer_location": s.customer_location,
-            "family_profile": s.family_profile,
             "annual_income": s.annual_income,
-            "monthly_budget": s.monthly_budget,
+            "gst_value": s.gst_value or 0,
+            "vehicle_value": s.vehicle_value or 0,
+            "liabilities": s.liabilities or 0,
             "existing_coverage": s.existing_coverage,
             "financial_goals": s.financial_goals,
             "concerns": s.concerns,
@@ -344,9 +346,10 @@ def get_scenario(scenario_id: int, db: Session = Depends(get_db)) -> dict[str, A
         "customer_age": s.customer_age,
         "customer_occupation": s.customer_occupation,
         "customer_location": s.customer_location,
-        "family_profile": s.family_profile,
         "annual_income": s.annual_income,
-        "monthly_budget": s.monthly_budget,
+        "gst_value": s.gst_value or 0,
+        "vehicle_value": s.vehicle_value or 0,
+        "liabilities": s.liabilities or 0,
         "existing_coverage": s.existing_coverage,
         "financial_goals": s.financial_goals,
         "concerns": s.concerns,
@@ -402,9 +405,10 @@ def start_session(payload: StartSessionRequest, request: Request, db: Session = 
             "customer_age": scenario.customer_age,
             "customer_occupation": scenario.customer_occupation,
             "customer_location": scenario.customer_location,
-            "family_profile": scenario.family_profile,
             "annual_income": scenario.annual_income,
-            "monthly_budget": scenario.monthly_budget,
+            "gst_value": scenario.gst_value or 0,
+            "vehicle_value": scenario.vehicle_value or 0,
+            "liabilities": scenario.liabilities or 0,
             "existing_coverage": scenario.existing_coverage,
             "financial_goals": scenario.financial_goals,
             "concerns": scenario.concerns,

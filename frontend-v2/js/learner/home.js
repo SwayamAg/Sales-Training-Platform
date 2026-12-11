@@ -64,7 +64,7 @@ export async function render(root) {
         </div>
       </section>
       <section class="section">
-        <div class="section-head"><div><h2>Training calendar</h2><p>Assessment closing dates</p></div></div>
+        <div class="section-head"><div><h2>Training calendar</h2><p>Assessment due dates</p></div></div>
         <div class="cal" id="cal"></div>
       </section>
     </div>
@@ -73,7 +73,7 @@ export async function render(root) {
       <div class="section-head"><div><h2>My tests</h2><p>Assessments assigned to you</p></div><a class="btn btn-sm" href="#/assessments">Open Assessments</a></div>
       ${tests.length ? `<ul class="list">${tests.map(a => { const s = assessmentState(a, hist(a));
         return `<li class="is-clickable" onclick="location.hash='#/assessments'"><span class="thumb" style="width:44px;flex:0 0 44px;aspect-ratio:1">${icon('test', 18)}</span>
-          <div class="grow"><div class="title">${esc(a.title)}</div><div class="meta">${a.question_count || 0} questions, ${a.duration_minutes || 60} min${a.active_window_end ? `. Closes ${fmtDate(a.active_window_end, false)}` : ''}</div></div>
+          <div class="grow"><div class="title">${esc(a.title)}</div><div class="meta">${a.question_count || 0} questions, ${a.duration_minutes || 60} min${a.active_window_end ? `. <span class="due-by">Due by ${fmtDate(a.active_window_end, false)}</span>` : ''}</div></div>
           ${s.best ? `<span class="small strong" style="font-variant-numeric:tabular-nums">${Math.round(s.best.score_percent)}%</span>` : ''}${tag(s.label, s.tone)}</li>`; }).join('')}</ul>`
         : empty('No tests assigned yet', 'Your trainer will assign assessments to you.')}
     </section>`;
@@ -94,14 +94,14 @@ function drawCal(root, tests) {
   for (let d = 1; d <= days; d++) {
     const date = new Date(month.getFullYear(), month.getMonth(), d), k = dayKey(date);
     const cls = [k === dayKey(today) ? 'today' : '', due[k] ? 'due' : ''].join(' ');
-    cells.push(`<div class="d ${cls}" ${due[k] ? `title="Closes: ${esc(due[k].join(', '))}"` : ''}>${d}${due[k] ? `<span class="sr-only"> (${esc(due[k].join(', '))} closes)</span>` : ''}</div>`);
+    cells.push(`<div class="d ${cls}" ${due[k] ? `title="Due by this day: ${esc(due[k].join(', '))}"` : ''}>${d}${due[k] ? `<span class="sr-only"> (${esc(due[k].join(', '))} due)</span>` : ''}</div>`);
   }
   const upcoming = withEnd.filter(a => new Date(a.active_window_end) >= today).sort((a, b) => new Date(a.active_window_end) - new Date(b.active_window_end)).slice(0, 3);
   box.innerHTML = `<div class="cal-head"><button class="btn btn-sm btn-icon btn-quiet" data-m="-1" aria-label="Previous month">${icon('chevL', 16)}</button>
       <span class="strong">${month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span>
       <button class="btn btn-sm btn-icon btn-quiet" data-m="1" aria-label="Next month">${icon('chevR', 16)}</button></div>
     <div class="cal-grid">${cells.join('')}</div>
-    <div class="mt-16 small">${upcoming.length ? upcoming.map(a => `<div class="row between" style="padding:6px 0;border-top:1px solid var(--line-2)"><span>${esc(a.title)}</span><span class="muted">${new Date(a.active_window_end).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('')
-      : '<p class="muted">No upcoming closing dates.</p>'}</div>`;
+    <div class="mt-16 small">${upcoming.length ? upcoming.map(a => `<div class="row between" style="padding:6px 0;border-top:1px solid var(--line-2)"><span>${esc(a.title)}</span><span class="due-by">Due by ${new Date(a.active_window_end).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('')
+      : '<p class="muted">No upcoming due dates.</p>'}</div>`;
   box.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => { cal.offset += Number(b.dataset.m); drawCal(root, tests); }));
 }

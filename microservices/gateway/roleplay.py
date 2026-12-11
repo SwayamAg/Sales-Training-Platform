@@ -40,6 +40,11 @@ async def bulk_assign(request: Request):
     return await _relay(request, await require_admin(request), "POST", "/leads/bulk-assign", json=await _json(request))
 
 
+@router.get("/api/admin/leads/template")
+async def lead_template(request: Request):
+    return await _relay(request, await require_admin(request), "GET", "/leads/template")
+
+
 @router.post("/api/admin/leads/bulk-upload")
 async def bulk_upload(request: Request):
     identity = await require_admin(request)

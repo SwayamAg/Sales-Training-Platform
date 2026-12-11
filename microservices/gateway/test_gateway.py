@@ -403,11 +403,11 @@ def test_upload_generates_grounded_content_instead_of_hardcoded_chapters(ctx):
 def test_practice_call_through_the_gateway(ctx):
     gw, learner = ctx["gw"], ctx["learner"]
     leads = gw.get("/api/leads/practice", headers=learner, params={"count": 5, "user_id": ctx["learner_id"]}).json()
-    assert leads and all(l["assigned_to_id"] == ctx["learner_id"] for l in leads)
+    assert leads and all(l["user_id"] == ctx["learner_id"] for l in leads)
     lead = leads[0]["id"]
     db = roleplay_db()
     try:
-        someone_elses = db.query(Lead).filter(Lead.assigned_to_id != ctx["learner_id"], Lead.assigned_to_id.isnot(None)).first()
+        someone_elses = db.query(Lead).filter(Lead.user_id != ctx["learner_id"], Lead.user_id.isnot(None)).first()
     finally:
         db.close()
     if someone_elses:
@@ -599,7 +599,7 @@ def test_bootstrap_is_assembled_from_the_owners(ctx):
     assert [u["id"] for u in mine["users"]] == [me]  # BUG-09: no one else's details
     assert mine["channels"]
     assert mine["attempts"] and all(a["user_id"] == me for a in mine["attempts"])
-    assert all(l["assigned_to_id"] == me for l in mine["leads"]) and mine["lead_admin"] == []
+    assert all(l["user_id"] == me for l in mine["leads"]) and mine["lead_admin"] == []
     assert all(p["user_id"] == me for p in mine["user_progress"])
     assert any(a["title"] == "Bootstrap check" for a in mine["assessments"])
 

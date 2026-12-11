@@ -247,6 +247,10 @@ The monolith still owns policies, documents, learning assets (videos, question-b
 | `microservices/gateway/data/gateway.db` | gateway | Policy-to-document links, pending render results, auto-generation status |
 | `uploads/`, `OUTPUT/`, `generated/` | monolith, video-gen | Uploaded files; rendered MP4s, scripts and voice cache (served at `/generated/`) |
 
+**Column naming.** A column that points at another record is named `<entity>_id`: `user_id` (the learner), `trainer_id` (the admin who assigned it), `team_id` (the sales campaign), `policy_id`, `scenario_id`. Older names are renamed at start-up: `leads.assigned_to_id` became `user_id` and `roleplay_assignments.assigned_by` became `trainer_id`. The leads API still returns `assigned_to_id` as an alias for older clients. Sheets follow the same names: the lead CSV template (`GET /api/admin/leads/template`) has the `leads` column names as its headers.
+
+**Lead wealth fields.** `leads` has `annual_income`, `gst_value` (yearly GST turnover), `vehicle_value` and `liabilities` (loans), all in rupees. The segment comes from the assessed income: income + 10% GST + 20% vehicle − 15% liabilities. The Rural HNI line is ₹20 L.
+
 ## API summary
 
 All routes are under `/api` on the gateway (:8000); the v2 UI on :8011 forwards them. Send `Authorization: Bearer <token>` from `/auth/login`. Interactive docs are at http://127.0.0.1:8000/docs. In the tables below, "admin" means the route is for admins only.
@@ -314,6 +318,7 @@ All routes are under `/api` on the gateway (:8000); the v2 UI on :8011 forwards 
 | GET | `/leads/practice` | A learner's assigned leads |
 | POST | `/leads/assign` · `/admin/leads/bulk-assign` | Give leads to one learner, or to a channel, a team or staff (admin) |
 | POST | `/admin/leads/bulk-upload` | Upload a CSV of leads; they are segmented, then the active rules hand them out (admin) |
+| GET | `/admin/leads/template` | The lead CSV template: column names and one example row (admin) |
 | GET, POST · PUT, DELETE | `/admin/leads/rules` · `/admin/leads/rules/{id}` | Lead assignment rules (admin) |
 | POST | `/admin/leads/rules/order` | Set the order rules are tried in (admin) |
 | POST | `/admin/leads/rules/apply` | Hand out unassigned leads by the rules (`dry_run` to preview) (admin) |
@@ -327,6 +332,7 @@ All routes are under `/api` on the gateway (:8000); the v2 UI on :8011 forwards 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/reports/executive` | Executive report: totals, skills, channels, tests, weak topics (admin) |
+| GET | `/reports/team-skills?channel=&team_id=` | Team skill averages for a channel and/or a sales campaign (admin) |
 | POST | `/reports/executive/ai-summary` | Written summary of that report (admin) |
 | GET | `/reports/learner/{id}` | One learner's report (admin) |
 | POST | `/reports/learner/{id}/coaching` | Coaching plan for a learner (admin) |

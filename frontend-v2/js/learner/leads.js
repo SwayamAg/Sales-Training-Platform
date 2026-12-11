@@ -73,7 +73,9 @@ export async function render(root, ctx) {
 // Profile facts plus the AI guidance for one lead.
 async function prepare(l, rehearse) {
   const facts = [['Phone', l.masked_phone], ['Age', l.age && `${l.age} years`], ['Location', l.location], ['Category', l.category], ['Segment', l.segment],
-    ['Family', l.family_profile], ['Annual income', l.annual_income && money(l.annual_income)], ['CIBIL score', l.cibil_score], ['Vehicle', l.vehicle_profile],
+    ['Occupation', l.family_profile], ['Annual income', l.annual_income && money(l.annual_income)], ['GST turnover', l.gst_value ? `${money(l.gst_value)} a year` : ''],
+    ['Vehicle', l.vehicle_profile], ['Vehicle value', l.vehicle_value ? money(l.vehicle_value) : ''], ['Loans & liabilities', l.liabilities ? money(l.liabilities) : ''],
+    ['CIBIL score', l.cibil_score],
     ['Employment (EPFO)', l.epfo_status], ['GST registered', l.gst_registration], ['Lead source', l.lead_source], ['Intent', l.intent]].filter(([, v]) => known(v));
   const h = drawer({ title: `Prepare for ${l.name}`, sub: 'Profile and AI guidance for your conversation', wide: true,
     body: `<dl class="kv">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl><div id="lg-body" class="mt-24">${loading('Preparing guidance…')}</div>`,

@@ -7,6 +7,7 @@ const TABS = [['overview', 'Overview'], ['executive', 'Executive AI Report'], ['
 const dur = (s) => s == null ? '—' : fmtDuration(s);
 const bars = (rows, emptyText = 'No data yet.') => rows.length ? `<div class="hbars">${rows.map(r => `<div class="hbar ${r.value < 50 ? 'low' : ''}" title="${esc(r.tip || `${r.label}: ${r.value}%`)}">
   <span class="lab">${esc(r.label)}</span><span class="trk"><span style="width:${Math.max(0, Math.min(100, r.value))}%"></span></span><span class="val">${Math.round(r.value)}%</span></div>`).join('')}</div>` : `<p class="small muted">${emptyText}</p>`;
+const skillBars = (k) => bars([{ label: 'Product knowledge', value: k.product_knowledge }, { label: 'Persuasion', value: k.persuasion }, { label: 'Empathy', value: k.empathy }]);
 const stat = (v, l, sub = '') => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
 
 export function openLearnerReport(uid) { st.tab = 'learner'; st.learner = uid; location.hash = `#/admin/reports?learner=${uid}`; }
@@ -98,8 +99,11 @@ async function executive(body, ctx) {
         <details class="mt-16"><summary class="small strong" style="cursor:pointer;color:var(--blue)">Show channel table</summary><div class="table-wrap mt-8"><table class="tbl">
           <thead><tr><th>Channel</th><th class="num">Learners</th><th class="num">Attempted</th><th class="num">Passed</th><th class="num">Avg best</th><th class="num">Violations</th></tr></thead>
           <tbody>${r.channels.map(c => `<tr><td class="strong">${esc(c.channel)}</td><td class="num">${c.learners}</td><td class="num">${c.attempted}</td><td class="num">${c.passed}</td><td class="num">${c.avg_best_score}%</td><td class="num">${c.violations}</td></tr>`).join('')}</tbody></table></div></details></div></section>
-      <section class="section"><div class="section-head"><div><h2>Team skill averages</h2><p>Across tests and practice calls</p></div></div>
-        <div class="section-body">${bars([{ label: 'Product knowledge', value: r.skills.product_knowledge }, { label: 'Persuasion', value: r.skills.persuasion }, { label: 'Empathy', value: r.skills.empathy }])}
+      <section class="section"><div class="section-head"><div><h2>Team skill averages</h2><p id="ex-sk-sub">Across tests and practice calls</p></div></div>
+        <div class="toolbar" style="padding:12px 20px 0;border:0">
+          <select class="select" id="ex-sk-ch" aria-label="Channel"><option value="">All channels</option>${channels().map(c => `<option>${esc(c)}</option>`).join('')}</select>
+          <select class="select" id="ex-sk-team" aria-label="Sales campaign"><option value="">All sales campaigns</option>${(S.data.teams || []).map(tm => `<option value="${tm.id}">${esc(tm.name)}</option>`).join('')}</select></div>
+        <div class="section-body"><div id="ex-skills">${skillBars(r.skills)}</div>
         ${r.weak_topics.length ? `<h3 class="strong mt-24" style="font-size:14px">Most-missed topics</h3><div class="row mt-8" style="gap:6px;flex-wrap:wrap">${r.weak_topics.map(w => `<span class="chip">${esc(w.topic)} <b>${w.misses}</b></span>`).join('')}</div>` : ''}</div></section>
     </div>
     <section class="section mt-24"><div class="section-head"><div><h2>Top failed questions</h2><p>Highest share of wrong answers across all attempts</p></div></div>
@@ -108,6 +112,20 @@ async function executive(body, ctx) {
     ${r.tests.length ? `<section class="section mt-24"><div class="section-head"><h2>Tests by pass rate</h2></div><div class="table-wrap"><table class="tbl">
       <thead><tr><th>Test</th><th>Audience</th><th class="num">Attempts</th><th class="num">Average score</th><th>Pass rate</th></tr></thead>
       <tbody>${r.tests.map(x => `<tr><td class="strong">${esc(x.title)}</td><td>${esc(x.channel)}</td><td class="num">${x.attempts}</td><td class="num">${x.avg_score}%</td><td><div class="score"><b>${x.pass_rate}%</b>${meter(x.pass_rate, 'good')}</div></td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+  // Team skill averages: filter by channel and/or sales campaign (team); both apply together
+  const skillFilter = async () => {
+    const ch = body.querySelector('#ex-sk-ch').value, team = body.querySelector('#ex-sk-team').value;
+    const box = body.querySelector('#ex-skills'), sub = body.querySelector('#ex-sk-sub');
+    box.innerHTML = loading('Updating…');
+    try {
+      const q = new URLSearchParams(Object.entries({ channel: ch, team_id: team }).filter(([, v]) => v));
+      const res = await api(`/reports/team-skills${q.toString() ? `?${q}` : ''}`);
+      box.innerHTML = res.learners ? skillBars(res.skills) : '<p class="small muted">No active learners match these filters.</p>';
+      sub.textContent = ch || team ? `${res.learners} learner${res.learners === 1 ? '' : 's'}, ${res.scored} with scores` : 'Across tests and practice calls';
+    } catch (e) { box.innerHTML = `<div class="callout bad">${esc(e.message)}</div>`; }
+  };
+  body.querySelector('#ex-sk-ch').addEventListener('change', skillFilter);
+  body.querySelector('#ex-sk-team').addEventListener('change', skillFilter);
   actions(body, { ai: async (b) => {
     const box = body.querySelector('#ex-ai'); box.innerHTML = loading('Analysing the training data…');
     try { const res = await busy(b, () => api('/reports/executive/ai-summary', { method: 'POST' }));
@@ -138,9 +156,9 @@ async function learner(body, ctx) {
       <section class="section"><div class="section-head"><div><h2>Proctoring and integrity</h2><p>Tab switches and fullscreen exits during tests</p></div>${flagged ? tag('Review', 'bad') : tag('Clean', 'good')}</div>
         <div class="stats">${stat(g.violations, 'Violations')}${stat(g.warnings_in_tests, 'Warnings in tests', `${g.tests_with_warnings} test(s)`)}${stat(dur(g.avg_duration_seconds), 'Average time')}${stat(dur(g.fastest_duration_seconds), 'Fastest test')}</div></section>
     </div>
-    <section class="section mt-24"><div class="section-head"><div><h2>${icon('spark', 16)} Personalised coaching</h2><p>Based on this learner's scores, topics and calls</p></div>
-      <button class="btn btn-primary btn-sm" data-act="coach">Generate coaching</button></div>
-      <div class="section-body" id="rp-coach"><p class="small muted">Generate advice tailored to this learner.</p></div></section>
+    <section class="section mt-24"><div class="section-head"><div><h2>${icon('spark', 16)} Personalized Recommendation</h2><p>Based on this learner's scores, topics and calls</p></div>
+      <button class="btn btn-primary btn-sm" data-act="coach">Get Personalized Recommendation</button></div>
+      <div class="section-body" id="rp-coach"><p class="small muted">Get a recommendation tailored to this learner.</p></div></section>
     ${r.topics.length ? `<section class="section mt-24"><div class="section-head"><div><h2>Accuracy by topic</h2><p>Weakest first</p></div></div>
       <div class="section-body">${bars(r.topics.slice(0, 10).map(x => ({ label: x.topic, value: x.accuracy, tip: `${x.topic}: ${x.accuracy}% correct over ${x.questions} question(s)` })))}</div></section>` : ''}
     <section class="section mt-24"><div class="section-head"><h2>Attempt history</h2></div>
@@ -156,9 +174,9 @@ async function learner(body, ctx) {
   actions(body, {
     bd: (b) => { const row = body.querySelector(`#bd-${b.dataset.id}`); row.hidden = !row.hidden; b.setAttribute('aria-expanded', String(!row.hidden)); b.textContent = row.hidden ? 'Questions' : 'Hide'; },
     coach: async (b) => {
-      const box = body.querySelector('#rp-coach'); box.innerHTML = loading('Preparing coaching advice…');
+      const box = body.querySelector('#rp-coach'); box.innerHTML = loading('Preparing the personalized recommendation…');
       try { const res = await busy(b, () => api(`/reports/learner/${uid}/coaching`, { method: 'POST' })); if (st.learner !== uid) return;
-        box.innerHTML = `<div class="markdown">${md(res.advice)}</div>${res.source === 'offline' ? '<p class="small muted mt-12">The AI service is offline, so this advice was built from the learner\'s scores and weak topics.</p>' : ''}`; }
+        box.innerHTML = `<div class="markdown">${md(res.advice)}</div>${res.source === 'offline' ? '<p class="small muted mt-12">The AI service is offline, so this recommendation was built from the learner\'s scores and weak topics.</p>' : ''}`; }
       catch (e) { box.innerHTML = `<div class="callout bad">${esc(e.message)}</div>`; }
     },
   });

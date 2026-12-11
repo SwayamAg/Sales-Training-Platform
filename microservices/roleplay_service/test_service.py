@@ -70,7 +70,7 @@ def ctx():
         admin, learners = people(2)
         rdb = roleplay_db()
         try:  # a clean start: the first learner owns no leads, so the pool hand-out can be checked
-            rdb.query(Lead).filter(Lead.assigned_to_id == learners[0][0]).update({Lead.assigned_to_id: None})
+            rdb.query(Lead).filter(Lead.user_id == learners[0][0]).update({Lead.user_id: None})
             rdb.commit()
         finally:
             rdb.close()
@@ -121,7 +121,7 @@ def test_learners_get_their_own_leads_only(ctx):
     mine = c.get("/leads/practice", headers=ctx["learner"]).json()
     # matched from the pool by performance (testkit.lead_results: skills 8.4/10/6/6, average 7.6, Clean: Gold),
     # within Gold's cap of 15 open leads, each with the reason it was matched
-    assert 1 <= len(mine) <= 15 and all(l["assigned_to_id"] == ctx["learner_id"] for l in mine)
+    assert 1 <= len(mine) <= 15 and all(l["user_id"] == ctx["learner_id"] for l in mine)
     assert all(l["assignment_reason"] for l in mine)
     # asking for someone else's leads returns your own
     spoof = c.get("/leads/practice", headers=ctx["learner"], params={"user_id": ctx["other_id"]}).json()
@@ -209,10 +209,43 @@ def test_own_database_with_a_one_time_legacy_import(ctx):
     assert "roleplay.db" in settings.database_url
 
 
+
+def test_an_old_leads_table_is_renamed_to_user_id_and_gets_the_wealth_columns(ctx, monkeypatch):
+    import sqlite3
+    from sqlalchemy import create_engine
+    old = TMP / "old_roleplay.db"
+    engine = create_engine(f"sqlite:///{old.as_posix()}")
+    models.Base.metadata.create_all(engine)
+    engine.dispose()
+    con = sqlite3.connect(old)
+    required = {c.name: (0 if c.type.python_type is int else "") for c in Lead.__table__.columns
+                if not c.nullable and not c.primary_key}
+    row = {**required, "id": 1, "name": "Old lead", "user_id": 42, "annual_income": 900000}
+    con.execute(f"INSERT INTO leads ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    con.execute("ALTER TABLE leads RENAME COLUMN user_id TO assigned_to_id")
+    for name in ("gst_value", "vehicle_value", "liabilities"):
+        con.execute(f"ALTER TABLE leads DROP COLUMN {name}")
+    con.commit()
+    con.close()
+    current = settings.database_url
+    monkeypatch.setattr(settings, "legacy_db_path", str(TMP / "missing.db"))
+    settings.database_url = f"sqlite:///{old.as_posix()}"
+    try:
+        models.init_db()
+        db = roleplay_db()
+        try:
+            lead = db.query(Lead).filter(Lead.id == 1).one()
+            assert (lead.user_id, lead.gst_value, lead.vehicle_value, lead.liabilities) == (42, 0, 0, 0)
+        finally:
+            db.close()
+    finally:
+        settings.database_url = current
+        models.init_db()
+
 def test_bootstrap_exports(ctx):
     c = ctx["c"]
     mine = c.get("/export/leads", headers=ctx["learner"]).json()
-    assert mine and all(l["assigned_to_id"] == ctx["learner_id"] for l in mine)
+    assert mine and all(l["user_id"] == ctx["learner_id"] for l in mine)
     assert len(c.get("/export/leads", headers=ctx["admin"]).json()) > len(mine)
     rows = c.get("/export/attempt-rows", headers=ctx["learner"]).json()
     assert rows and all(r["user_id"] == ctx["learner_id"] for r in rows) and rows[0]["created_at"].endswith("Z")
@@ -310,6 +343,47 @@ def test_segment_comes_from_income_not_the_car_or_cibil():
     assert categorize_lead({"annual_income": 4500000, "location": "Rural Village"}) == "Rural HNI"
 
 
+
+def test_assessed_income_counts_gst_vehicle_and_loans():
+    from microservices.roleplay_service.leads import assessed_income, categorize_lead
+    rural = {"annual_income": 1800000, "gst_value": 3000000, "vehicle_value": 1000000, "location": "Rural Village"}
+    assert assessed_income(rural) == 2300000 and categorize_lead(rural) == "Rural HNI"  # 18 L + 3 L + 2 L
+    assert categorize_lead({"annual_income": 1800000, "location": "Rural Village"}) == "Affluent"
+    assert categorize_lead({"annual_income": 2000000, "location": "Rural Village"}) == "Rural HNI"  # line is now 20 L
+    indebted = {"annual_income": 6000000, "liabilities": 12000000, "location": "Urban tier 1",
+                "family_profile": "Salaried Professional"}
+    assert assessed_income(indebted) == 4200000 and categorize_lead(indebted) == "Affluent"
+    trader = {"annual_income": 4000000, "gst_value": 20000000, "vehicle_value": 5000000, "location": "Urban tier 1",
+              "family_profile": "Business Owner"}
+    assert assessed_income(trader) == 7000000 and categorize_lead(trader) == "Urban HNI"
+    assert assessed_income({"annual_income": 100000, "liabilities": 9000000}) == 0
+
+
+def test_lead_sheet_uses_the_column_names_and_accepts_common_headers(ctx):
+    from microservices.roleplay_service.leads import CSV_COLUMNS, csv_template, parse_lead_csv
+    template = csv_template()
+    assert template.splitlines()[0].split(",") == CSV_COLUMNS
+    leads, skipped = parse_lead_csv(template.encode(), 10)
+    assert not skipped and leads[0].gst_value == 3000000 and leads[0].category == "Rural HNI"
+    sheet = ("Name,Income,GST Turnover,Vehicle Value,Loans,Occupation,Location\n"
+             "Kiran Rao,1500000,0,800000,500000,Doctor,Urban tier 2\n")
+    (lead,), skipped = parse_lead_csv(sheet.encode(), 10)
+    assert not skipped
+    assert (lead.vehicle_value, lead.liabilities, lead.family_profile) == (800000, 500000, "Doctor")
+    res = ctx["c"].get("/leads/template", headers=ctx["admin"])
+    assert res.status_code == 200 and res.json()["columns"] == CSV_COLUMNS
+    assert ctx["c"].get("/leads/template", headers=ctx["learner"]).status_code == 403
+
+
+def test_the_persona_knows_its_gst_vehicle_and_loans_not_its_family():
+    from microservices.roleplay_service.calls import persona_prompt, rupees_text
+    lead = Lead(name="Kiran", age=40, annual_income=1500000, gst_value=24000000, vehicle_value=1800000,
+                liabilities=2500000, vehicle_profile="SUV owner", family_profile="Business Owner", location="Pune")
+    prompt = persona_prompt(lead)
+    assert "₹2.4 Cr" in prompt and "₹18 L" in prompt and "₹25 L outstanding" in prompt
+    assert "Your family" not in prompt and "Your work: Business Owner" in prompt
+    assert rupees_text(10000000) == "₹1 Cr" and rupees_text(450000) == "₹4 L"
+
 def test_plan_follows_rule_order_balances_load_and_respects_caps():
     from microservices.roleplay_service.leads import plan_assignment
 
@@ -348,7 +422,7 @@ def test_assignment_rules_hand_out_uploaded_leads(ctx):
 
     db = roleplay_db()
     try:
-        pool_before = db.query(Lead).filter(Lead.assigned_to_id.is_(None)).count()
+        pool_before = db.query(Lead).filter(Lead.user_id.is_(None)).count()
     finally:
         db.close()
     preview = c.post("/leads/rules/apply", headers=admin, json={"dry_run": True}).json()
@@ -361,7 +435,7 @@ def test_assignment_rules_hand_out_uploaded_leads(ctx):
     assert res["leads_added"] == 3 and res["auto_assigned"]["assigned"] >= 2
     db = roleplay_db()
     try:
-        owners = {l.name: l.assigned_to_id for l in db.query(Lead).filter(Lead.name.like("Rule %")).all()}
+        owners = {l.name: l.user_id for l in db.query(Lead).filter(Lead.name.like("Rule %")).all()}
     finally:
         db.close()
     assert owners["Rule One"] in (ctx["learner_id"], ctx["other_id"]) and owners["Rule Two"] in (ctx["learner_id"], ctx["other_id"])
@@ -391,9 +465,9 @@ def test_admin_preview_assigns_nothing_and_apply_hands_out_by_tier(ctx):
     results["calls"].append(scored_call(ctx["other_id"], 4, 4, 4))  # Starter: Mass Market and Emerging Affluent only
     db = roleplay_db()
     try:  # the copied demo data gave this learner 30 leads, over a Starter's cap: back to the pool
-        db.query(Lead).filter(Lead.assigned_to_id == ctx["other_id"]).update({Lead.assigned_to_id: None})
+        db.query(Lead).filter(Lead.user_id == ctx["other_id"]).update({Lead.user_id: None})
         db.commit()
-        pool_before = db.query(Lead).filter(Lead.assigned_to_id.is_(None)).count()
+        pool_before = db.query(Lead).filter(Lead.user_id.is_(None)).count()
     finally:
         db.close()
     assert c.get("/admin/leads/performance", headers=ctx["learner"]).status_code == 403
@@ -403,15 +477,15 @@ def test_admin_preview_assigns_nothing_and_apply_hands_out_by_tier(ctx):
     assert rows[ctx["other_id"]]["tier"] == "Starter" and rows[ctx["learner_id"]]["tier"] == "Gold"
     db = roleplay_db()
     try:
-        assert db.query(Lead).filter(Lead.assigned_to_id.is_(None)).count() == pool_before
+        assert db.query(Lead).filter(Lead.user_id.is_(None)).count() == pool_before
     finally:
         db.close()
 
     done = c.post("/admin/leads/performance/apply", headers=ctx["admin"]).json()
     db = roleplay_db()
     try:
-        theirs = db.query(Lead).filter(Lead.assigned_to_id == ctx["other_id"]).all()
-        assert done["assigned"] == pool_before - db.query(Lead).filter(Lead.assigned_to_id.is_(None)).count()
+        theirs = db.query(Lead).filter(Lead.user_id == ctx["other_id"]).all()
+        assert done["assigned"] == pool_before - db.query(Lead).filter(Lead.user_id.is_(None)).count()
     finally:
         db.close()
     assert len(theirs) == done["per_learner"][str(ctx["other_id"])]  # JSON object keys are strings
@@ -437,14 +511,14 @@ def test_assigning_by_hand_clears_the_matching_reason(ctx):
     c = ctx["c"]
     db = roleplay_db()
     try:
-        lead = db.query(Lead).filter(Lead.assigned_to_id == ctx["other_id"], Lead.assignment_reason.isnot(None)).first()
+        lead = db.query(Lead).filter(Lead.user_id == ctx["other_id"], Lead.assignment_reason.isnot(None)).first()
     finally:
         db.close()
     assert c.post("/leads/assign", headers=ctx["admin"], json={"lead_id": lead.id, "user_id": ctx["learner_id"]}).json()["ok"]
     db = roleplay_db()
     try:
         moved = db.get(Lead, lead.id)
-        assert moved.assigned_to_id == ctx["learner_id"] and moved.assignment_reason is None
+        assert moved.user_id == ctx["learner_id"] and moved.assignment_reason is None
     finally:
         db.close()
 

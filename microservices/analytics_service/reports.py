@@ -93,6 +93,18 @@ def executive(all_users: List[dict], tests: List[dict], attempts: List[dict], ca
     }
 
 
+def team_skills(all_users: List[dict], channel: Optional[str] = None, member_ids: Optional[set] = None) -> dict:
+    """Skill averages of the active learners in a channel and/or a sales campaign (team); both filters
+    apply together. A learner with no score yet for a skill does not pull that average down."""
+    learners = [u for u in all_users if u["role"] == "sales" and u["active"] == 1
+                and (not channel or (u["channel"] or "HSBC") == channel)
+                and (member_ids is None or u["id"] in member_ids)]
+    keys = {"product_knowledge": "product_knowledge_score", "persuasion": "persuasion_score", "empathy": "empathy_score"}
+    return {"channel": channel, "learners": len(learners),
+            "scored": sum(1 for u in learners if any(u[k] for k in keys.values())),
+            "skills": {name: _avg(u[k] for u in learners if u[k]) for name, k in keys.items()}}
+
+
 def executive_fallback(report: dict) -> str:
     t = report["totals"]
     lines = [f"- {t['attempted']} of {t['learners']} active learners have taken a test; "

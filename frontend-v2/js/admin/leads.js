@@ -18,7 +18,7 @@ export async function render(root, ctx) {
     <section class="section">
       <div class="mix">
         <div class="row between"><div><span class="strong" style="font-size:22px;font-variant-numeric:tabular-nums">${leads.length}</span> <span class="muted">leads in the pool</span></div>
-          <span class="small muted">${leads.filter(l => l.assigned_to_id).length} assigned to staff</span></div>
+          <span class="small muted">${leads.filter(l => l.user_id).length} assigned to staff</span></div>
         <div class="mix-bar mt-12" aria-hidden="true">${CATS.map(([c, col]) => countOf(c) ? `<span style="flex:${countOf(c) / total};background:${col}" title="${c}: ${countOf(c)}"></span>` : '').join('')}${other ? `<span style="flex:${other / total};background:#D5DBE3"></span>` : ''}</div>
         <div class="mix-keys" role="group" aria-label="Filter by category">
           <button data-cat="all" aria-pressed="${f.cat === 'all'}">All categories <b>${leads.length}</b></button>
@@ -41,7 +41,7 @@ export async function render(root, ctx) {
   function rows() {
     const s = f.q.trim().toLowerCase();
     const key = { id: l => l.id, name: l => l.name, age: l => l.age, income: l => l.annual_income || 0, cibil: l => l.cibil_score || 0 }[f.sort];
-    return leads.filter(l => (f.cat === 'all' || l.category === f.cat) && (f.who === 'all' || (f.who === 'open' ? !l.assigned_to_id : !!l.assigned_to_id))
+    return leads.filter(l => (f.cat === 'all' || l.category === f.cat) && (f.who === 'all' || (f.who === 'open' ? !l.user_id : !!l.user_id))
       && (!s || `${l.name} ${l.location} ${l.inferred_need} ${l.segment}`.toLowerCase().includes(s)))
       .sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * f.dir; });
   }
@@ -58,7 +58,7 @@ export async function render(root, ctx) {
         <td><span class="strong">${esc(l.name)}</span><span class="sub">${esc(l.inferred_need || '')}</span></td>
         <td class="num">${l.age ?? '—'}</td><td><span class="chip">${esc(l.category || 'Unknown')}</span></td><td>${esc(l.location || '—')}</td>
         <td class="num">${l.annual_income ? money(l.annual_income) : '—'}</td><td>${l.tier ? status(l.tier) : '—'}</td><td class="num">${l.cibil_score || '—'}</td>
-        <td>${l.assigned_to_id ? esc(userById(l.assigned_to_id)?.name || 'Unknown') : '<span class="muted">Unassigned</span>'}</td></tr>`).join('')}</tbody></table></div>
+        <td>${l.user_id ? esc(userById(l.user_id)?.name || 'Unknown') : '<span class="muted">Unassigned</span>'}</td></tr>`).join('')}</tbody></table></div>
       ${list.length > shown.length ? `<div style="padding:14px 20px"><button class="btn btn-block" data-act="more">Show ${Math.min(PAGE, list.length - shown.length)} more of ${list.length - shown.length}</button></div>` : ''}`
       : empty('No leads match', leads.length ? 'Change the category or search.' : 'Upload a CSV of leads to fill the pool.');
     root.querySelector('#ld-all')?.addEventListener('change', (e) => { shown.forEach(l => e.target.checked ? f.sel.add(l.id) : f.sel.delete(l.id)); table(); });
@@ -85,13 +85,17 @@ export async function render(root, ctx) {
 }
 
 function openLead(l) {
-  const fields = [['Phone', l.masked_phone], ['Age', l.age], ['Annual income', l.annual_income ? money(l.annual_income) : ''], ['Location', l.location], ['Segment', l.segment],
-    ['Family', l.family_profile], ['Intent', l.intent], ['Likely need', l.inferred_need], ['Vehicle', l.vehicle_profile], ['Assets', l.asset_signal], ['Lead source', l.lead_source],
+  const fields = [['Phone', l.masked_phone], ['Age', l.age], ['Annual income', l.annual_income ? money(l.annual_income) : ''],
+    ['GST turnover', l.gst_value ? `${money(l.gst_value)} a year` : ''], ['Vehicle value', l.vehicle_value ? money(l.vehicle_value) : ''],
+    ['Loans & liabilities', l.liabilities ? money(l.liabilities) : ''],
+    ['Assessed income', l.assessed_income != null && l.assessed_income !== l.annual_income ? `${money(l.assessed_income)} (sets the category)` : ''],
+    ['Location', l.location], ['Segment', l.segment],
+    ['Occupation', l.family_profile], ['Intent', l.intent], ['Likely need', l.inferred_need], ['Vehicle', l.vehicle_profile], ['Assets', l.asset_signal], ['Lead source', l.lead_source],
     ['Digital signal', l.digital_signal], ['EPFO status', l.epfo_status], ['GST registered', l.gst_registration], ['CIBIL score', l.cibil_score || ''], ['Confidence', l.confidence_level]]
     .filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== 'Unknown');
   drawer({ title: l.name, sub: `${esc(l.category || 'Unknown')}${l.tier ? `, ${esc(l.tier)} tier` : ''}`, body: `
     <dl class="kv">${fields.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    <div class="callout mt-24">${l.assigned_to_id ? `Assigned to <span class="strong">${esc(userById(l.assigned_to_id)?.name || 'Unknown')}</span>.` : 'Not assigned yet. Select it in the table and choose Assign Selected.'}</div>`,
+    <div class="callout mt-24">${l.user_id ? `Assigned to <span class="strong">${esc(userById(l.user_id)?.name || 'Unknown')}</span>.` : 'Not assigned yet. Select it in the table and choose Assign Selected.'}</div>`,
     foot: `<button class="btn" data-close>Close</button>` });
 }
 
@@ -99,10 +103,19 @@ function upload(after) {
   const h = drawer({ title: 'Bulk Upload CSV', sub: 'Each lead is categorised automatically after upload. Active assignment rules then hand the new leads to learners.', body: `
     <label class="dropzone" for="ld-file">${icon('upload', 28)}<span class="strong">Choose a CSV file</span><span class="small muted" id="ld-fname">or drop it here</span>
       <input type="file" id="ld-file" accept=".csv" class="sr-only"></label>
-    <h3 class="strong mt-24" style="font-size:14px">Columns we read</h3>
-    <p class="small muted mt-8">name, masked_phone, age, annual_income, location, family_profile, intent, vehicle_profile, lead_source, cibil_score. Missing columns are left blank.</p>`,
+    <div class="row between mt-24" style="gap:12px;flex-wrap:wrap"><h3 class="strong" style="font-size:14px">Columns we read</h3>
+      <button class="btn btn-sm" id="ld-template">${icon('download', 15)}Download template</button></div>
+    <p class="small muted mt-8">name, masked_phone, age, annual_income, gst_value, vehicle_value, liabilities, cibil_score, location, family_profile (occupation), intent, vehicle_profile, lead_source, epfo_status, gst_registration, vahan_no, tier. Amounts are in rupees. Missing columns are left blank.</p>
+    <p class="small muted mt-8">The category comes from the assessed income: annual income, plus 10% of GST turnover and 20% of vehicle value, minus 15% of loans and liabilities. Rural leads are Rural HNI from ₹20 L.</p>`,
     foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="ld-go">Upload &amp; Categorize</button>` });
   const input = h.el.querySelector('#ld-file'), zone = h.el.querySelector('.dropzone');
+  h.el.querySelector('#ld-template').addEventListener('click', async (e) => {
+    try {
+      const t = await busy(e.currentTarget, () => api('/admin/leads/template'));
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([t.csv], { type: 'text/csv' })), download: t.filename });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (err) { toast(`The template could not download: ${err.message}`, 'bad'); }
+  });
   const show = () => { h.el.querySelector('#ld-fname').textContent = input.files[0]?.name || 'or drop it here'; zone.classList.toggle('has-file', !!input.files[0]); };
   input.addEventListener('change', show);
   zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
@@ -144,7 +157,7 @@ function openRules(after) {
   let data = { rules: [], categories: [] }, report = null;
 
   const draw = () => {
-    const rules = data.rules, open = (S.data.leads || []).filter(l => !l.assigned_to_id).length;
+    const rules = data.rules, open = (S.data.leads || []).filter(l => !l.user_id).length;
     body.innerHTML = `${report ? reportHtml(report) : ''}
       <div class="row between ${report ? 'mt-24' : ''}"><p class="small muted">${plural(open, 'lead')} unassigned right now.</p>
         <button class="btn btn-sm" data-r="add">${icon('plus', 14)}Add Rule</button></div>

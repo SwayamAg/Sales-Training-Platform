@@ -173,3 +173,21 @@ def test_no_released_videos_is_not_counted_as_watched():
     assert not some["phase1"]["complete"] and not some["phase2"]["unlocked"]
     done = reports.phases({"playable_video_ids": [1, 2], "watched_asset_ids": [1, 2], "channel": "HSBC"}, [], [])
     assert done["phase1"]["complete"] and done["phase2"]["unlocked"]
+
+
+def test_team_skill_averages_filter_by_channel_and_sales_campaign():
+    from microservices.analytics_service.reports import team_skills
+
+    def user(i, channel, pk, role="sales", active=1):
+        return {"id": i, "role": role, "active": active, "channel": channel,
+                "product_knowledge_score": pk, "persuasion_score": 0, "empathy_score": 0}
+    users = [user(1, "HSBC", 80), user(2, "HSBC", 60), user(3, "Agency", 40), user(4, "Agency", 0),
+             user(5, "HSBC", 99, role="admin"), user(6, "HSBC", 10, active=0)]
+    every = team_skills(users)
+    assert (every["learners"], every["scored"], every["skills"]["product_knowledge"]) == (4, 3, 60)
+    hsbc = team_skills(users, "HSBC")
+    assert (hsbc["learners"], hsbc["skills"]["product_knowledge"]) == (2, 70)
+    campaign = team_skills(users, None, {2, 3})
+    assert (campaign["learners"], campaign["skills"]["product_knowledge"]) == (2, 50)
+    both = team_skills(users, "Agency", {2, 3, 4})
+    assert (both["learners"], both["scored"], both["skills"]["product_knowledge"]) == (2, 1, 40)

@@ -38,7 +38,8 @@ def fallback_customer_reply(lead: Lead, history: list[dict]) -> str:
     last = (agent_lines[-1] if agent_lines else "").lower()
     turn = len(agent_lines)
     rng = random.Random(f"{lead.id}-{turn}")
-    family = lead.family_profile or "married, two kids"
+    work = lead.family_profile or "working in a private company"
+    gst, vehicle, loans = (int(getattr(lead, f, 0) or 0) for f in ("gst_value", "vehicle_value", "liabilities"))
     older, busy = (lead.age or 35) > 50, (lead.annual_income or 0) > 1500000
     price_sensitive = (lead.annual_income or 0) < 500000 or (lead.cibil_score or 700) < 650
 
@@ -62,9 +63,21 @@ def fallback_customer_reply(lead: Lead, history: list[dict]) -> str:
                          "Okay, you can share the brochure. If the premium is fine, we can meet this weekend."])
         return pick(["Abhi decide nahi kar sakta. Call me after a few days.",
                      "Hmm, I need to think about it. You haven't really asked what I need."])
-    if re.search(r"family|wife|husband|kids|children|dependent|married", last):
-        return pick([f"Achha, family? Well, {family.lower()}, and they all depend on my income only.",
-                     f"See, my situation is {family.lower()}. That's why I'm careful with money."])
+    if re.search(r"\b(gst|turnover|business|shop|firm)\b", last):
+        return pick([f"My business does around {_lakhs(gst)} turnover a year, GST-registered. Margins are thin though.",
+                     f"GST turnover is about {_lakhs(gst)}. But cash flow is not steady every month."] if gst else
+                    ["I don't have a GST business. I'm " + work.lower() + ".",
+                     "No business as such, no GST. Why do you ask?"])
+    if re.search(r"\b(loan|loans|emi|emis|liabilit\w*|debt|outstanding)\b", last):
+        return pick([f"Yes, around {_lakhs(loans)} is still outstanding on loans. The EMIs are my first priority.",
+                     f"I have about {_lakhs(loans)} in loans. If something happens to me, that is my worry."] if loans else
+                    ["No loans right now, thankfully.", "No EMIs, I cleared my last loan."])
+    if re.search(r"\b(car|vehicle|suv|bike|drive)\b", last):
+        return pick([f"I drive a {(lead.vehicle_profile or 'car').lower().replace(' owner', '')}, worth maybe {_lakhs(vehicle)}.",
+                     f"Haan, I have a vehicle, around {_lakhs(vehicle)}. Why, is it related to insurance?"] if vehicle else
+                    ["I don't have a car, I manage with public transport.", "No vehicle as such."])
+    if re.search(r"work|job|occupation|profession|do for a living", last):
+        return pick([f"I'm {work.lower()}. Busy most days.", f"See, I'm {work.lower()}, so time is limited."])
     if re.search(r"income|salary|earn|monthly|annual", last):
         return pick([f"Roughly {_lakhs(lead.annual_income)} a year. Why do you need to know that?",
                      f"Around {_lakhs(lead.annual_income)} per annum, but there are many expenses also."])

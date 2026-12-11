@@ -93,7 +93,7 @@ def open_load(db: Session) -> Dict[int, int]:
     practised = {(a.user_id, a.assessment_id) for a in db.query(Attempt.user_id, Attempt.assessment_id)
                  .filter(Attempt.attempt_type == "lead_roleplay").all()}
     load: Dict[int, int] = {}
-    for lead_id, user_id in db.query(Lead.id, Lead.assigned_to_id).filter(Lead.assigned_to_id.isnot(None)).all():
+    for lead_id, user_id in db.query(Lead.id, Lead.user_id).filter(Lead.user_id.isnot(None)).all():
         if (user_id, lead_id) not in practised:
             load[user_id] = load.get(user_id, 0) + 1
     return load
@@ -104,14 +104,14 @@ async def run(db: Session, dry_run: bool, rules_plan: Callable[[Session, bool], 
     async with _lock:
         rules_report, ruled = await rules_plan(db, dry_run)
         everyone = await profiles(db)
-        pool = [lead for lead in db.query(Lead).filter(Lead.assigned_to_id.is_(None)).order_by(Lead.id).all()
+        pool = [lead for lead in db.query(Lead).filter(Lead.user_id.is_(None)).order_by(Lead.id).all()
                 if lead.id not in ruled]
         load = open_load(db)
         before = dict(load)
         matched, report = plan(pool, everyone, load)
         if not dry_run:
             for lead, user_id, why in matched:
-                lead.assigned_to_id = user_id
+                lead.user_id = user_id
                 lead.assignment_reason = why
             db.commit()
         by_user = {}

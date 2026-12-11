@@ -26,7 +26,7 @@ export async function render(root, ctx) {
     if (!item) return '<td>—</td>';
     const [label, tone] = STATUS[item.status] || ['—', ''];
     return `<td>${tag(label, tone)}${item.best_score != null ? `<span class="sub">best ${Math.round(item.best_score)}</span>` : ''}
-      ${item.assigned_by_trainer ? `<span class="sub" style="color:${item.overdue ? 'var(--red)' : 'var(--blue)'}">${item.overdue ? 'Overdue' : 'Assigned'}${item.due_date ? `, due ${fmtDate(item.due_date, false)}` : ''}</span>` : ''}</td>`;
+      ${item.assigned_by_trainer ? `<span class="sub" style="color:${item.overdue ? 'var(--red)' : 'var(--blue)'}">${item.overdue ? 'Overdue' : 'Assigned'}</span>${item.due_date ? `<span class="sub due-by">Due by ${fmtDate(item.due_date, false)}</span>` : ''}` : ''}</td>`;
   };
   const rows = people.map(u => {
     const p = byUser[u.id]; if (!p) return '';

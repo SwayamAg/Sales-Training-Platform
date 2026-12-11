@@ -76,9 +76,15 @@ class RoleplayScenario(Base):
     customer_age: Mapped[int] = mapped_column(Integer)
     customer_occupation: Mapped[str] = mapped_column(String(120))
     customer_location: Mapped[str] = mapped_column(String(80))
-    family_profile: Mapped[str] = mapped_column(String(180))
+    # No longer part of the persona (feedback: family and budget replaced by GST, vehicle and liabilities).
+    # Kept in the table so existing databases and their NOT NULL constraint still accept new rows.
+    family_profile: Mapped[str] = mapped_column(String(180), default="")
     annual_income: Mapped[int] = mapped_column(Integer)
-    monthly_budget: Mapped[int] = mapped_column(Integer, default=5000)
+    monthly_budget: Mapped[int] = mapped_column(Integer, default=0)
+    # The persona's wealth signals in rupees: yearly GST turnover, vehicle value, outstanding loans/liabilities
+    gst_value: Mapped[int] = mapped_column(Integer, default=0)
+    vehicle_value: Mapped[int] = mapped_column(Integer, default=0)
+    liabilities: Mapped[int] = mapped_column(Integer, default=0)
     existing_coverage: Mapped[str] = mapped_column(String(240), default="None")
     financial_goals: Mapped[str] = mapped_column(String(240), default="Family financial security")
     concerns: Mapped[str] = mapped_column(String(240), default="Affordability & claim settlement")
@@ -127,7 +133,7 @@ class RoleplayAssignment(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scenario_id: Mapped[int] = mapped_column(ForeignKey("roleplay_scenarios.id"), index=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)  # a core-auth-service user
-    assigned_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    trainer_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # the admin who assigned it (was assigned_by)
     due_date: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

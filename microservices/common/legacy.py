@@ -6,7 +6,7 @@ import logging
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Dict, Iterable, Optional
 
 from sqlalchemy import Column, DateTime, MetaData, String, Table, insert, select, text
 from sqlalchemy.engine import Engine
@@ -27,8 +27,11 @@ def mark_done(engine: Engine, key: str, value: str) -> None:
         conn.execute(insert(service_meta).values(key=key, value=value))
 
 
-def copy_table(legacy_db: Path, engine: Engine, table: Table, where: Optional[str] = None) -> int:
-    """Copy rows of `table` (same name and columns) from the legacy SQLite file; ids are kept."""
+def copy_table(legacy_db: Path, engine: Engine, table: Table, where: Optional[str] = None,
+               renamed: Optional[Dict[str, str]] = None) -> int:
+    """Copy rows of `table` (same name and columns) from the legacy SQLite file; ids are kept.
+    `renamed` maps a legacy column name to its new name (e.g. assigned_to_id -> user_id)."""
+    renamed = renamed or {}
     src = sqlite3.connect(f"file:{legacy_db.as_posix()}?mode=ro", uri=True)
     src.row_factory = sqlite3.Row
     try:
@@ -36,8 +39,9 @@ def copy_table(legacy_db: Path, engine: Engine, table: Table, where: Optional[st
         if not exists:
             return 0
         legacy_columns = {r["name"] for r in src.execute(f"PRAGMA table_info({table.name})")}
-        columns = [c.name for c in table.columns if c.name in legacy_columns]
-        quoted = ", ".join(f'"{c}"' for c in columns)  # some columns are SQL keywords ("order")
+        old_name = {new: old for old, new in renamed.items() if old in legacy_columns}
+        columns = [c.name for c in table.columns if c.name in legacy_columns or c.name in old_name]
+        quoted = ", ".join(f'"{old_name.get(c, c)}" AS "{c}"' for c in columns)  # some columns are SQL keywords
         rows = src.execute(f'SELECT {quoted} FROM "{table.name}"' + (f" WHERE {where}" if where else "")).fetchall()
     finally:
         src.close()
@@ -63,12 +67,15 @@ def import_once(engine: Engine, legacy_db: Path, key: str, tables: Iterable) -> 
         return
     tables = list(tables)
     with engine.connect() as conn:
-        if any(conn.execute(text(f'SELECT 1 FROM "{t.name}" LIMIT 1')).first() for t, _ in tables):
+        if any(conn.execute(text(f'SELECT 1 FROM "{entry[0].name}" LIMIT 1')).first() for entry in tables):
             mark_done(engine, key, "skipped: target already had data")
             return
     if not legacy_db.is_file():
         mark_done(engine, key, "skipped: no legacy database")
         return
-    counts = {t.name + (f" ({w})" if w else ""): copy_table(legacy_db, engine, t, w) for t, w in tables}
+    counts = {}
+    for entry in tables:  # (Table, where) or (Table, where, {legacy column: new column})
+        t, w, renamed = (tuple(entry) + (None,))[:3]
+        counts[t.name + (f" ({w})" if w else "")] = copy_table(legacy_db, engine, t, w, renamed)
     mark_done(engine, key, f"imported from {legacy_db.name}: {counts}")
     log.info("Imported legacy rows from %s: %s", legacy_db, counts)

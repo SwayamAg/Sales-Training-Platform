@@ -86,7 +86,7 @@ Examples:
 
     try {
       execSync(
-        `npx remotion render src/video/index.ts ${compositionId} "${outMp4}" --props="${propsFile}"`,
+        `npx remotion render src/video/index.ts ${compositionId} "${outMp4}" --props="${propsFile}" --jpeg-quality=95 --crf=16`,
         {
           stdio: 'inherit',
           cwd: resolve(__dirname, '..'),

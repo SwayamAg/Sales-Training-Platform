@@ -426,7 +426,9 @@ button.chip:hover { border-color: var(--ink-4); }
 .cal-grid .dow { color: var(--ink-4); font-size: 12px; padding: 4px 0; }
 .cal-grid .d { padding: 7px 0; border-radius: var(--r-control); color: var(--ink-2); }
 .cal-grid .d.today { background: var(--ink); color: #fff; font-weight: 600; }
-.cal-grid .d.due { background: var(--marigold-wash); color: var(--amber); font-weight: 600; box-shadow: inset 0 -2px 0 var(--marigold); }
+.cal-grid .d.due { background: var(--red-wash); color: var(--red); font-weight: 600; box-shadow: inset 0 -2px 0 var(--red); }
+/* Deadlines read "Due by <date>" in red everywhere (calendar, test lists, roleplay assignments) */
+.due-by { color: var(--red); font-weight: 600; white-space: nowrap; }
 
 
 .markdown p + p, .markdown ul + p, .markdown p + ul { margin-top: 8px; }

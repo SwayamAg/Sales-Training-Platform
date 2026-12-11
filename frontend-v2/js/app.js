@@ -25,7 +25,7 @@ const LEARNER = [
   { id: 'assessments', label: 'Assessments', title: 'Assessments', desc: 'Take timed assessments and get AI feedback.', mod: './learner/assessments.js' },
   { id: 'roleplay', label: 'Roleplay', title: 'Roleplay', desc: 'Practise consultative selling with AI customers.', mod: './learner/roleplay.js' },
   { id: 'my-leads', label: 'My Leads', title: 'My Leads', desc: 'Real leads assigned to you. Read the AI guidance before you contact each one.', mod: './learner/leads.js', locked: () => !leadPracticeUnlocked() },
-  { id: 'insights', label: 'My Insights', title: 'My Insights', desc: 'Your training report: test results, coaching and roleplay scores.', mod: './learner/insights.js' },
+  { id: 'insights', label: 'My Insights', title: 'My Insights', desc: 'Your training report: test results, personalized recommendations and roleplay scores.', mod: './learner/insights.js' },
 ];
 
 const app = document.getElementById('app');

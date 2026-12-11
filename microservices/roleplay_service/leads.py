@@ -8,30 +8,82 @@ from sqlalchemy.orm import Session
 
 from .models import LEAD_PROFILE_FIELDS, Lead
 
-INT_FIELDS = {"age": 30, "cibil_score": 700, "annual_income": 500000}
+INT_FIELDS = {"age": 30, "cibil_score": 700, "annual_income": 500000, "gst_value": 0, "vehicle_value": 0, "liabilities": 0}
 
 CATEGORIES = ["Ultra HNI", "Urban HNI", "Urban HNI Salaries", "Rural HNI", "Affluent", "Emerging Affluent", "Mass Market"]
 
-def categorize_lead(row: Dict[str, Any]) -> str:
-    """Wealth segment from annual income alone (rural leads have a lower HNI line).
+# How each wealth signal counts towards the income a lead is assessed on (rupees in, rupees out)
+GST_SHARE = 0.10        # 10% of yearly GST turnover: the business's typical net margin
+VEHICLE_SHARE = 0.20    # 20% of the value of the vehicles owned: a lifestyle signal of unreported income
+LIABILITY_SHARE = 0.15  # 15% of outstanding loans and liabilities: about a year of repayments, taken off
 
-    The monolith's version also used the car and CIBIL score, so an SUV owner with CIBIL 750 on
-    ₹18 L came out 'Ultra HNI'. Car and CIBIL stay on the lead as signals, not as the segment."""
-    income = int(row.get("annual_income", 0) or 0)
+RURAL_HNI_FROM = 2000000  # ₹20 L (was ₹40 L): rural HNIs earn less on paper than urban ones
+URBAN_HNI_FROM = 5000000
+ULTRA_HNI_FROM = 10000000
+
+# The lead sheet's columns are the database's own names; these spoken-style headers are accepted too
+CSV_COLUMNS = ["name", "masked_phone", "age", "annual_income", "gst_value", "vehicle_value", "liabilities",
+               "cibil_score", "location", "family_profile", "intent", "vehicle_profile", "lead_source",
+               "epfo_status", "gst_registration", "vahan_no", "tier"]
+CSV_ALIASES = {
+    "phone": "masked_phone", "mobile": "masked_phone", "income": "annual_income", "annual income": "annual_income",
+    "gst": "gst_value", "gst value": "gst_value", "gst turnover": "gst_value", "gst_turnover": "gst_value",
+    "vehicle value": "vehicle_value", "vehicle": "vehicle_profile", "car": "vehicle_profile",
+    "liability": "liabilities", "loans": "liabilities", "loan": "liabilities", "loan/liability": "liabilities",
+    "loan_liability": "liabilities", "outstanding loans": "liabilities", "cibil": "cibil_score",
+    "cibil score": "cibil_score", "occupation": "family_profile", "source": "lead_source", "lead source": "lead_source",
+}
+
+
+def _rupees(value: Any) -> int:
+    try:
+        return int(float(str(value or 0).replace(",", "")))
+    except ValueError:
+        return 0
+
+
+def assessed_income(row: Dict[str, Any]) -> int:
+    """The income a lead is segmented on: declared income, plus a share of GST turnover and of vehicle
+    value, minus a share of loans and liabilities (never below zero)."""
+    value = (_rupees(row.get("annual_income")) + GST_SHARE * _rupees(row.get("gst_value"))
+             + VEHICLE_SHARE * _rupees(row.get("vehicle_value")) - LIABILITY_SHARE * _rupees(row.get("liabilities")))
+    return max(0, int(round(value)))
+
+
+def categorize_lead(row: Dict[str, Any]) -> str:
+    """Wealth segment from the assessed income (rural leads have a lower HNI line, ₹20 L).
+
+    CIBIL score is not part of the segment: the monolith's version used it and the car type, so an SUV
+    owner with CIBIL 750 on ₹18 L came out 'Ultra HNI'. Vehicles now count by their value instead."""
+    income = assessed_income(row)
     location = str(row.get("location", "")).lower()
     occupation = str(row.get("family_profile", "")).lower()
     is_rural = "rural" in location or "village" in location or "tier 3" in location
-    if income >= 10000000:
+    if income >= ULTRA_HNI_FROM:
         return "Ultra HNI"
-    if income >= 5000000 and not is_rural:
+    if income >= URBAN_HNI_FROM and not is_rural:
         return "Urban HNI Salaries" if "salari" in occupation else "Urban HNI"
-    if income >= 4000000 and is_rural:
+    if income >= RURAL_HNI_FROM and is_rural:
         return "Rural HNI"
     if income >= 1500000:
         return "Affluent"
     if income >= 500000:
         return "Emerging Affluent"
     return "Mass Market"
+
+
+def csv_template() -> str:
+    """The lead sheet: a header row with the database column names, and one example row."""
+    example = {"name": "Ramesh Patil", "masked_phone": "98*****21", "age": 44, "annual_income": 1800000,
+               "gst_value": 3000000, "vehicle_value": 1000000, "liabilities": 0, "cibil_score": 760,
+               "location": "Rural Village", "family_profile": "Business Owner", "intent": "Family protection",
+               "vehicle_profile": "SUV owner", "lead_source": "Bank branch referral", "epfo_status": "Unknown",
+               "gst_registration": "Yes", "vahan_no": "MH12AB1234", "tier": "High"}
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=CSV_COLUMNS, lineterminator="\n")
+    writer.writeheader()
+    writer.writerow(example)
+    return out.getvalue()
 
 
 def rule_matches(rule: Dict[str, Any], lead: Lead) -> bool:
@@ -83,7 +135,8 @@ def parse_lead_csv(content: bytes, max_rows: int) -> Tuple[List[Lead], List[Dict
         if len(leads) >= max_rows:
             skipped.append({"row": number, "error": f"Over the {max_rows}-row limit; split the file"})
             break
-        row = {k.strip(): (v or "").strip() for k, v in row.items() if k}
+        row = {CSV_ALIASES.get(k.strip().lower(), k.strip().lower().replace(" ", "_")): (v or "").strip()
+               for k, v in row.items() if k}
         if not row.get("name"):
             skipped.append({"row": number, "error": "Missing name"})
             continue
@@ -96,6 +149,7 @@ def parse_lead_csv(content: bytes, max_rows: int) -> Tuple[List[Lead], List[Dict
         leads.append(Lead(
             name=values["name"][:120], masked_phone=(values.get("masked_phone") or "0000000000")[:40],
             age=numbers["age"], cibil_score=numbers["cibil_score"], annual_income=numbers["annual_income"],
+            gst_value=numbers["gst_value"], vehicle_value=numbers["vehicle_value"], liabilities=numbers["liabilities"],
             location=(values.get("location") or "Unknown")[:80], segment=(values.get("segment") or "Unknown")[:80],
             category=categorize_lead(values), family_profile=(values.get("family_profile") or "")[:160],
             intent=(values.get("intent") or "")[:120],
@@ -108,10 +162,10 @@ def give_leads(db: Session, leads: List[Lead], user_ids: List[int]) -> int:
     added = 0
     for uid in user_ids:
         for lead in leads:
-            if lead.assigned_to_id is None:
-                lead.assigned_to_id = uid
-            elif lead.assigned_to_id != uid:
-                db.add(Lead(**{f: getattr(lead, f) for f in LEAD_PROFILE_FIELDS}, assigned_to_id=uid))
+            if lead.user_id is None:
+                lead.user_id = uid
+            elif lead.user_id != uid:
+                db.add(Lead(**{f: getattr(lead, f) for f in LEAD_PROFILE_FIELDS}, user_id=uid))
             else:
                 continue
             added += 1
@@ -137,11 +191,15 @@ def demo_leads(count: int = 100) -> List[Lead]:
         income = random.randint(3, 150) * 100000
         occupation = random.choice(["Salaried Professional", "Business Owner", "Farmer", "Freelancer"])
         location = "Urban tier 1" if urban else "Rural Village"
+        gst = random.randint(10, 300) * 100000 if occupation == "Business Owner" else 0
+        vehicle_value = {"Entry car owner": 500000, "Hatchback owner": 600000, "Family car owner": 900000,
+                         "Sedan owner": 1400000, "SUV owner": 2200000, "Premium car owner": 6000000}[vehicle]
+        loans = random.choice([0, 0, 500000, 1500000, 3500000, 8000000])
+        wealth = {"annual_income": income, "gst_value": gst, "vehicle_value": vehicle_value, "liabilities": loans}
         leads.append(Lead(
             name=f"{first} {last}", masked_phone=f"98*****{10 + (index % 90):02d}", age=24 + ((index * 7) % 39),
-            cibil_score=cibil, annual_income=income,
-            category=categorize_lead({"annual_income": income, "cibil_score": cibil, "location": location,
-                                      "family_profile": occupation, "vehicle_profile": vehicle}),
+            cibil_score=cibil, annual_income=income, gst_value=gst, vehicle_value=vehicle_value, liabilities=loans,
+            category=categorize_lead({**wealth, "location": location, "family_profile": occupation}),
             location=location, segment=f"{'Urban' if urban else 'Rural'} · {vehicle.split(' owner')[0]}",
             family_profile=occupation, intent=needs[index % len(needs)], vehicle_profile=vehicle, asset_signal="",
             lead_source=sources[(index * 3) % len(sources)], digital_signal="",

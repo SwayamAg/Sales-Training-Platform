@@ -172,7 +172,7 @@ def to_engine_project(video: Dict[str, Any], captions: bool = True, align_transi
         segment = segments[k] if k < len(segments) else None
         if captions and segment and "caption" not in ids:
             elements.append({"id": "caption", "type": "text", "text": segment["text"][:300], "style": "caption",
-                             "position": "bottom_center", "layer": 4})
+                             "position": "bottom_center", "layer": 4, "width": 1600, "height": 150})
             animations.append({"target": "caption", "action": "fadeIn", "start": 0, "duration": 0.4, "easing": "easeOut"})
         bg = scene.get("background", {"type": "solid"})
         engine_scene = {"id": scene["id"], "duration": duration, "background": bg,

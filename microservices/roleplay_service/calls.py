@@ -22,6 +22,22 @@ INJECTION = re.compile(
     re.IGNORECASE)
 
 
+
+def rupees_text(value: int) -> str:
+    """₹ in the way a customer says it: ₹35 L, ₹1.2 Cr."""
+    value = int(value or 0)
+    return f"₹{value / 10000000:.1f} Cr".replace(".0 Cr", " Cr") if value >= 10000000 else f"₹{round(value / 100000)} L"
+
+
+def wealth_facts(lead) -> str:
+    """The lead's GST turnover, vehicle value and loans, as lines of the customer's own facts."""
+    gst, vehicle, loans = (int(getattr(lead, f, 0) or 0) for f in ("gst_value", "vehicle_value", "liabilities"))
+    return (f"- Your business's yearly GST turnover: {rupees_text(gst) if gst else 'none, you are not GST-registered'}.\n"
+            f"- Your vehicle: {lead.vehicle_profile or 'No vehicle'}"
+            + (f", worth about {rupees_text(vehicle)}" if vehicle else "") + ".\n"
+            f"- Your loans and other liabilities: {rupees_text(loans) + ' outstanding' if loans else 'none'}.\n")
+
+
 def persona_prompt(lead: Lead) -> str:
     traits = []
     if lead.age and lead.age > 50:
@@ -43,8 +59,8 @@ def persona_prompt(lead: Lead) -> str:
         f"\n\nPERSONALITY: {' '.join(traits)}\n\n"
         "YOUR LIFE (this is who you are — you know all of this about yourself):\n"
         f"- You earn approximately ₹{lead.annual_income} per year.\n"
-        f"- Your family: {lead.family_profile or 'You prefer not to discuss'}.\n"
-        f"- Your vehicle: {lead.vehicle_profile or 'No vehicle'}.\n"
+        f"- Your work: {lead.family_profile or 'You prefer not to discuss'}.\n"
+        + wealth_facts(lead) +
         f"- Your credit score is around {lead.cibil_score}.\n\n"
         "You have received a phone call from an insurance sales agent. You did NOT initiate this call. "
         "You do NOT know that the agent has any data about you — as far as you know, this is a cold call.\n\n"

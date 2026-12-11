@@ -3,6 +3,7 @@ and the leaderboard. Computes from the owners' exports on each request (data vol
 materialised snapshots are the next step if that ever gets slow."""
 import asyncio
 import json
+from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException
 
@@ -36,6 +37,13 @@ async def executive(who: Caller = Depends(admin)):
     users, tests, attempts, calls = await asyncio.gather(
         sources.users(), sources.tests(who), sources.test_attempts(who), sources.calls(who))
     return reports.executive(users, tests, attempts, calls)
+
+
+@app.get("/reports/team-skills")
+async def team_skills(channel: Optional[str] = None, team_id: Optional[int] = None, who: Caller = Depends(admin)):
+    """Team skill averages for one channel and/or one sales campaign (team)."""
+    members = set(await sources._auth().resolve_learners(team_id=team_id)) if team_id else None
+    return {**reports.team_skills(await sources.users(), channel or None, members), "team_id": team_id}
 
 
 @app.post("/reports/executive/ai-summary")

@@ -40,7 +40,12 @@ class Lead(Base):
     gst_registration: Mapped[str] = mapped_column(String(80), default="No")
     vahan_no: Mapped[str] = mapped_column(String(40), default="")
     tier: Mapped[str] = mapped_column(String(20), default="Medium")
-    assigned_to_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Wealth signals in rupees, used with annual_income to set the segment (see leads.assessed_income)
+    gst_value: Mapped[int] = mapped_column(Integer, default=0)       # yearly GST turnover of the lead's business
+    vehicle_value: Mapped[int] = mapped_column(Integer, default=0)   # value of the vehicles the lead owns
+    liabilities: Mapped[int] = mapped_column(Integer, default=0)     # outstanding loans and other liabilities
+    # The learner (core-auth user) the lead is assigned to; None while it is in the pool. Was assigned_to_id.
+    user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     # The product this lead is practised on: its brochure grades the learner's product claims
     policy_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     ai_guidance: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -95,7 +100,7 @@ class AssignmentRule(Base):
 
 
 LEAD_PROFILE_FIELDS = [c.name for c in Lead.__table__.columns
-                       if c.name not in ("id", "assigned_to_id", "ai_guidance", "assignment_reason")]
+                       if c.name not in ("id", "user_id", "ai_guidance", "assignment_reason")]
 
 _sessions = None
 
@@ -118,8 +123,14 @@ def init_db() -> None:
             conn.execute(text("ALTER TABLE leads ADD COLUMN policy_id INTEGER"))
         if sqlite and "assignment_reason" not in columns:
             conn.execute(text("ALTER TABLE leads ADD COLUMN assignment_reason TEXT"))
+        if sqlite:
+            if "assigned_to_id" in columns and "user_id" not in columns:  # naming standard: <entity>_id
+                conn.execute(text("ALTER TABLE leads RENAME COLUMN assigned_to_id TO user_id"))
+            for name in ("gst_value", "vehicle_value", "liabilities"):
+                if name not in columns:
+                    conn.execute(text(f"ALTER TABLE leads ADD COLUMN {name} INTEGER DEFAULT 0"))
     import_once(engine, settings.legacy_db_path, "legacy_import_v1", [
-        (Lead.__table__, None),
+        (Lead.__table__, None, {"assigned_to_id": "user_id"}),
         (Attempt.__table__, "attempt_type IN ('lead_roleplay', 'lead_practice')"),
     ])
     if sqlite:
@@ -133,10 +144,10 @@ def init_db() -> None:
         from .leads import categorize_lead, demo_leads
         if not db.query(Lead).first():
             db.add_all(demo_leads())
-        # segments now come from income alone: correct leads stored under the old rules
+        # segments come from income, GST turnover, vehicles and liabilities: correct leads stored under older rules
         for lead in db.query(Lead).all():
-            category = categorize_lead({"annual_income": lead.annual_income, "location": lead.location,
-                                        "family_profile": lead.family_profile})
+            category = categorize_lead({f: getattr(lead, f) for f in
+                                        ("annual_income", "gst_value", "vehicle_value", "liabilities", "location", "family_profile")})
             if lead.category != category:
                 lead.category = category
         db.commit()

@@ -39,9 +39,9 @@ export async function render(root, ctx) {
     return `<li style="align-items:flex-start;padding:18px 20px;gap:16px;${locked ? 'opacity:.6' : ''}">${avatar(s.customer_name, 'lg')}
       <div class="grow">
         <div class="row" style="gap:8px;flex-wrap:wrap"><span class="title" style="font-size:16px">${esc(s.customer_name)}</span>${tag(s.difficulty, lvTone[s.difficulty] || '')}<span class="chip">${esc(s.category)}</span>
-          ${item.assigned_by_trainer ? `<span class="tag ${item.overdue ? 'bad' : 'info'}">${item.overdue ? 'Overdue: ' : 'Assigned by your trainer'}${item.due_date ? `${item.overdue ? '' : ', '}due ${fmtDate(item.due_date, false)}` : ''}</span>` : ''}</div>
+          ${item.assigned_by_trainer ? `<span class="tag ${item.overdue ? 'bad' : 'info'}">${item.overdue ? 'Overdue' : 'Assigned by your trainer'}</span>${item.due_date ? `<span class="tag bad">Due by ${fmtDate(item.due_date, false)}</span>` : ''}` : ''}</div>
         <div class="small strong" style="color:var(--ink-2);margin-top:4px">${esc(s.title)}</div>
-        <div class="small muted mt-8">${s.customer_age}, ${esc(s.customer_occupation || '')} in ${esc(s.customer_location || '')}. Earns ${money(s.annual_income || 0)} a year, budget ${money(s.monthly_budget || 4000)} a month. Has: ${esc(s.existing_coverage || 'no cover')}.</div>
+        <div class="small muted mt-8">${s.customer_age}, ${esc(s.customer_occupation || '')} in ${esc(s.customer_location || '')}. Earns ${money(s.annual_income || 0)} a year. GST turnover: ${s.gst_value ? money(s.gst_value) : 'none'}. Vehicle: ${s.vehicle_value ? money(s.vehicle_value) : 'none'}. Loans: ${s.liabilities ? money(s.liabilities) : 'none'}. Has: ${esc(s.existing_coverage || 'no cover')}.</div>
         ${objection ? `<p class="small mt-8" style="color:var(--ink-2)"><span class="strong">Main objection:</span> “${esc(objection)}”</p>` : ''}
         ${(s.learning_objectives || []).length ? `<p class="small mt-8 muted">You will practise: ${s.learning_objectives.slice(0, 2).map(esc).join('; ')}</p>` : ''}
       </div>
@@ -68,7 +68,7 @@ export async function render(root, ctx) {
       <div class="stat"><div class="v">${path.passed} of ${path.total}</div><div class="l">Roleplays passed</div></div>
       <div class="stat"><div class="v">${esc(path.current_level || 'All done')}</div><div class="l">Current level</div></div>
       <div class="stat"><div class="v">${assignedOpen.length}</div><div class="l">Assigned by your trainer, still to pass</div>
-        ${assignedOpen.length ? `<div class="small muted mt-8">${assignedOpen.map(x => `${esc(x.customer_name)}${x.due_date ? ` (due ${fmtDate(x.due_date, false)})` : ''}`).join(', ')}</div>` : ''}</div></div></section>
+        ${assignedOpen.length ? `<div class="small muted mt-8">${assignedOpen.map(x => `${esc(x.customer_name)}${x.due_date ? ` <span class="due-by">(Due by ${fmtDate(x.due_date, false)})</span>` : ''}`).join(', ')}</div>` : ''}</div></div></section>
     <div class="mt-24">${path.levels.map(levelBlock).join('')}</div>
     <section class="section mt-24"><div class="section-head"><div><h2>Roleplay history</h2><p>Compare your scores and reopen any report</p></div></div>
       ${attempts.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Scenario</th><th>Date</th><th class="num">Length</th><th class="num">Empathy</th><th class="num">Persuasion</th><th class="num">Product</th><th class="num">Overall</th><th></th></tr></thead>
@@ -97,8 +97,10 @@ export async function render(root, ctx) {
     ctx.actionsEl.innerHTML = '';
     window.scrollTo({ top: 0 });
     startCall({ root, kind: 'scenario', sessionId: res.session_id, opening: res.initial_message || 'Hello? Who is this?', backLabel: 'Back to Roleplay',
-      lead: { id: s.id, name: s.customer_name, age: s.customer_age, location: s.customer_location, segment: s.category || 'Term Insurance', annual_income: s.annual_income, family_profile: s.family_profile },
-      facts: [['Scenario', s.title], ['Occupation', s.customer_occupation], ['Income', s.annual_income ? `${money(s.annual_income)} a year` : ''], ['Budget', `${money(s.monthly_budget || 4000)} a month`], ['Family', s.family_profile], ['Has', s.existing_coverage]],
+      lead: { id: s.id, name: s.customer_name, age: s.customer_age, location: s.customer_location, segment: s.category || 'Term Insurance', annual_income: s.annual_income, family_profile: s.customer_occupation },
+      facts: [['Scenario', s.title], ['Occupation', s.customer_occupation], ['Income', s.annual_income ? `${money(s.annual_income)} a year` : ''],
+        ['GST turnover', s.gst_value ? `${money(s.gst_value)} a year` : 'None'], ['Vehicle value', s.vehicle_value ? money(s.vehicle_value) : 'None'],
+        ['Loans & liabilities', s.liabilities ? money(s.liabilities) : 'None'], ['Has', s.existing_coverage]],
       onBack: back, onRetry: () => start(id) });
   }
 }

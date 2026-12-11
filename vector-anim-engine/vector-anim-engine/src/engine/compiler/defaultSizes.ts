@@ -1,3 +1,6 @@
+// Captions: room for three lines of 32px text across most of a 1920px frame
+export const CAPTION_SIZE = { width: 1600, height: 150 };
+
 export const DEFAULT_SIZES: Record<string, { width: number; height: number }> = {
   text: { width: 560, height: 72 },
   richText: { width: 560, height: 72 },
@@ -39,7 +42,7 @@ export function getElementSize(el: any): { width: number; height: number } {
       return { width: el.width || 640, height: el.height || 80 };
     }
     if (el.style === 'caption') {
-      return { width: el.width || 700, height: el.height || 64 };
+      return { width: el.width || CAPTION_SIZE.width, height: el.height || CAPTION_SIZE.height };
     }
     return { width: el.width || 520, height: el.height || 72 };
   }

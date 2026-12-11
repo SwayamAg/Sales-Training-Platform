@@ -79,19 +79,20 @@ Each test in the list has **Assign** (change who can see it) and **Settings** (t
 
 ### Leads
 - Tick leads, then **Assign Selected** and choose a channel, a sales campaign or individual staff. Each learner gets their own copy of the lead with its full profile.
-- **Bulk Upload CSV** adds leads; they are put into a wealth segment automatically. The segment comes from annual income alone:
+- **Bulk Upload CSV** adds leads; they are put into a wealth segment automatically. Click **Download template** for the sheet: its headers are the database column names (`annual_income`, `gst_value`, `vehicle_value`, `liabilities`, ...), and common headers such as "GST Turnover" or "Loans" are accepted too.
+- The segment comes from the **assessed income**: annual income + 10% of GST turnover + 20% of vehicle value − 15% of loans and liabilities.
 
-  | Segment | Annual income |
+  | Segment | Assessed income |
   |---|---|
   | Ultra HNI | ₹1 Cr or more |
   | Urban HNI | ₹50 L or more |
   | Urban HNI Salaries | ₹50 L or more, salaried |
-  | Rural HNI | ₹40 L or more, in a rural area |
+  | Rural HNI | ₹20 L or more, in a rural area |
   | Affluent | ₹15 L or more |
   | Emerging Affluent | ₹5 L or more |
   | Mass Market | Below ₹5 L |
 
-  The car and CIBIL score stay on the lead as signals, but they do not change its segment.
+  Example: a rural lead earning ₹18 L with ₹30 L GST turnover and a ₹10 L car is assessed at ₹23 L, so Rural HNI. The car type and CIBIL score stay on the lead as signals, but they do not change its segment.
 - Filter the table by segment and by assigned or unassigned, and click a lead for its full profile.
 - **Assignment Rules** hand out unassigned leads automatically.
   - **What a rule sets:** the segments it takes (none ticked takes any lead) and who receives them: a channel, a sales campaign or chosen staff. It can also limit how many leads one learner may hold.

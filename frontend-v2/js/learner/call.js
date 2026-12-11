@@ -28,7 +28,9 @@ export async function startCall(opts) {
   stopCall();
   const { root, lead } = opts;
   call = { ...opts, history: [], started: Date.now(), busy: false, recording: false, dictation: '' };
-  const facts = opts.facts || [['Segment', lead.segment], ['Income', lead.annual_income ? `${money(lead.annual_income)} a year` : ''], ['CIBIL', lead.cibil_score], ['Family', lead.family_profile], ['Vehicle', lead.vehicle_profile]];
+  const facts = opts.facts || [['Segment', lead.segment], ['Income', lead.annual_income ? `${money(lead.annual_income)} a year` : ''], ['CIBIL', lead.cibil_score], ['Occupation', lead.family_profile], ['Vehicle', lead.vehicle_profile],
+    ['GST turnover', lead.gst_value ? `${money(lead.gst_value)} a year` : ''], ['Vehicle value', lead.vehicle_value ? money(lead.vehicle_value) : ''],
+    ['Loans & liabilities', lead.liabilities ? money(lead.liabilities) : '']];
   root.innerHTML = `<div class="call">
     <aside class="section persona" id="cl-persona">
       ${avatar(lead.name, 'xl')}

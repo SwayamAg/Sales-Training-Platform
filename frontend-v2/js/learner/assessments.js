@@ -13,7 +13,8 @@ export async function render(root, ctx) {
 
   root.innerHTML = `<section class="section">${tests.map(a => {
     const hist = mine.filter(x => x.assessment_id === a.id); const s = assessmentState(a, hist);
-    const win = a.active_window_start || a.active_window_end ? `${a.active_window_start ? fmtDate(a.active_window_start) : 'Now'} until ${a.active_window_end ? fmtDate(a.active_window_end) : 'no end date'}` : 'Always open';
+    const win = a.active_window_end ? `${a.active_window_start ? `Opens ${fmtDate(a.active_window_start)}. ` : ''}<span class="due-by">Due by ${fmtDate(a.active_window_end)}</span>`
+      : a.active_window_start ? `Opens ${fmtDate(a.active_window_start)}, no due date` : 'Always open';
     const rem = s.label === 'Not passed' ? remedialFor(parseJSON(s.best?.ai_feedback || '{}', {}), a) : null;
     return `<div class="testrow">
       <div><div class="row" style="gap:10px"><span class="strong" style="font-size:16px">${esc(a.title)}</span>${tag(s.label, s.tone)}</div>

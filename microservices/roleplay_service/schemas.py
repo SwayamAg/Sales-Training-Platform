@@ -62,7 +62,10 @@ class ScenarioCustomer(BaseModel):
     age: Optional[int] = None
     occupation: str = ""
     location: str = ""
-    family_profile: str = ""
+    family_profile: str = ""  # no longer sent by the monolith: personas dropped family for wealth signals
+    gst_value: int = 0
+    vehicle_value: int = 0
+    liabilities: int = 0
     financial_goals: str = ""
     concerns: str = ""
     category: str = ""

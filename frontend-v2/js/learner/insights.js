@@ -1,4 +1,4 @@
-// My Insights (learner): a training report card. Assessment history, personalised coaching, then every roleplay with its three skill scores.
+// My Insights (learner): a training report card. Assessment history, Personalized Recommendation, then every roleplay with its three skill scores.
 import { S, api, esc, icon, tag, md, meter, fmtDate, fmtDuration, myAttempts, attemptPassed, assessmentById, passPercentFor, parseJSON,
   videoPackages, loading, empty, actions, toast } from '../core.js';
 import { scenarioReport, gradeOf, stopCall } from './call.js';
@@ -73,8 +73,8 @@ export async function render(root, ctx) {
     </section>
 
     <section class="section mt-24">
-      <div class="section-head"><div><h2>${icon('spark', 16)} Personalised coaching</h2><p>Built from your test feedback and roleplay scores</p></div>
-        <button class="btn btn-primary btn-sm" data-act="coach">Generate AI coaching</button></div>
+      <div class="section-head"><div><h2>${icon('spark', 16)} Personalized Recommendation</h2><p>Built from your test feedback and roleplay scores</p></div>
+        <button class="btn btn-primary btn-sm" data-act="coach">Get Personalized Recommendation</button></div>
       <div class="section-body"><div id="my-coach"></div>${coaching(tests, roleplays, rpAvg)}</div>
     </section>
 
@@ -97,13 +97,13 @@ export async function render(root, ctx) {
     </section>`;
 
   actions(root, {
-    // The same AI coaching your trainer sees on Reports, written to you
+    // The same Personalized Recommendation your trainer sees on Reports, written to you
     coach: async (b) => {
-      const box = root.querySelector('#my-coach'); box.innerHTML = loading('Preparing your coaching…');
+      const box = root.querySelector('#my-coach'); box.innerHTML = loading('Preparing your personalized recommendation…');
       b.classList.add('is-busy'); b.disabled = true;
       try { const res = await api(`/reports/learner/${u.id}/coaching`, { method: 'POST' }); if (ctx.stale()) return;
-        box.innerHTML = `<div class="callout" style="display:block;margin-bottom:16px"><div class="strong small">From your AI coach</div><div class="markdown mt-8">${md(res.advice)}</div>
-          ${res.source === 'offline' ? '<p class="small muted mt-12">The AI coach is offline, so this advice was built from your scores and weak topics.</p>' : ''}</div>`; }
+        box.innerHTML = `<div class="callout" style="display:block;margin-bottom:16px"><div class="strong small">Your personalized recommendation</div><div class="markdown mt-8">${md(res.advice)}</div>
+          ${res.source === 'offline' ? '<p class="small muted mt-12">The AI service is offline, so this recommendation was built from your scores and weak topics.</p>' : ''}</div>`; }
       catch (e) { box.innerHTML = `<div class="callout bad">${esc(e.message)}</div>`; }
       finally { b.classList.remove('is-busy'); b.disabled = false; }
     },
