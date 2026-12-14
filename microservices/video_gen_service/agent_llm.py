@@ -53,7 +53,18 @@ def available(role: str) -> bool:
     return settings.llm_enabled
 
 
-async def complete(role: str, system: str, prompt: str, json_mode: bool = False) -> str:
+def context_for(role: str, system: str, prompt: str) -> int:
+    """The Ollama context window for one call: the prompt (about 3 characters a token for this mix of
+    English, figures and JSON) plus room for the role's answer, rounded up to 2k, between the configured
+    floor (ollama_num_ctx; planner_num_ctx for the planner) and ollama_max_ctx."""
+    floor = settings.planner_num_ctx if role == "planner" else settings.ollama_num_ctx
+    needed = (len(system) + len(prompt)) // 3 + getattr(settings, f"{role}_answer_tokens", 4000)
+    needed = -(-needed // 2048) * 2048
+    return max(floor, min(settings.ollama_max_ctx, needed))
+
+
+async def complete(role: str, system: str, prompt: str, json_mode: bool = False,
+                   json_schema: Optional[Dict[str, Any]] = None) -> str:
     if role in _fakes:
         return await _fakes[role](system, prompt)
     if not settings.llm_enabled:
@@ -71,12 +82,14 @@ async def complete(role: str, system: str, prompt: str, json_mode: bool = False)
                           ollama_endpoint=c.endpoint or settings.ollama_endpoint,
                           ollama_api_key=c.api_key or settings.ollama_api_key)
     return await ollama.complete(cfg, system, prompt, temperature=0.3, json_mode=json_mode,
-                                 num_ctx=settings.planner_num_ctx if role == "planner" else settings.ollama_num_ctx)
+                                 num_ctx=context_for(role, system, prompt), json_schema=json_schema)
 
 
-async def complete_json(role: str, system: str, prompt: str) -> Any:
-    """The model's answer parsed as JSON; LLMUnavailable if it isn't JSON."""
-    text = await complete(role, system, prompt + "\n\nReturn valid JSON only, with no text before or after it.", json_mode=True)
+async def complete_json(role: str, system: str, prompt: str, schema: Optional[Dict[str, Any]] = None) -> Any:
+    """The model's answer parsed as JSON; LLMUnavailable if it isn't JSON. With a local Ollama model,
+    `schema` constrains the answer to that JSON schema; other providers get it only through the prompt."""
+    text = await complete(role, system, prompt + "\n\nReturn valid JSON only, with no text before or after it.",
+                          json_mode=True, json_schema=schema)
     data = parse_json(text)
     if data is None:
         raise LLMUnavailable(f"The {role} model did not return JSON")

@@ -38,7 +38,9 @@ class Settings(BaseSettings):
     max_passages: int = 6
     passage_chars: int = 1800
     llm_enabled: bool = True
-    llm_timeout: float = 120.0
+    # A full scene plan from the local model takes about 2 minutes on this Mac (129 s measured,
+    # 14 Dec 2026); 120 s timed out and every video fell back to the template writer
+    llm_timeout: float = 420.0
     ollama_mode: str = Field("local", validation_alias=AliasChoices("VIDEO_OLLAMA_MODE", "TRAINING_OLLAMA_MODE"))
     ollama_model: str = Field("llama3.2", validation_alias=AliasChoices("VIDEO_OLLAMA_MODEL", "TRAINING_OLLAMA_MODEL"))
     local_ollama_endpoint: str = Field(
@@ -69,17 +71,24 @@ class Settings(BaseSettings):
     reviewer_api_key: str = ""
     llm_effort: str = "high"  # anthropic only: low | medium | high | xhigh | max
     llm_max_tokens: int = 32000
-    # Local Ollama context window for the agents. 8192 fits comfortably in GPU VRAM (8GB)
-    # without spilling into slow CPU memory, keeping generation fast and responsive.
+    # Local Ollama context window: the floor for every agent call. Each call is sized to its prompt plus
+    # room for the answer (agent_llm.context_for), up to ollama_max_ctx. A fixed 8192 cut the script
+    # agent's answer off mid-JSON (prompt ~5k tokens + answer ~5k), so every script fell back to the template.
     ollama_num_ctx: int = 8192
+    ollama_max_ctx: int = 32768
+    # Tokens kept free for each role's answer: a plan, a scene plan (~5k tokens for 7 scenes), a review
+    planner_answer_tokens: int = 6000
+    script_answer_tokens: int = 7000
+    reviewer_answer_tokens: int = 2500
     # The planner reads up to planner_max_chars of the document and answers with a long JSON plan; in 8k
     # tokens the plan was cut off mid-way (invalid JSON), so every course fell back to the template planner
     planner_num_ctx: int = 16384
-    planner_max_chars: int = 24000  # document text limit for the planner prompt
+    planner_max_chars: int = 30000  # document text in the planner prompt: every chunk is included, trimmed to fit
     # Course shape and pacing
     max_modules: int = 4
     max_videos_per_module: int = 3
-    max_videos: int = 8
+    max_videos: int = 10
+    remedial_videos: int = 2  # of max_videos, kept for remedial videos on topics easy to get wrong
     min_video_seconds: int = 30
     max_video_seconds: int = 120
     words_per_second: float = 2.5  # the narrator's planned pace ('moderate')
@@ -87,7 +96,7 @@ class Settings(BaseSettings):
     # Review loop limits (step 7) and concurrency
     review_rounds: int = 3  # script attempts per video, counting the first
     replan_rounds: int = 1  # course-check re-plans per course
-    script_concurrency: int = 2
+    script_concurrency: int = 1  # one local model: two scripts at once only made each slower than the timeout
     allow_illustrative_figures: bool = True  # worked examples with made-up amounts, if framed as examples (To decide 13)
     # The renderer for now: the vector animation engine (Remotion) draws video.json into an MP4
     anim_engine_dir: Path = PROJECT_ROOT / "vector-anim-engine" / "vector-anim-engine"

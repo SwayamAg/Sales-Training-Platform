@@ -177,7 +177,9 @@ class CourseEngine:
         video = {"video_id": f"{scriptwriter.slug(course['title'] or 'course')[:40]}_m{row['module_index']}_v{row['video_index']}_{vtype}",
                  "title": entry["title"], "course_title": course["title"] or "", "module_title": entry.get("module_title", ""),
                  "video_type": vtype, "remedial_topic": rtopic,
-                 "keywords": entry["keywords"], "key_points": entry.get("key_points") or [], "target_seconds": entry["target_seconds"]}
+                 "keywords": entry["keywords"], "key_points": entry.get("key_points") or [], "target_seconds": entry["target_seconds"],
+                 "learning_objective": entry.get("learning_objective") or "", "sales_angle": entry.get("sales_angle") or "",
+                 "visual_plan": entry.get("visual_plan") or ""}
         self.store.update_video(video_id, status="running", error=None)
         passages = await self._passages(course["document_id"], entry, chunks)
 

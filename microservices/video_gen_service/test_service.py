@@ -500,7 +500,8 @@ def test_reviewer_sends_an_invented_figure_back_to_the_writer(ctx, fakes):
     assert course["status"] == "done" and course["engine"] == "llm", course
     assert "Moon Landing" not in json.dumps(course["plan"]), "a keyword not in the document is dropped"
     assert any("Moon Landing" in w for w in course["warnings"])
-    assert [v["status"] for v in course["videos"]] == ["succeeded", "succeeded"]
+    planned = sum(len(m["videos"]) for m in course["plan"]["modules"])
+    assert planned >= 2 and [v["status"] for v in course["videos"]] == ["succeeded"] * planned
     script = client.get(f"/scripts/{course['videos'][0]['video_id']}").json()
     rounds = script["review"]
     assert len(rounds) == 2 and not rounds[0]["passed"] and rounds[1]["passed"]
@@ -509,6 +510,53 @@ def test_reviewer_sends_an_invented_figure_back_to_the_writer(ctx, fakes):
     assert rounds[1]["judge"] == "fake" and rounds[1]["scores"]["accuracy"] == 5
     assert any("<feedback>" in p and "figures not in the document" in p for p in writer_calls)
     assert "99,99,999" not in json.dumps(script["video_json"]) and "ninety-nine lakh" not in json.dumps(script["audio_json"])
+
+
+def _chunks(*sizes, section=None):
+    return [{"chunk_id": f"c{i}", "page_number": 1, "content": " ".join(["word"] * n), "token_count": n,
+             "section_path": [section or f"S{i // 2}"]} for i, n in enumerate(sizes)]
+
+
+def test_the_plan_teaches_every_part_of_the_document():
+    from microservices.video_gen_service import planner
+    chunks = _chunks(300, 50, 400, 10, 250, 350, 60, 300)
+    # the model cites only some chunks, one twice; the rest still get a module
+    modules = planner.assign_chunks([{"title": "Module 1: Basics", "objective": "o", "source_chunk_ids": ["c0", "c2"]},
+                                     {"title": "Rules", "objective": "o", "source_chunk_ids": ["c2", "c5", "nope"]}], chunks)
+    assert [m["title"] for m in modules] == ["Basics", "Rules"]
+    owned = [c["chunk_id"] for m in modules for c in m["chunks"]]
+    assert sorted(owned) == sorted(c["chunk_id"] for c in chunks) and len(owned) == len(set(owned))
+    budget = planner.video_budget(modules, 5)
+    assert sum(budget) <= 5 and all(b >= 1 for b in budget)
+    for module, n in zip(modules, budget):
+        groups = planner.split_for_videos(module["chunks"], n)
+        assert 1 <= len(groups) <= n and [c for g in groups for c in g] == module["chunks"]
+    # the whole document reaches the planner, each chunk trimmed to its share
+    digest = planner.document_digest({}, _chunks(*[2000] * 10), 6000)
+    assert all(f"[c{i}]" in digest for i in range(10)) and len(digest) < 9000
+
+
+def test_each_model_call_gets_room_for_its_answer():
+    from microservices.video_gen_service.config import settings as s
+    small = agent_llm.context_for("reviewer", "sys", "short prompt")
+    big = agent_llm.context_for("script", "sys", "x" * 15000)
+    assert small == s.ollama_num_ctx
+    assert big >= 15000 // 3 + s.script_answer_tokens and big % 2048 == 0
+    assert agent_llm.context_for("script", "sys", "x" * 10**6) == s.ollama_max_ctx
+
+
+def test_narration_read_straight_from_the_brochure_is_sent_back():
+    from microservices.video_gen_service.reviewer import auto_checks
+    source = ("Your policy will acquire a Paid-up status if at least two full years premiums have been paid "
+              "and subsequent premiums are not paid within the grace period.")
+    copied = [_scene(source, [{"id": "t", "type": "text", "text": "Paid-up", "position": "top_center"}])]
+    coached = [_scene("Here's the simple version. Once your client has paid two full years, missing later premiums "
+                      "doesn't end the policy. It becomes Paid-up, with reduced benefits.",
+                      [{"id": "t", "type": "text", "text": "Paid-up", "position": "top_center"}])]
+    for scenes, flagged in ((copied, True), (coached, False)):
+        video, audio, _ = build_outputs("demo_m1_v1", "Demo", scenes)
+        found = auto_checks(video, audio, ["Paid-up"], source)
+        assert any(i["rule"] == "voice" for i in found) == flagged
 
 
 def test_an_unresolved_blocker_fails_only_that_video(ctx, fakes):

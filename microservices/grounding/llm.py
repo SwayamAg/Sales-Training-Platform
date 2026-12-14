@@ -14,12 +14,14 @@ class LLMUnavailable(Exception):
 
 
 async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3, json_mode: bool = False,
-                   num_ctx: int = 0) -> str:
+                   num_ctx: int = 0, json_schema: Optional[dict] = None) -> str:
     """Model output text; raises LLMUnavailable when the model is off, unreachable or silent.
 
     Local Ollama only: json_mode asks for a JSON answer (Ollama's format=json), and num_ctx sets the
     context window. Ollama's default is only a few thousand tokens and it silently drops the start of
-    a longer prompt, so callers that send whole documents must raise it."""
+    a longer prompt, so callers that send whole documents must raise it. json_schema (local only)
+    constrains the answer to that JSON schema (Ollama structured outputs), so a small model cannot
+    leave out a required field. An answer cut off at the context limit raises LLMUnavailable."""
     if not cfg.llm_enabled:
         raise LLMUnavailable("LLM disabled by configuration")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
@@ -34,14 +36,18 @@ async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3,
             else:
                 options = {"temperature": temperature, **({"num_ctx": num_ctx} if num_ctx else {})}
                 body = {"model": cfg.ollama_model, "stream": False, "think": False, "messages": messages, "options": options}
-                if json_mode:
-                    # FUTURE: Ollama also accepts a JSON schema as "format" (structured outputs). Passing the
-                    # pydantic schema (e.g. PlanVideo) would stop small models returning malformed plans,
-                    # which the planner now has to drop one by one.
+                if json_schema:
+                    body["format"] = json_schema
+                elif json_mode:
                     body["format"] = "json"
                 response = await client.post(cfg.local_ollama_endpoint, json=body)
                 response.raise_for_status()
-                text = response.json().get("message", {}).get("content", "")
+                data = response.json()
+                text = data.get("message", {}).get("content", "")
+                if data.get("done_reason") == "length":
+                    # The prompt and answer filled the context window: the answer stops mid-way (invalid JSON)
+                    raise LLMUnavailable(f"The answer was cut off at the {num_ctx or 'default'}-token context limit "
+                                         f"(prompt {data.get('prompt_eval_count')} + answer {data.get('eval_count')} tokens)")
     except httpx.ReadTimeout as exc:
         raise LLMUnavailable(f"Local Ollama timed out after {cfg.llm_timeout:g}s") from exc
     except (httpx.HTTPError, ValueError) as exc:

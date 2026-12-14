@@ -46,6 +46,27 @@ def _squash(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
+COPY_RUN = 12  # this many words in a row, copied from the document, is reading the brochure aloud
+
+
+def _words(text: str) -> List[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def _shingles(text: str, n: int) -> set:
+    w = _words(text)
+    return {" ".join(w[i:i + n]) for i in range(len(w) - n + 1)}
+
+
+def copied_run(narration: str, source_shingles: set, n: int = COPY_RUN) -> str:
+    """The first run of n words in the narration that appears word for word in the document ('' if none)."""
+    w = _words(narration)
+    for i in range(len(w) - n + 1):
+        if " ".join(w[i:i + n]) in source_shingles:
+            return " ".join(w[i:i + n])
+    return ""
+
+
 def auto_checks(video_json: Dict[str, Any], audio_json: Dict[str, Any], keywords: List[str], source_text: str,
                 cat: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """The validator's rules plus grounding, compliance and keyword coverage."""
@@ -57,6 +78,7 @@ def auto_checks(video_json: Dict[str, Any], audio_json: Dict[str, Any], keywords
     scenes = {s["id"]: s for s in video_json.get("scenes", [])}
     all_narration = ""
     heard: Dict[str, str] = {}
+    source_words = _shingles(source_text, COPY_RUN)
     for seg in audio_json["narration"]["segments"]:
         scene = scenes.get(seg["scene_id"], {})
         where = f"{seg['scene_id']}/{seg['id']}"
@@ -86,6 +108,11 @@ def auto_checks(video_json: Dict[str, Any], audio_json: Dict[str, Any], keywords
             if re.search(rf"\b{re.escape(name)}\b", both):
                 found.append(issue("blocker", "compliance", where, f"mentions another insurer ({name})",
                                    "Do not compare with or name other insurers."))
+        copied = copied_run(text, source_words)
+        if copied:
+            found.append(issue("major", "voice", where, f"reads the brochure aloud: \"{copied}\" is copied word for word",
+                               "Explain it in your own words, as a sales coach talking to a salesperson; keep exact wording "
+                               "only for names, keywords and figures."))
         if META_TALK.search(text):
             found.append(issue("major", "clarity", where, "the narration talks about the script or its sources",
                                "Speak to the learner about the topic only."))
@@ -110,7 +137,9 @@ def _judge_prompt(video: Dict[str, Any], video_json: Dict[str, Any], audio_json:
         scenes.append(f"{scene['id']} ({scene['duration']} s) says: \"{seg['text']}\" | shows: {shown}")
     return (f"Video: {video['title']}\nKeywords it must teach: {', '.join(video['keywords'])}\n\n{context}\n\n"
             "Script, scene by scene:\n" + "\n".join(scenes) + "\n\n"
-            "Score 1-5: accuracy (every claim matches the passages), clarity (plain, one idea per scene), engagement, "
+            "Score 1-5: accuracy (every claim matches the passages), clarity (plain, one idea per scene), engagement "
+            "(sounds like a sales coach explaining to a salesperson, with client benefits and a pitch line they can use; "
+            "not the brochure read aloud), "
             "visual_fit (each scene shows what is said, when it is said), polish. List every problem. severity: "
             "blocker (wrong fact, compliance breach), major (missing keyword, confusing, visuals do not match), minor. "
             "stage: 'script' if rewriting this video fixes it, 'plan' if the video's keywords or scope are wrong.\n"
