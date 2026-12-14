@@ -6,25 +6,36 @@ from .database import Base
 
 
 class Policy(Base):
+    """A product (the UI says "Product"; the code and API say policy). One brochure, its videos and tests.
+    FUTURE: the id is a plain INTEGER PRIMARY KEY, so SQLite hands a deleted policy's id to the next one.
+    Other services key rows by policy_id and are not told about every delete; AUTOINCREMENT (or UUIDs)
+    would stop a new product inheriting an old one's leftovers."""
     __tablename__ = "policies"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(180), index=True)
     product_type: Mapped[str] = mapped_column(String(80), default="Term Insurance")
     category: Mapped[str] = mapped_column(String(80), default="Product Training")
+    # Comma-separated sales channel names, e.g. "HSBC, Canara". FUTURE: a policy_channels join table.
     channel: Mapped[str] = mapped_column(String(80), default="HSBC")
     target_customer: Mapped[str] = mapped_column(Text, default="")
     summary: Mapped[str] = mapped_column(Text, default="")
     suitability_rules: Mapped[str] = mapped_column(Text, default="[]")
-    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), nullable=True)  # was source_document_id
+    # The uploaded brochure: uploaded_files.id (was document_id, before that source_document_id). The API still
+    # calls it document_id. Not the pdf-service document id (a hex string such as "172b02988f02"): the
+    # gateway's policy_documents table maps a policy to that one.
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("uploaded_files.id"), nullable=True)
     approval_status: Mapped[str] = mapped_column(String(40), default="Needs Review")
     user_ids: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list of learner ids (was assigned_to_users)
     is_archived: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
-class Document(Base):
-    __tablename__ = "documents"
+class UploadedFile(Base):
+    """An uploaded brochure file and its extracted text (was the documents table). pdf-service has its own
+    documents table (chunks, search index) with string ids; the two are different records of the same file.
+    The API calls these "documents" (/api/documents)."""
+    __tablename__ = "uploaded_files"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     filename: Mapped[str] = mapped_column(String(240))
@@ -35,6 +46,9 @@ class Document(Base):
 
 
 class LearningAsset(Base):
+    """Training content shown to learners. asset_type: video_package (a generated video; body is its JSON,
+    with video_type "regular" or "remedial"), question_bank or trainer_script. chapter is the course
+    module the video belongs to. status: Needs Review, Approved, ..."""
     __tablename__ = "learning_assets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -52,6 +66,7 @@ class LearningAsset(Base):
 
 
 class UserProgress(Base):
+    """One row per thing a learner finished. Today progress_type is always video_watched."""
     __tablename__ = "user_progress"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -66,6 +81,8 @@ class UserProgress(Base):
 
 
 class RoleplayScenario(Base):
+    """A scripted practice customer (persona) for the Roleplay path, e.g. Sunita. Unlike leads, which are
+    customers imported into roleplay-service."""
     __tablename__ = "roleplay_scenarios"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -76,11 +93,8 @@ class RoleplayScenario(Base):
     customer_age: Mapped[int] = mapped_column(Integer)
     customer_occupation: Mapped[str] = mapped_column(String(120))
     customer_location: Mapped[str] = mapped_column(String(80))
-    # No longer part of the persona (feedback: family and budget replaced by GST, vehicle and liabilities).
-    # Kept in the table so existing databases and their NOT NULL constraint still accept new rows.
-    family_profile: Mapped[str] = mapped_column(String(180), default="")
+    # family_profile and monthly_budget were dropped: personas now carry GST, vehicle and liabilities instead
     annual_income: Mapped[int] = mapped_column(Integer)
-    monthly_budget: Mapped[int] = mapped_column(Integer, default=0)
     # The persona's wealth signals in rupees: yearly GST turnover, vehicle value, outstanding loans/liabilities
     gst_value: Mapped[int] = mapped_column(Integer, default=0)
     vehicle_value: Mapped[int] = mapped_column(Integer, default=0)
@@ -95,6 +109,7 @@ class RoleplayScenario(Base):
 
 
 class RoleplaySession(Base):
+    """One practice conversation with a scenario. Its turns are roleplay_messages; its score, roleplay_evaluations."""
     __tablename__ = "roleplay_sessions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

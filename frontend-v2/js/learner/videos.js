@@ -7,7 +7,8 @@ const PLAN_TYPES = ['Term Insurance', 'Unit Linked Insurance Plans', 'Tax Saving
 function scope() {
   const ch = S.user.channel || 'HSBC';
   const policies = S.data.policies.filter(p => ((p.channel || '').includes(ch) || ch === 'Other') && !p.is_archived);
-  const videos = S.data.assets.filter(a => a.asset_type === 'video_package' && a.status === 'Approved');
+  // Remedial videos are offered after a failed test (Assessments), not listed as part of the course
+  const videos = S.data.assets.filter(a => a.asset_type === 'video_package' && a.status === 'Approved' && videoBody(a).video_type !== 'remedial');
   const watched = new Set((S.data.user_progress || []).filter(p => p.user_id === S.user.id && p.progress_type === 'video_watched').map(p => p.asset_id));
   return { policies, videos, watched };
 }

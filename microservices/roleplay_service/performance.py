@@ -193,7 +193,7 @@ def lead_types(lead: Any) -> List[str]:
     need = str(getattr(lead, "inferred_need", "") or getattr(lead, "intent", "") or "").lower()
     source = str(getattr(lead, "lead_source", "") or "").lower()
     confidence = str(getattr(lead, "confidence_level", "") or "").lower()
-    occupation = str(getattr(lead, "family_profile", "") or "").lower()
+    occupation = str(getattr(lead, "occupation", "") or "").lower()
     location = str(getattr(lead, "location", "") or "").lower()
     age = getattr(lead, "age", 0) or 0
     income = getattr(lead, "annual_income", 0) or 0
@@ -215,7 +215,7 @@ def lead_types(lead: Any) -> List[str]:
 
 def fit(profile: Profile, lead: Any) -> Tuple[Optional[float], str]:
     """How well a lead suits the learner (higher is better) and why; None when the learner may not have it."""
-    if getattr(lead, "category", None) not in profile.segments:
+    if getattr(lead, "wealth_segment", None) not in profile.segments:
         return None, ""
     if (getattr(lead, "age", 0) or 0) >= 60 and (profile.compliance != "Clean" or (profile.skills.get("empathy") or 0) < 6):
         return None, ""
@@ -237,11 +237,11 @@ def fit(profile: Profile, lead: Any) -> Tuple[Optional[float], str]:
         reasons.append("building experience (a warm, straightforward lead)")
     # the higher segments the tier unlocked come first among equals
     order = [seg for _, _, adds in TIERS for seg in adds]
-    score += 0.1 * order.index(lead.category) / len(order)
+    score += 0.1 * order.index(lead.wealth_segment) / len(order)
     if reasons:
         why = "Matched to " + " and ".join(reasons)
     else:
-        why = f"Within your {profile.tier} tier ({lead.category})"
+        why = f"Within your {profile.tier} tier ({lead.wealth_segment})"
     return round(score, 3), why
 
 

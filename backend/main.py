@@ -12,7 +12,7 @@ from .ai import ai_service
 from .auth import auth_middleware
 from .config import ROOT_DIR, get_settings
 from .database import Base, engine, get_db, SessionLocal
-from .models import Document, LearningAsset, Policy, UserProgress
+from .models import LearningAsset, Policy, UploadedFile, UserProgress
 from .schemas import (
     BulkApproveRequest, BulkDeleteQuestionsRequest, ChatRequest,
     GenerateRequest, ProductCreate,
@@ -58,15 +58,17 @@ ALL_CHANNELS = ["HSBC", "Canara", "Direct Distribution", "Agency"]
 
 
 # Old column names still sent next to the new ones, so older clients keep working.
-LEGACY_ALIASES = {"policies": {"document_id": "source_document_id", "user_ids": "assigned_to_users"},
-                  "learning_assets": {"user_ids": "assigned_to_users"}}
+# The API keeps calling an uploaded file a "document": policies still return document_id.
+LEGACY_ALIASES = {"policies": {"file_id": ["document_id", "source_document_id"], "user_ids": ["assigned_to_users"]},
+                  "learning_assets": {"user_ids": ["assigned_to_users"]}}
 
 
 def row_dict(row) -> dict:
     data = {column.name: getattr(row, column.name) for column in row.__table__.columns}
     data.pop("password_hash", None)
-    for new, old in LEGACY_ALIASES.get(row.__tablename__, {}).items():
-        data[old] = data[new]
+    for new, olds in LEGACY_ALIASES.get(row.__tablename__, {}).items():
+        for old in olds:
+            data[old] = data[new]
     for key, value in data.items():
         if isinstance(value, datetime):
             data[key] = utc_iso(value)
@@ -81,6 +83,7 @@ def asset_dict(asset: LearningAsset) -> dict:
 
 
 def ensure_database() -> None:
+    rename_old_tables()
     Base.metadata.create_all(bind=engine)
     migrate_sqlite()
     db = SessionLocal()
@@ -113,7 +116,7 @@ def bootstrap(db: Session = Depends(get_db)) -> dict:
     channels (core-auth-service), assessments and attempts (assessment-engine), and leads, call
     attempts and lead_admin (roleplay-service)."""
     return {
-        "documents": [row_dict(item) for item in db.query(Document).order_by(Document.id.desc()).all()],
+        "documents": [row_dict(item) for item in db.query(UploadedFile).order_by(UploadedFile.id.desc()).all()],
         "policies": [row_dict(item) for item in db.query(Policy).all()],
         "assets": [asset_dict(item) for item in db.query(LearningAsset).order_by(LearningAsset.id.desc()).all()],
         "user_progress": [row_dict(item) for item in db.query(UserProgress).all()],
@@ -124,11 +127,11 @@ def bootstrap(db: Session = Depends(get_db)) -> dict:
 # ─── Documents & Policies ─────────────────────────────────────────────────────
 @app.get("/api/documents")
 def list_documents(db: Session = Depends(get_db)) -> list[dict]:
-    docs = db.query(Document).order_by(Document.id.desc()).all()
+    docs = db.query(UploadedFile).order_by(UploadedFile.id.desc()).all()
     results = []
     for d in docs:
         row = row_dict(d)
-        policy = db.query(Policy).filter(Policy.document_id == d.id).first()
+        policy = db.query(Policy).filter(Policy.file_id == d.id).first()
         row["policy_id"] = policy.id if policy else None
         row["policy_title"] = policy.title if policy else None
         row["channel"] = policy.channel if policy else "HSBC"
@@ -138,11 +141,11 @@ def list_documents(db: Session = Depends(get_db)) -> list[dict]:
 
 @app.get("/api/documents/{document_id}")
 def get_document(document_id: int, db: Session = Depends(get_db)) -> dict:
-    doc = db.get(Document, document_id)
+    doc = db.get(UploadedFile, document_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     row = row_dict(doc)
-    policy = db.query(Policy).filter(Policy.document_id == doc.id).first()
+    policy = db.query(Policy).filter(Policy.file_id == doc.id).first()
     row["policy_id"] = policy.id if policy else None
     row["policy_title"] = policy.title if policy else None
     row["channel"] = policy.channel if policy else "HSBC"
@@ -218,7 +221,7 @@ def delete_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
     # The policy's tests (assessment-engine) and the leads' cached guidance (roleplay-service) are cleaned
     # up by those services; the API gateway asks them after this succeeds.
     db.query(LearningAsset).filter(LearningAsset.policy_id == policy.id).delete(synchronize_session=False)
-    document = db.get(Document, policy.document_id) if policy.document_id else None
+    document = db.get(UploadedFile, policy.file_id) if policy.file_id else None
     db.delete(policy)
     if document:
         try:
@@ -503,6 +506,16 @@ async def generate_study_notes(payload: StudyNotesRequest, db: Session = Depends
 
 # ─── Reports ──────────────────────────────────────────────────────────────────
 # ─── Internal helpers ─────────────────────────────────────────────────────────
+def rename_old_tables() -> None:
+    """Tables renamed for clarity, renamed in place before create_all (which would make empty new ones)."""
+    if not settings.database_url.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        tables = {r[0] for r in conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "documents" in tables and "uploaded_files" not in tables:  # clashed with pdf-service's documents
+            conn.exec_driver_sql("ALTER TABLE documents RENAME TO uploaded_files")
+
+
 def migrate_sqlite() -> None:
     if not settings.database_url.startswith("sqlite"):
         return
@@ -527,9 +540,13 @@ def migrate_sqlite() -> None:
             for name in ("gst_value", "vehicle_value", "liabilities"):
                 if cols and name not in cols:
                     conn.exec_driver_sql(f"ALTER TABLE roleplay_scenarios ADD COLUMN {name} INTEGER DEFAULT 0")
+            for name in ("family_profile", "monthly_budget"):  # no longer used by the personas
+                if name in cols:
+                    conn.exec_driver_sql(f"ALTER TABLE roleplay_scenarios DROP COLUMN {name}")
 
-            # naming standard: a list of learner ids is user_ids, a document reference is document_id
-            for table, renames in (("policies", {"source_document_id": "document_id", "assigned_to_users": "user_ids"}),
+            # naming standard: a list of learner ids is user_ids; the uploaded file is file_id
+            for table, renames in (("policies", {"source_document_id": "file_id", "document_id": "file_id",
+                                                 "assigned_to_users": "user_ids"}),
                                    ("learning_assets", {"assigned_to_users": "user_ids"})):
                 cols = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()}
                 for old, new in renames.items():

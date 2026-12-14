@@ -1,5 +1,5 @@
 // My Dashboard (learner): the three-stage track, the next step, my tests and the deadline calendar.
-import { S, esc, icon, tag, greeting, fmtDate, myAssessments, myAttempts, assessmentState, attemptPassed, leadPracticeUnlocked, parseJSON, empty } from '../core.js';
+import { S, api, esc, icon, tag, greeting, fmtDate, myAssessments, myAttempts, assessmentState, attemptPassed, leadPracticeUnlocked, parseJSON, empty } from '../core.js';
 
 const cal = window.__v2cal ||= { offset: 0 };
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -64,7 +64,7 @@ export async function render(root) {
         </div>
       </section>
       <section class="section">
-        <div class="section-head"><div><h2>Training calendar</h2><p>Assessment due dates</p></div></div>
+        <div class="section-head"><div><h2>Training calendar</h2><p>Assessment and roleplay due dates</p></div></div>
         <div class="cal" id="cal"></div>
       </section>
     </div>
@@ -78,30 +78,51 @@ export async function render(root) {
         : empty('No tests assigned yet', 'Your trainer will assign assessments to you.')}
     </section>`;
 
-  drawCal(root, tests);
+  // Deadlines on the calendar: assessments (with a time) and roleplay calls a trainer assigned (a whole day)
+  const deadlines = tests.filter(a => a.active_window_end).map(a => {
+    const when = new Date(a.active_window_end), st = assessmentState(a, hist(a));
+    return { title: a.title, kind: 'Assessment', when, done: attemptPassed(st.best),
+      meta: `${when.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · ${esc(st.label)}`, href: '#/assessments' };
+  });
+  drawCal(root, deadlines);
+  // FUTURE: deadlines come from two calls (tests above, roleplay here). One /me/deadlines endpoint in the
+  // gateway would return both, already sorted, and let other pages reuse them.
+  api('/roleplay/my-path').then((path) => {
+    if (!root.querySelector('#cal')) return;  // the learner has moved to another page
+    (path?.levels || []).flatMap(lv => lv.scenarios || []).filter(x => x.assigned_by_trainer && x.due_date).forEach(x => {
+      const [y, m, d] = x.due_date.split('-').map(Number);
+      deadlines.push({ title: `Roleplay: ${x.customer_name}`, kind: 'Roleplay call', when: new Date(y, m - 1, d, 23, 59), done: x.passed,
+        meta: `${esc(x.level || '')} · ${x.passed ? 'Passed' : x.overdue ? 'Overdue' : x.status === 'attempted' ? 'Not passed yet' : 'To do'}`, href: '#/roleplay' });
+    });
+    drawCal(root, deadlines);
+  }).catch(() => {});
 }
 
-function drawCal(root, tests) {
+function drawCal(root, deadlines) {
   const box = root.querySelector('#cal');
+  if (!box) return;
   const today = new Date();
   const month = new Date(today.getFullYear(), today.getMonth() + cal.offset, 1);
-  const withEnd = tests.filter(a => a.active_window_end);
   const due = {};
-  withEnd.forEach(a => { const k = dayKey(new Date(a.active_window_end)); (due[k] ||= []).push(a.title); });
+  deadlines.forEach(x => { (due[dayKey(x.when)] ||= []).push(x); });
   const cells = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => `<div class="dow" aria-hidden="true">${d}</div>`);
   for (let i = 0; i < month.getDay(); i++) cells.push('<div></div>');
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   for (let d = 1; d <= days; d++) {
     const date = new Date(month.getFullYear(), month.getMonth(), d), k = dayKey(date);
     const cls = [k === dayKey(today) ? 'today' : '', due[k] ? 'due' : ''].join(' ');
-    cells.push(`<div class="d ${cls}" ${due[k] ? `title="Due by this day: ${esc(due[k].join(', '))}"` : ''}>${d}${due[k] ? `<span class="sr-only"> (${esc(due[k].join(', '))} due)</span>` : ''}</div>`);
+    // A due day opens a small popup (on hover or keyboard focus) listing what is due that day
+    const col = date.getDay(), side = col <= 1 ? 'pop-left' : col >= 5 ? 'pop-right' : '';
+    const pop = due[k] ? `<span class="cal-pop ${side}" role="tooltip"><span class="cal-pop-head">Due by ${date.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>${
+      due[k].map(x => `<span class="cal-pop-item"><span class="cal-pop-title">${esc(x.title)}</span><span class="cal-pop-meta">${esc(x.kind)} · ${x.meta}</span></span>`).join('')}</span>` : '';
+    cells.push(`<div class="d ${cls}"${due[k] ? ' tabindex="0"' : ''}>${d}${pop}</div>`);
   }
-  const upcoming = withEnd.filter(a => new Date(a.active_window_end) >= today).sort((a, b) => new Date(a.active_window_end) - new Date(b.active_window_end)).slice(0, 3);
+  const upcoming = deadlines.filter(x => x.when >= today && !x.done).sort((a, b) => a.when - b.when).slice(0, 3);
   box.innerHTML = `<div class="cal-head"><button class="btn btn-sm btn-icon btn-quiet" data-m="-1" aria-label="Previous month">${icon('chevL', 16)}</button>
       <span class="strong">${month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span>
       <button class="btn btn-sm btn-icon btn-quiet" data-m="1" aria-label="Next month">${icon('chevR', 16)}</button></div>
     <div class="cal-grid">${cells.join('')}</div>
-    <div class="mt-16 small">${upcoming.length ? upcoming.map(a => `<div class="row between" style="padding:6px 0;border-top:1px solid var(--line-2)"><span>${esc(a.title)}</span><span class="due-by">Due by ${new Date(a.active_window_end).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>`).join('')
+    <div class="mt-16 small">${upcoming.length ? upcoming.map(x => `<a class="row between" href="${x.href}" style="padding:6px 0;border-top:1px solid var(--line-2);color:inherit;text-decoration:none"><span>${esc(x.title)}</span><span class="due-by">Due by ${x.when.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></a>`).join('')
       : '<p class="muted">No upcoming due dates.</p>'}</div>`;
-  box.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => { cal.offset += Number(b.dataset.m); drawCal(root, tests); }));
+  box.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => { cal.offset += Number(b.dataset.m); drawCal(root, deadlines); }));
 }

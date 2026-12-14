@@ -77,7 +77,7 @@ class CourseEngine:
             if not (resume and course.get("plan")):
                 self.store.update_course(course_id, status="planning")
                 plan, engine, warnings = await planner.plan_course(title, structure, chunks, request.get("engine", "auto"),
-                                                                    request.get("max_videos"))
+                                                                    request.get("max_videos"), request.get("focus") or "")
                 plan_dict = plan.model_dump()
                 self.store.update_course(course_id, plan=plan_dict, engine=engine, title=plan.title, warnings=warnings)
                 self.store.replace_videos(course_id, plan_dict)

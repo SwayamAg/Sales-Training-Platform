@@ -57,8 +57,10 @@ export async function render(root, ctx) {
               <h3 class="strong" style="font-size:15px">Video settings</h3>
               <div class="form-grid mt-12">
                 <div class="field"><label for="v-policy">Product / policy</label><select class="select" id="v-policy">${activePolicies.map(p => `<option value="${p.id}" ${linked && p.id === linked.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
-                <div class="field"><label for="v-channel">Channel</label><select class="select" id="v-channel">${channels().map(c => `<option ${c === (linked?.channel || '').split(',')[0].trim() ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
                 <div class="field"><label for="v-voice">Narration voice</label><select class="select" id="v-voice"><option value="indian">Natural Indian voice</option><option value="default">Standard voice</option></select></div>
+                <div class="field span-2"><span class="label">Channels <span class="req">*</span></span>
+                  <div class="row" id="v-ch" role="group" aria-label="Channels for these videos"></div>
+                  <span class="hint">Learners in the channels picked see these videos. Pick one or more; this sets the product's channels.</span></div>
                 <div class="field"><label for="v-topic">Module topic</label><input class="input" id="v-topic" placeholder="For example: plan overview, benefits and objection handling"></div>
               </div>
               <div class="field"><label for="v-notes">Instructions for AI <span class="muted">(optional)</span></label><textarea class="textarea" id="v-notes" rows="2" placeholder="For example: emphasise death benefit options and eligibility rules"></textarea></div>
@@ -68,9 +70,11 @@ export async function render(root, ctx) {
               <h3 class="strong" style="font-size:15px">Question settings</h3>
               <div class="form-grid three mt-12">
                 <div class="field"><label for="q-policy">Product</label><select class="select" id="q-policy"><option value="0">General (no specific product)</option>${activePolicies.map(p => `<option value="${p.id}" ${linked && p.id === linked.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
-                <div class="field"><label for="q-channel">Channel</label><select class="select" id="q-channel">${channels().map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
                 <div class="field"><label for="q-count">How many (1–30)</label><input class="input" id="q-count" type="number" min="1" max="30" value="10"></div>
                 <div class="field"><label for="q-diff">Difficulty</label><select class="select" id="q-diff"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></div>
+                <div class="field span-2" style="grid-column:1 / -1"><span class="label">Channels <span class="req">*</span></span>
+                  <div class="row" id="q-ch" role="group" aria-label="Channels for these questions"></div>
+                  <span class="hint">The questions go into the question bank of each channel picked. Pick one or more.</span></div>
                 <div class="field span-2"><span class="label">Question types</span><div class="row">
                   <label class="check"><input type="checkbox" class="q-type" value="MCQ" checked> Multiple choice</label>
                   <label class="check"><input type="checkbox" class="q-type" value="TrueFalse"> True / false</label>
@@ -122,14 +126,35 @@ export async function render(root, ctx) {
     const wv = root.querySelector('#want-video'), wq = root.querySelector('#want-q');
     const sync = () => { root.querySelector('#video-cfg').hidden = !wv.checked; root.querySelector('#q-cfg').hidden = !wq.checked; };
     wv.addEventListener('change', sync); wq.addEventListener('change', sync);
+    // Video and question channels: chips (one or more), starting from the chosen product's own channels
+    channelChips(root.querySelector('#v-ch'), root.querySelector('#v-policy'));
+    channelChips(root.querySelector('#q-ch'), root.querySelector('#q-policy'));
     root.querySelector('#gen-btn').addEventListener('click', (e) => generate(e.currentTarget, root, ctx, doc, linked));
   }
   if (st.run && ['running', 'queued'].includes(st.run.status)) poll(st.runPolicy, root, ctx);
 }
 
+// Channel chips for a form: pre-selects the product's channels (redrawn when the product changes)
+function channelChips(box, policySelect) {
+  if (!box) return;
+  const draw = () => {
+    const pol = S.data.policies.find(p => String(p.id) === policySelect?.value);
+    const mine = (pol?.channel || channels()[0] || '').split(',').map(c => c.trim()).filter(Boolean);
+    box.innerHTML = channels().map(c => `<button type="button" class="chip ${mine.includes(c) ? 'on' : ''}" aria-pressed="${mine.includes(c)}" data-ch="${esc(c)}">${esc(c)}</button>`).join('');
+  };
+  draw();
+  policySelect?.addEventListener('change', draw);
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ch]'); if (!b) return;
+    const on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', on); b.classList.toggle('on', on);
+  });
+}
+const pickedChannels = (id) => [...document.querySelectorAll(`#${id} [aria-pressed="true"]`)].map(b => b.dataset.ch);
+
 function progressHtml() {
   const r = st.run;
-  const qPart = st.qResult ? `<div class="callout good mt-12">${st.qResult.added ?? 0} questions added to Question Validation. <a href="#/admin/questions">Review them</a></div>` : '';
+  const qPart = st.qResult ? `<div class="callout good mt-12">${st.qResult.added ?? 0} questions added to Question Validation${(st.qResult.channels || []).length > 1 ? `, one copy for each of ${esc(st.qResult.channels.join(', '))}` : ''}. <a href="#/admin/questions">Review them</a></div>` : '';
   const qErr = st.qError ? `<div class="callout bad mt-12">Questions were not generated: ${esc(st.qError)}</div>` : '';
   const vErr = st.vError ? `<div class="callout bad mt-12">Video generation could not start: ${esc(st.vError)}</div>` : '';
   if (!r && !qPart && !qErr && !vErr) {
@@ -145,11 +170,20 @@ function progressHtml() {
     body = `<div class="row between"><span class="strong">${esc(r.status === 'done' ? 'Course ready' : r.status === 'failed' ? 'Course generation failed' : 'Generating the course')}</span>${status(r.status === 'done' ? 'Approved' : r.status === 'failed' ? 'Failed' : 'In progress')}</div>
       <div class="small muted mt-8">Stage: ${esc(stg || '—')}</div>
       <div class="mt-8">${meter(p, r.status === 'failed' ? 'bad' : '')}</div>
-      ${mods.length ? `<ul class="list mt-12" style="border:1px solid var(--line-2);border-radius:var(--r-control)">${mods.map((m, i) => `<li><span class="stage-n" style="width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--marigold-wash);font-size:12px;font-weight:600">${i + 1}</span><span class="grow small">${esc(m.title || m.module_title || `Module ${i + 1}`)}</span></li>`).join('')}</ul>` : ''}
+      ${det.message ? `<div class="small muted mt-8">${esc(det.message)}</div>` : ''}
+      ${mods.length ? `<ul class="list mt-12" style="border:1px solid var(--line-2);border-radius:var(--r-control)">${mods.map((m, i) => `<li><span class="stage-n" style="width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--marigold-wash);font-size:12px;font-weight:600">${i + 1}</span><span class="grow small">${esc(m.title || m.module_title || `Module ${i + 1}`)}</span>${renderTag(m.render_status)}</li>`).join('')}</ul>` : ''}
       ${(det.errors || []).length ? `<div class="callout bad mt-12">${esc(det.errors.join('; '))}</div>` : ''}
-      ${r.status === 'done' ? `<a class="btn btn-sm mt-12" href="#/admin/videos">Review in Training Videos</a>` : ''}`;
+      ${r.status === 'done' ? `${mods.some(m => !['succeeded', 'failed', 'Queued'].includes(m.render_status)) ? '<div class="callout mt-12">The scripts are done. Videos keep rendering in the background; Training Videos shows each one as it finishes.</div>' : ''}<a class="btn btn-sm mt-12" href="#/admin/videos">Review in Training Videos</a>` : ''}`;
   }
   return `<div class="section-head"><div><h2>Generation progress</h2></div></div><div class="section-body">${body}${vErr}${qPart}${qErr}</div>`;
+}
+
+function renderTag(s) {
+  if (!s) return '';
+  if (s === 'succeeded') return tag('Video ready', 'good');
+  if (s === 'failed') return tag('Render failed', 'bad');
+  if (s === 'Queued') return tag('Script only', '');
+  return tag('Rendering', 'info');
 }
 
 async function poll(policyId, root, ctx) {
@@ -199,26 +233,35 @@ async function upload(btn, ctx) {
 async function generate(btn, root, ctx, doc, linked) {
   const wantV = $('#want-video').checked, wantQ = $('#want-q').checked;
   if (!wantV && !wantQ) { toast('Choose videos, questions or both.', 'warn'); return; }
+  // Check everything before starting anything, so a form mistake never leaves half a generation running
+  const policyId = wantV ? parseInt($('#v-policy')?.value || linked?.id || 0, 10) : 0;
+  const vChans = pickedChannels('v-ch'), qChans = pickedChannels('q-ch');
+  const types = [...document.querySelectorAll('.q-type:checked')].map(c => c.value);
+  if (wantV && !policyId) { toast('Pick the product these videos are for. Upload its document first if it is not listed.', 'warn'); return; }
+  if (wantV && !vChans.length) { toast('Choose at least one channel for the videos.', 'warn'); return; }
+  if (wantQ && !qChans.length) { toast('Choose at least one channel for the questions.', 'warn'); return; }
+  if (wantQ && !types.length) { toast('Choose at least one question type.', 'warn'); return; }
+  if (wantV && st.run && ['running', 'queued'].includes(st.run.status) && String(st.runPolicy) === String(policyId)) {
+    toast('Videos are already generating for this product. Wait for that run to finish.', 'warn'); return;
+  }
   const tasks = [];
   st.qResult = st.qError = st.vError = null;
   if (wantV) {
-    const policyId = parseInt($('#v-policy').value || linked?.id || 0, 10);
-    const channel = $('#v-channel').value;
-    const payload = { policy_id: policyId, document_id: doc.id, topic: $('#v-topic').value.trim() || `${linked?.title || 'Product'} Overview and Benefits`,
-      instructions: $('#v-notes').value.trim(), channel, voice: $('#v-voice').value, render_video: $('#v-render').checked };
-    tasks.push((policyId
-      ? api(`/admin/policies/${policyId}/regenerate-modules`, { method: 'POST', body: { modules: 6, channel } })
-      : api('/content/module', { method: 'POST', body: payload }))
-      .then(() => { toast('Video course generation started', 'good'); st.run = { status: 'queued', detail: {} }; if (policyId) poll(policyId, root, ctx); })
+    const channel = vChans.join(', ');
+    const pol = S.data.policies.find(p => p.id === policyId);
+    const same = (a, b) => a.split(',').map(x => x.trim()).filter(Boolean).sort().join() === b.split(',').map(x => x.trim()).filter(Boolean).sort().join();
+    const body = { modules: 6, channel, topic: $('#v-topic').value.trim(), instructions: $('#v-notes').value.trim(),
+      voice: $('#v-voice').value, render_video: $('#v-render').checked };
+    tasks.push((pol && !same(pol.channel || '', channel) ? api(`/policies/${policyId}`, { method: 'PUT', body: { channel } }) : Promise.resolve())
+      .then(() => api(`/admin/policies/${policyId}/regenerate-modules`, { method: 'POST', body }))
+      .then(() => { toast('Video course generation started', 'good'); st.run = { status: 'queued', detail: {} }; poll(policyId, root, ctx); })
       .catch(e => { st.vError = e.message; }));
   }
   if (wantQ) {
-    const types = [...document.querySelectorAll('.q-type:checked')].map(c => c.value);
-    if (!types.length) { toast('Choose at least one question type.', 'warn'); return; }
     tasks.push(api('/questions/generate-batch', { method: 'POST', body: {
-      policy_id: parseInt($('#q-policy').value, 10), document_id: doc.id, channel: $('#q-channel').value,
+      policy_id: parseInt($('#q-policy').value, 10), document_id: doc.id, channels: qChans,
       count: Math.max(1, Math.min(30, parseInt($('#q-count').value, 10) || 10)), types, difficulty: $('#q-diff').value, instructions: $('#q-notes').value.trim(),
-    } }).then(r => { st.qResult = r; toast(`${r.added} questions generated`, 'good'); }).catch(e => { st.qError = e.message; }));
+    } }).then(r => { st.qResult = r; toast(qChans.length > 1 ? `${r.added} questions generated for ${qChans.length} channels` : `${r.added} questions generated`, 'good'); }).catch(e => { st.qError = e.message; }));
   }
   await busy(btn, () => Promise.all(tasks));
   await loadData();

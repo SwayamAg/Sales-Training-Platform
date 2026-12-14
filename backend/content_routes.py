@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .ai import ai_service
 from .config import get_settings
 from .database import get_db
-from .models import Document, LearningAsset, Policy
+from .models import LearningAsset, Policy, UploadedFile
 from .services import load_question_bank, next_question_id, questions_by_qid, render_video_background
 from .video import build_video_package
 
@@ -62,7 +62,7 @@ class QuestionBulkUpdateRequest(BaseModel):
 
 
 def _policy_context(db: Session, policy: Policy, limit: int = 6000) -> str:
-    doc = db.get(Document, policy.document_id) if policy.document_id else None
+    doc = db.get(UploadedFile, policy.file_id) if policy.file_id else None
     text = (doc.extracted_text if doc else "") or ""
     return f"Summary: {policy.summary}\nTarget customer: {policy.target_customer}\n\n{text[:limit]}"
 
@@ -84,15 +84,15 @@ async def create_module(payload: ModuleCreateRequest, background_tasks: Backgrou
         policy = db.get(Policy, payload.policy_id)
     elif payload.document_id or payload.source_document_id:
         document_id = payload.document_id or payload.source_document_id
-        policy = db.query(Policy).filter(Policy.document_id == document_id).first()
+        policy = db.query(Policy).filter(Policy.file_id == document_id).first()
         if not policy:
-            doc = db.get(Document, document_id)
+            doc = db.get(UploadedFile, document_id)
             if doc:
                 policy = Policy(
                     title=Path(doc.filename).stem,
                     channel=payload.channel or "HSBC",
                     summary=doc.extracted_text[:500] if doc.extracted_text else "",
-                    document_id=doc.id,
+                    file_id=doc.id,
                     approval_status="Needs Review"
                 )
                 db.add(policy)
@@ -231,15 +231,15 @@ async def generate_question_batch(payload: QuestionBatchRequest, db: Session = D
         policy = db.get(Policy, payload.policy_id)
     elif payload.document_id or payload.source_document_id:
         document_id = payload.document_id or payload.source_document_id
-        policy = db.query(Policy).filter(Policy.document_id == document_id).first()
+        policy = db.query(Policy).filter(Policy.file_id == document_id).first()
         if not policy:
-            doc = db.get(Document, document_id)
+            doc = db.get(UploadedFile, document_id)
             if doc:
                 policy = Policy(
                     title=Path(doc.filename).stem,
                     channel=payload.channel or "HSBC",
                     summary=doc.extracted_text[:500] if doc.extracted_text else "",
-                    document_id=doc.id,
+                    file_id=doc.id,
                     approval_status="Needs Review"
                 )
                 db.add(policy)

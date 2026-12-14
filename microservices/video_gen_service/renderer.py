@@ -201,6 +201,8 @@ def run_render_job(job_id: str, db_path: str, generated_dir: str, options: Dict[
     store = JobStore(Path(db_path))
     job = store.get(job_id)
     work_dir = Path(generated_dir) / ".work" / job_id
+    if (job["payload"] or {}).get("narrator_voice"):  # the voice the admin picked for this video
+        options = {**options, "narrator_voice": job["payload"]["narrator_voice"]}
     try:
         draw = render_script if "video_spec" in job["payload"] else render_package
         result = draw(job["payload"], Path(generated_dir) / job["output_name"], work_dir, options,

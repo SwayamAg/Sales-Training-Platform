@@ -28,21 +28,23 @@ def mark_done(engine: Engine, key: str, value: str) -> None:
 
 
 def copy_table(legacy_db: Path, engine: Engine, table: Table, where: Optional[str] = None,
-               renamed: Optional[Dict[str, str]] = None) -> int:
-    """Copy rows of `table` (same name and columns) from the legacy SQLite file; ids are kept.
-    `renamed` maps a legacy column name to its new name (e.g. assigned_to_id -> user_id)."""
+               renamed: Optional[Dict[str, str]] = None, source: Optional[str] = None) -> int:
+    """Copy rows of `table` (same columns) from the legacy SQLite file; ids are kept.
+    `renamed` maps a legacy column name to its new name (e.g. assigned_to_id -> user_id);
+    `source` is the legacy table's name when it differs from the new one (e.g. attempts -> lead_calls)."""
     renamed = renamed or {}
+    source = source or table.name
     src = sqlite3.connect(f"file:{legacy_db.as_posix()}?mode=ro", uri=True)
     src.row_factory = sqlite3.Row
     try:
-        exists = src.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table.name,)).fetchone()
+        exists = src.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (source,)).fetchone()
         if not exists:
             return 0
-        legacy_columns = {r["name"] for r in src.execute(f"PRAGMA table_info({table.name})")}
+        legacy_columns = {r["name"] for r in src.execute(f"PRAGMA table_info({source})")}
         old_name = {new: old for old, new in renamed.items() if old in legacy_columns}
         columns = [c.name for c in table.columns if c.name in legacy_columns or c.name in old_name]
         quoted = ", ".join(f'"{old_name.get(c, c)}" AS "{c}"' for c in columns)  # some columns are SQL keywords
-        rows = src.execute(f'SELECT {quoted} FROM "{table.name}"' + (f" WHERE {where}" if where else "")).fetchall()
+        rows = src.execute(f'SELECT {quoted} FROM "{source}"' + (f" WHERE {where}" if where else "")).fetchall()
     finally:
         src.close()
     # raw sqlite3 returns stored datetimes as text; the target's DateTime columns need datetime objects
@@ -74,8 +76,8 @@ def import_once(engine: Engine, legacy_db: Path, key: str, tables: Iterable) -> 
         mark_done(engine, key, "skipped: no legacy database")
         return
     counts = {}
-    for entry in tables:  # (Table, where) or (Table, where, {legacy column: new column})
-        t, w, renamed = (tuple(entry) + (None,))[:3]
-        counts[t.name + (f" ({w})" if w else "")] = copy_table(legacy_db, engine, t, w, renamed)
+    for entry in tables:  # (Table, where[, {legacy column: new column}[, legacy table name]])
+        t, w, renamed, source = (tuple(entry) + (None, None))[:4]
+        counts[t.name + (f" ({w})" if w else "")] = copy_table(legacy_db, engine, t, w, renamed, source)
     mark_done(engine, key, f"imported from {legacy_db.name}: {counts}")
     log.info("Imported legacy rows from %s: %s", legacy_db, counts)

@@ -11,7 +11,7 @@ export async function render(root, ctx) {
   ctx.actionsEl.innerHTML = `<button class="btn" data-act="perf">${icon('spark', 16)}Performance Matching</button><button class="btn" data-act="rules">${icon('settings', 16)}Assignment Rules</button><button class="btn" data-act="upload">${icon('upload', 16)}Bulk Upload CSV</button>`;
   const leads = S.data.leads || [];
   const total = leads.length || 1;
-  const countOf = (c) => leads.filter(l => (l.category || 'Unknown') === c).length;
+  const countOf = (c) => leads.filter(l => (l.wealth_segment || 'Unknown') === c).length;
   const other = leads.length - CATS.reduce((s, [c]) => s + countOf(c), 0);
 
   root.innerHTML = `
@@ -21,7 +21,7 @@ export async function render(root, ctx) {
           <span class="small muted">${leads.filter(l => l.user_id).length} assigned to staff</span></div>
         <div class="mix-bar mt-12" aria-hidden="true">${CATS.map(([c, col]) => countOf(c) ? `<span style="flex:${countOf(c) / total};background:${col}" title="${c}: ${countOf(c)}"></span>` : '').join('')}${other ? `<span style="flex:${other / total};background:#D5DBE3"></span>` : ''}</div>
         <div class="mix-keys" role="group" aria-label="Filter by category">
-          <button data-cat="all" aria-pressed="${f.cat === 'all'}">All categories <b>${leads.length}</b></button>
+          <button data-cat="all" aria-pressed="${f.cat === 'all'}">All segments <b>${leads.length}</b></button>
           ${CATS.map(([c, col]) => `<button data-cat="${c}" aria-pressed="${f.cat === c}"><i style="background:${col}"></i>${c} <b>${countOf(c)}</b></button>`).join('')}
         </div>
       </div>
@@ -41,8 +41,8 @@ export async function render(root, ctx) {
   function rows() {
     const s = f.q.trim().toLowerCase();
     const key = { id: l => l.id, name: l => l.name, age: l => l.age, income: l => l.annual_income || 0, cibil: l => l.cibil_score || 0 }[f.sort];
-    return leads.filter(l => (f.cat === 'all' || l.category === f.cat) && (f.who === 'all' || (f.who === 'open' ? !l.user_id : !!l.user_id))
-      && (!s || `${l.name} ${l.location} ${l.inferred_need} ${l.segment}`.toLowerCase().includes(s)))
+    return leads.filter(l => (f.cat === 'all' || l.wealth_segment === f.cat) && (f.who === 'all' || (f.who === 'open' ? !l.user_id : !!l.user_id))
+      && (!s || `${l.name} ${l.location} ${l.inferred_need} ${l.profile_tag}`.toLowerCase().includes(s)))
       .sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * f.dir; });
   }
   const th = (k, l, num) => `<th class="${num ? 'num' : ''}" aria-sort="${f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sort" data-sort="${k}">${l}${f.sort === k ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`;
@@ -56,7 +56,7 @@ export async function render(root, ctx) {
       <tbody>${shown.map(l => `<tr class="is-clickable" data-lead="${l.id}">
         <td><input type="checkbox" class="ld-cb" value="${l.id}" ${f.sel.has(l.id) ? 'checked' : ''} aria-label="Select ${esc(l.name)}"></td>
         <td><span class="strong">${esc(l.name)}</span><span class="sub">${esc(l.inferred_need || '')}</span></td>
-        <td class="num">${l.age ?? '—'}</td><td><span class="chip">${esc(l.category || 'Unknown')}</span></td><td>${esc(l.location || '—')}</td>
+        <td class="num">${l.age ?? '—'}</td><td><span class="chip">${esc(l.wealth_segment || 'Unknown')}</span></td><td>${esc(l.location || '—')}</td>
         <td class="num">${l.annual_income ? money(l.annual_income) : '—'}</td><td>${l.tier ? status(l.tier) : '—'}</td><td class="num">${l.cibil_score || '—'}</td>
         <td>${l.user_id ? esc(userById(l.user_id)?.name || 'Unknown') : '<span class="muted">Unassigned</span>'}</td></tr>`).join('')}</tbody></table></div>
       ${list.length > shown.length ? `<div style="padding:14px 20px"><button class="btn btn-block" data-act="more">Show ${Math.min(PAGE, list.length - shown.length)} more of ${list.length - shown.length}</button></div>` : ''}`
@@ -89,11 +89,11 @@ function openLead(l) {
     ['GST turnover', l.gst_value ? `${money(l.gst_value)} a year` : ''], ['Vehicle value', l.vehicle_value ? money(l.vehicle_value) : ''],
     ['Loans & liabilities', l.liabilities ? money(l.liabilities) : ''],
     ['Assessed income', l.assessed_income != null && l.assessed_income !== l.annual_income ? `${money(l.assessed_income)} (sets the category)` : ''],
-    ['Location', l.location], ['Segment', l.segment],
-    ['Occupation', l.family_profile], ['Intent', l.intent], ['Likely need', l.inferred_need], ['Vehicle', l.vehicle_profile], ['Assets', l.asset_signal], ['Lead source', l.lead_source],
+    ['Location', l.location], ['Profile', l.profile_tag],
+    ['Occupation', l.occupation], ['Intent', l.intent], ['Likely need', l.inferred_need], ['Vehicle', l.vehicle_profile], ['Assets', l.asset_signal], ['Lead source', l.lead_source],
     ['Digital signal', l.digital_signal], ['EPFO status', l.epfo_status], ['GST registered', l.gst_registration], ['CIBIL score', l.cibil_score || ''], ['Confidence', l.confidence_level]]
     .filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== 'Unknown');
-  drawer({ title: l.name, sub: `${esc(l.category || 'Unknown')}${l.tier ? `, ${esc(l.tier)} tier` : ''}`, body: `
+  drawer({ title: l.name, sub: `${esc(l.wealth_segment || 'Unknown')}${l.tier ? `, ${esc(l.tier)} tier` : ''}`, body: `
     <dl class="kv">${fields.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <div class="callout mt-24">${l.user_id ? `Assigned to <span class="strong">${esc(userById(l.user_id)?.name || 'Unknown')}</span>.` : 'Not assigned yet. Select it in the table and choose Assign Selected.'}</div>`,
     foot: `<button class="btn" data-close>Close</button>` });
@@ -105,7 +105,7 @@ function upload(after) {
       <input type="file" id="ld-file" accept=".csv" class="sr-only"></label>
     <div class="row between mt-24" style="gap:12px;flex-wrap:wrap"><h3 class="strong" style="font-size:14px">Columns we read</h3>
       <button class="btn btn-sm" id="ld-template">${icon('download', 15)}Download template</button></div>
-    <p class="small muted mt-8">name, masked_phone, age, annual_income, gst_value, vehicle_value, liabilities, cibil_score, location, family_profile (occupation), intent, vehicle_profile, lead_source, epfo_status, gst_registration, vahan_no, tier. Amounts are in rupees. Missing columns are left blank.</p>
+    <p class="small muted mt-8">name, masked_phone, age, annual_income, gst_value, vehicle_value, liabilities, cibil_score, location, occupation, intent, vehicle_profile, lead_source, epfo_status, gst_registration, vahan_no, tier. Amounts are in rupees. Missing columns are left blank.</p>
     <p class="small muted mt-8">The category comes from the assessed income: annual income, plus 10% of GST turnover and 20% of vehicle value, minus 15% of loans and liabilities. Rural leads are Rural HNI from ₹20 L.</p>`,
     foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="ld-go">Upload &amp; Categorize</button>` });
   const input = h.el.querySelector('#ld-file'), zone = h.el.querySelector('.dropzone');
@@ -138,7 +138,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const audienceOf = (r) => r.channel ? `${r.channel} channel`
   : r.team_id ? ((S.data.teams || []).find(t => t.id === r.team_id)?.name || 'A sales campaign')
   : plural(r.user_ids.length, 'selected learner');
-const whichLeads = (r) => r.categories.length ? r.categories.join(', ') : 'Any lead';
+const whichLeads = (r) => r.wealth_segments.length ? r.wealth_segments.join(', ') : 'Any lead';
 
 function reportHtml(rep) {
   const verb = rep.dry_run ? 'would be' : 'were';
@@ -154,7 +154,7 @@ function openRules(after) {
     body: loading('Loading rules…'),
     foot: `<button class="btn" data-close>Close</button><button class="btn" data-r="preview">Preview</button><button class="btn btn-primary" data-r="apply">Apply Rules Now</button>` });
   const body = h.el.querySelector('.drawer-body');
-  let data = { rules: [], categories: [] }, report = null;
+  let data = { rules: [], wealth_segments: [] }, report = null;
 
   const draw = () => {
     const rules = data.rules, open = (S.data.leads || []).filter(l => !l.user_id).length;
@@ -207,14 +207,14 @@ function openRules(after) {
 }
 
 function ruleForm(rule, data, done) {
-  const r = rule || { name: '', active: true, categories: [], channel: null, team_id: null, user_ids: [], max_per_learner: 0 };
+  const r = rule || { name: '', active: true, wealth_segments: [], channel: null, team_id: null, user_ids: [], max_per_learner: 0 };
   const boxes = (name, values, chosen, label = (v) => v) => `<div style="display:flex;flex-wrap:wrap;gap:8px 20px">${values.map(v =>
     `<label class="check"><input type="checkbox" name="${name}" value="${esc(v)}" ${chosen.includes(v) ? 'checked' : ''}>${esc(label(v))}</label>`).join('')}</div>`;
   const h = drawer({ title: rule ? 'Edit Rule' : 'Add Rule', wide: true, sub: 'Choose which leads this rule takes and who receives them.', body: `
     <div class="field"><label class="label" for="rf-name">Rule name</label><input class="input" id="rf-name" maxlength="80" value="${esc(r.name)}" placeholder="For example: Ultra HNI to the HSBC channel"></div>
     <h3 class="strong mt-24" style="font-size:14px">Which leads</h3>
     <p class="small muted mt-4">Tick the wealth segments this rule takes. Leave them all empty to take any lead.</p>
-    <div class="field mt-12"><span class="label">Wealth segment</span>${boxes('rf-cat', data.categories, r.categories)}</div>
+    <div class="field mt-12"><span class="label">Wealth segment</span>${boxes('rf-cat', data.wealth_segments, r.wealth_segments)}</div>
     <h3 class="strong mt-24" style="font-size:14px">Who gets them</h3>
     <div id="rf-aud" class="mt-8"></div>
     <div class="field mt-24"><label class="label" for="rf-cap">Stop giving a learner leads once they hold</label>
@@ -229,7 +229,7 @@ function ruleForm(rule, data, done) {
     if (!name) { toast('Give the rule a name.', 'warn'); h.el.querySelector('#rf-name').focus(); return; }
     const err = pick.error(); if (err) { toast(err, 'warn'); return; }
     const ticked = (n) => [...h.el.querySelectorAll(`[name="${n}"]:checked`)].map(c => c.value);
-    const body = { name, active: h.el.querySelector('#rf-on').checked, categories: ticked('rf-cat'),
+    const body = { name, active: h.el.querySelector('#rf-on').checked, wealth_segments: ticked('rf-cat'),
       max_per_learner: Math.max(0, parseInt(h.el.querySelector('#rf-cap').value, 10) || 0), ...pick.payload() };
     try { await busy(e.currentTarget, () => api(rule ? `/admin/leads/rules/${rule.id}` : '/admin/leads/rules', { method: rule ? 'PUT' : 'POST', body })); } catch { return; }
     toast(rule ? 'Rule saved' : 'Rule added', 'good'); h.close(); done();
@@ -258,7 +258,7 @@ function openPerformance(after) {
         <td>${r.tier ? tag(r.tier, r.tier === 'Platinum' || r.tier === 'Gold' ? 'good' : r.tier === 'Silver' ? 'info' : '') : tag('No leads', 'bad')}</td>
         <td><div style="display:grid;gap:6px">${SKILL_COLS.map(([k, l]) => `<div class="score" title="${esc(l)}: ${esc(r.levels[k])}"><span class="small muted" style="width:76px">${l}</span><b>${num(r.skills[k])}</b>${meter(r.skills[k] == null ? 0 : r.skills[k] * 10, LV[r.levels[k]])}</div>`).join('')}</div></td>
         <td>${tag(r.compliance, CT[r.compliance])}</td><td class="num">${r.eligible ? `${r.open_leads} / ${r.cap}` : `${r.open_leads} / —`}</td>
-        <td>${r.new_leads.length ? `<details><summary class="small" style="cursor:pointer">${r.new_leads.length} lead${r.new_leads.length === 1 ? '' : 's'}</summary><ul class="small mt-8" style="padding-left:16px;display:grid;gap:4px">${r.new_leads.map(l => `<li><span class="strong">${esc(l.name)}</span> (${esc(l.category)})<div class="muted">${esc(l.reason)}</div></li>`).join('')}</ul></details>` : '<span class="muted small">—</span>'}</td></tr>`).join('')}</tbody></table></div>
+        <td>${r.new_leads.length ? `<details><summary class="small" style="cursor:pointer">${r.new_leads.length} lead${r.new_leads.length === 1 ? '' : 's'}</summary><ul class="small mt-8" style="padding-left:16px;display:grid;gap:4px">${r.new_leads.map(l => `<li><span class="strong">${esc(l.name)}</span> (${esc(l.wealth_segment)})<div class="muted">${esc(l.reason)}</div></li>`).join('')}</ul></details>` : '<span class="muted small">—</span>'}</td></tr>`).join('')}</tbody></table></div>
       <p class="small muted mt-16">Skills are out of 10 (Strong 7+, Developing 5–7, Weak under 5). Tiers: Starter 5 leads (Mass Market, Emerging Affluent), Silver 10 (+ Affluent, average 5.5+),
         Gold 15 (+ HNI segments, average 7+, no weak skill, clean compliance), Platinum 20 (+ Ultra HNI, average 8+, product knowledge and judgement 8+, clean).
         A lead counts as open until the learner completes a scored practice call on it. Customers aged 60+ go only to learners with clean compliance and empathy 6+.</p>`;

@@ -33,9 +33,14 @@ async def health():
 
 
 @app.get("/reports/executive")
-async def executive(who: Caller = Depends(admin)):
+async def executive(who: Caller = Depends(admin), user_ids: Optional[str] = None):
+    """The executive report; user_ids (comma-separated) narrows it to those learners, e.g. the channels and
+    sales campaigns picked on the admin dashboard. An empty list means no learners, not everyone."""
     users, tests, attempts, calls = await asyncio.gather(
         sources.users(), sources.tests(who), sources.test_attempts(who), sources.calls(who))
+    if user_ids is not None:
+        wanted = {int(x) for x in user_ids.split(",") if x.strip().isdigit()}
+        users = [u for u in users if u["id"] in wanted]
     return reports.executive(users, tests, attempts, calls)
 
 
@@ -48,7 +53,9 @@ async def team_skills(channel: Optional[str] = None, team_id: Optional[int] = No
 
 @app.post("/reports/executive/ai-summary")
 async def executive_summary(who: Caller = Depends(admin)):
-    report = await executive(who)
+    # FUTURE: the LLM writes a new summary on every request (slow on local models). Cache it for a few
+    # hours, or build it nightly, keyed by the data it was written from.
+    report = await executive(who, None)
     summary = await _ask(
         "You are the head of sales training at an Indian life insurer, writing for senior management. Be concise and specific.",
         "Write a short executive summary (5-7 markdown bullet points) of this training data: overall readiness, "

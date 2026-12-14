@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("RUN_LIVE_LLM_TESTS") != "1",
                                 reason="calls the configured model; set RUN_LIVE_LLM_TESTS=1 to run")
 
 LEAD = Lead(id=1, name="Rajesh", age=45, annual_income=2500000, cibil_score=780, location="Mumbai",
-            family_profile="Married, two kids (10 and 14)", vehicle_profile="Honda City", segment="Business",
+            occupation="Married, two kids (10 and 14)", vehicle_profile="Honda City", profile_tag="Business",
             intent="Child education")
 CALL = [
     "Hello Mr. Rajesh, I am calling from Canara HSBC Life Insurance. Am I speaking to the right person?",

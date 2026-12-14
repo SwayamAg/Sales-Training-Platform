@@ -126,6 +126,8 @@ async def render_script_video(payload: RenderScriptRequest, request: Request):
                             "; ".join(f"{i['where']}: {i['problem']}" for i in problems[:5]))
     package = {"format": "video_script_v1", "title": payload.video_spec["project"]["title"],
                "video_spec": payload.video_spec, "scenes": payload.video_spec["scenes"]}
+    if payload.narrator_voice:
+        package["narrator_voice"] = payload.narrator_voice
     return _enqueue(request, package, payload.asset_id, payload.output_name)
 
 

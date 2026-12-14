@@ -38,7 +38,7 @@ def fallback_customer_reply(lead: Lead, history: list[dict]) -> str:
     last = (agent_lines[-1] if agent_lines else "").lower()
     turn = len(agent_lines)
     rng = random.Random(f"{lead.id}-{turn}")
-    work = lead.family_profile or "working in a private company"
+    work = lead.occupation or "working in a private company"
     gst, vehicle, loans = (int(getattr(lead, f, 0) or 0) for f in ("gst_value", "vehicle_value", "liabilities"))
     older, busy = (lead.age or 35) > 50, (lead.annual_income or 0) > 1500000
     price_sensitive = (lead.annual_income or 0) < 500000 or (lead.cibil_score or 700) < 650

@@ -24,7 +24,8 @@ STATUS = {"approved": "Approved", "rejected": "Rejected"}
 
 class GenerateBatch(BaseModel):
     policy_id: int
-    channel: str
+    channel: str = ""
+    channels: List[str] = []  # one or more; each channel gets its own copy of every question (channel: one, older clients)
     count: int = Field(5, ge=1, le=30)
     types: List[str] = ["MCQ"]
     difficulty: str = "Medium"
@@ -134,17 +135,26 @@ async def question_bank(request: Request, policy_id: Optional[int] = None, chann
 @router.post("/api/questions/generate-batch")
 async def generate_batch(payload: GenerateBatch, request: Request):
     identity = await require_admin(request)
+    channels = list(dict.fromkeys(c.strip() for c in (payload.channels or [payload.channel]) if c and c.strip()))
+    if not channels:
+        raise HTTPException(status_code=400, detail="Choose at least one channel")
     document_id, info = await ensure_document(payload.policy_id)
+    # Generated once, for the first channel, then copied to the others (no extra model time)
     generated = await call(ctx.ups.mcq, "POST", "/questions/generate", headers=user_headers(request, identity), json={
-        "document_id": document_id, "channel": payload.channel, "count": payload.count,
+        "document_id": document_id, "channel": channels[0], "count": payload.count,
         "types": [t for t in payload.types if t in ("MCQ", "TrueFalse", "Scenario")] or ["MCQ"],
         "difficulty": payload.difficulty if payload.difficulty in ("Easy", "Medium", "Hard", "Mixed") else "Medium",
         "instructions": payload.instructions, "engine": "auto",
         "policy_id": payload.policy_id, "policy_title": info["title"]})
     result = generated.json()
-    legacy = (await _legacy([q["id"] for q in result["questions"]]))["items"]
-    return {"ok": True, "added": result["added"], "questions": legacy, "engine_used": result["engine_used"],
-            "warnings": result["warnings"]}
+    ids = [q["id"] for q in result["questions"]]
+    if ids and len(channels) > 1:
+        copied = (await call(ctx.ups.mcq, "POST", "/questions/copy", headers=user_headers(request, identity),
+                             json={"ids": ids, "channels": channels[1:]})).json()["items"]
+        ids += [q["id"] for q in copied]
+    legacy = (await _legacy(ids))["items"] if ids else []
+    return {"ok": True, "added": result["added"], "total": len(ids), "channels": channels, "questions": legacy,
+            "engine_used": result["engine_used"], "warnings": result["warnings"]}
 
 
 @router.post("/api/questions/add")

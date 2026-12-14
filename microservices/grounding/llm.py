@@ -35,6 +35,9 @@ async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3,
                 options = {"temperature": temperature, **({"num_ctx": num_ctx} if num_ctx else {})}
                 body = {"model": cfg.ollama_model, "stream": False, "think": False, "messages": messages, "options": options}
                 if json_mode:
+                    # FUTURE: Ollama also accepts a JSON schema as "format" (structured outputs). Passing the
+                    # pydantic schema (e.g. PlanVideo) would stop small models returning malformed plans,
+                    # which the planner now has to drop one by one.
                     body["format"] = "json"
                 response = await client.post(cfg.local_ollama_endpoint, json=body)
                 response.raise_for_status()

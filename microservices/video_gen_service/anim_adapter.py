@@ -237,6 +237,9 @@ def render(video: Dict[str, Any], out_mp4: Path, keep_project: Optional[Path] = 
         node_dir = r"C:\Program Files\nodejs"
         path_var = f"{node_dir};{os.environ.get('PATH', '')}" if os.path.isdir(node_dir) else os.environ.get('PATH', '')
         env = {**os.environ, "PATH": path_var, "TS_NODE_TRANSPILE_ONLY": "true"}  # the engine is not type-check clean
+        # FUTURE: every render starts Node, ts-node and a fresh Remotion bundle (about a minute of the 3-4).
+        # A long-running render server that bundles once (Remotion's renderMedia API), or Remotion Lambda
+        # for parallel cloud renders, would cut that. node_dir above is a Windows-only path.
         done = subprocess.run([npx, "ts-node", "scripts/render.ts", str(project_file), f"--out={out_mp4}"],
                               cwd=str(engine_dir()), env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout)

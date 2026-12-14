@@ -28,10 +28,21 @@ class Links:
             conn.close()
 
     def init(self) -> None:
+        # policy_documents: monolith policy id -> pdf-service document id (a hex string).
+        # render_writebacks (was render_jobs): video-service render jobs whose MP4 still has to be written
+        #   into the monolith's learning_assets row (asset_id); synced = 1 once done.
+        # generation_runs (was auto_runs): the latest video/question generation run of each policy; detail is
+        #   its JSON progress.
+        # FUTURE: runs live in this process (see interrupt_auto_runs). A job queue such as Redis + RQ/Arq
+        # would let a run survive a restart and run on another machine.
         with self._connect() as conn:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            for old, new in (("render_jobs", "render_writebacks"), ("auto_runs", "generation_runs")):
+                if old in tables and new not in tables:
+                    conn.execute(f"ALTER TABLE {old} RENAME TO {new}")
             conn.execute("CREATE TABLE IF NOT EXISTS policy_documents (policy_id INTEGER PRIMARY KEY, document_id TEXT NOT NULL, linked_at TEXT NOT NULL)")
-            conn.execute("CREATE TABLE IF NOT EXISTS render_jobs (job_id TEXT PRIMARY KEY, asset_id INTEGER NOT NULL, synced INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)")
-            conn.execute("CREATE TABLE IF NOT EXISTS auto_runs (policy_id INTEGER PRIMARY KEY, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)")
+            conn.execute("CREATE TABLE IF NOT EXISTS render_writebacks (job_id TEXT PRIMARY KEY, asset_id INTEGER NOT NULL, synced INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)")
+            conn.execute("CREATE TABLE IF NOT EXISTS generation_runs (policy_id INTEGER PRIMARY KEY, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)")
 
     # policy -> pdf-service document
     def document_for(self, policy_id: int) -> Optional[str]:
@@ -46,22 +57,46 @@ class Links:
     # renders whose result must be copied into the monolith's asset
     def track_render(self, job_id: str, asset_id: int) -> None:
         with self._connect() as conn:
-            conn.execute("INSERT OR IGNORE INTO render_jobs (job_id, asset_id, created_at) VALUES (?, ?, ?)", (job_id, asset_id, _now()))
+            conn.execute("INSERT OR IGNORE INTO render_writebacks (job_id, asset_id, created_at) VALUES (?, ?, ?)", (job_id, asset_id, _now()))
 
     def pending_renders(self) -> List[Tuple[str, int]]:
         with self._connect() as conn:
-            return [(r["job_id"], r["asset_id"]) for r in conn.execute("SELECT job_id, asset_id FROM render_jobs WHERE synced = 0")]
+            return [(r["job_id"], r["asset_id"]) for r in conn.execute("SELECT job_id, asset_id FROM render_writebacks WHERE synced = 0")]
 
     def mark_synced(self, job_id: str) -> None:
         with self._connect() as conn:
-            conn.execute("UPDATE render_jobs SET synced = 1 WHERE job_id = ?", (job_id,))
+            conn.execute("UPDATE render_writebacks SET synced = 1 WHERE job_id = ?", (job_id,))
 
     # upload auto-generation
     def set_auto_run(self, policy_id: int, status: str, detail: Dict[str, Any]) -> None:
         with self._connect() as conn:
-            conn.execute("INSERT OR REPLACE INTO auto_runs VALUES (?, ?, ?, ?)", (policy_id, status, json.dumps(detail), _now()))
+            conn.execute("INSERT OR REPLACE INTO generation_runs VALUES (?, ?, ?, ?)", (policy_id, status, json.dumps(detail), _now()))
 
     def auto_run(self, policy_id: int) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
-            row = conn.execute("SELECT * FROM auto_runs WHERE policy_id = ?", (policy_id,)).fetchone()
+            row = conn.execute("SELECT * FROM generation_runs WHERE policy_id = ?", (policy_id,)).fetchone()
         return {**dict(row), "detail": json.loads(row["detail"])} if row else None
+
+    def auto_runs(self) -> Dict[int, Dict[str, Any]]:
+        """Every product's latest generation run, keyed by policy id."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM generation_runs").fetchall()
+        return {row["policy_id"]: {**dict(row), "detail": json.loads(row["detail"])} for row in rows}
+
+    def forget_policy(self, policy_id: int) -> None:
+        """Drop a deleted policy's rows. The monolith reuses the id of a deleted policy for the next one
+        (plain SQLite INTEGER PRIMARY KEY), so leftover rows would be read as the new product's."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM policy_documents WHERE policy_id = ?", (policy_id,))
+            conn.execute("DELETE FROM generation_runs WHERE policy_id = ?", (policy_id,))
+
+    def interrupt_auto_runs(self) -> int:
+        """Runs live in this process: after a restart, a run still marked queued or running will never finish."""
+        n = 0
+        for policy_id, run in self.auto_runs().items():
+            if run["status"] in ("queued", "running"):
+                detail = run["detail"]
+                detail.setdefault("errors", []).append("Generation stopped because the server restarted. Start it again.")
+                self.set_auto_run(policy_id, "failed", detail)
+                n += 1
+        return n

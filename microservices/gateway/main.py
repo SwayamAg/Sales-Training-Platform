@@ -42,6 +42,7 @@ async def _import_legacy_questions(attempts: int = 20, delay: float = 3.0) -> No
 async def lifespan(app: FastAPI):
     ctx.links = Links(settings.db_path)
     ctx.links.init()
+    ctx.links.interrupt_auto_runs()  # a generation cut off by a restart would otherwise show as running forever
     ctx.ups = Upstreams()
     tasks = [asyncio.create_task(videos.render_sync_loop())]
     if settings.import_legacy_questions_on_start:

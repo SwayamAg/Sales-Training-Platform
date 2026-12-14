@@ -16,6 +16,8 @@ class Base(DeclarativeBase):
 
 
 class Assessment(Base):
+    """A test. questions_json is a copy of its questions taken when it was built, so editing the question
+    bank (mcq-gen-service) does not change a test already given."""
     __tablename__ = "assessments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -29,7 +31,8 @@ class Assessment(Base):
     pass_percent: Mapped[float] = mapped_column(Float, default=70.0)
     duration_minutes: Mapped[int] = mapped_column(Integer, default=60)
     questions_json: Mapped[str] = mapped_column(Text)
-    order: Mapped[int] = mapped_column(Integer, default=1)
+    # Position in the product's test sequence: passing one unlocks the next (was "order", an SQL keyword)
+    path_position: Mapped[int] = mapped_column(Integer, default=1)
     is_locked: Mapped[int] = mapped_column(Integer, default=1)
     active_window_start: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     active_window_end: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -91,8 +94,10 @@ def init_db() -> None:
             columns = {row[1] for row in conn.execute(text("PRAGMA table_info(assessments)"))}
             if "assigned_to_users" in columns and "user_ids" not in columns:
                 conn.execute(text("ALTER TABLE assessments RENAME COLUMN assigned_to_users TO user_ids"))
+            if "order" in columns and "path_position" not in columns:
+                conn.execute(text('ALTER TABLE assessments RENAME COLUMN "order" TO path_position'))
     import_once(_engine, settings.legacy_db_path, "legacy_import_v1", [
-        (Assessment.__table__, None, {"assigned_to_users": "user_ids"}),
+        (Assessment.__table__, None, {"assigned_to_users": "user_ids", "order": "path_position"}),
         (Attempt.__table__, "attempt_type = 'assessment'"),
         (ProctorEvent.__table__, None),
     ])

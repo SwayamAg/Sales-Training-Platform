@@ -73,7 +73,10 @@ def extract_docx_text(file_path: Path) -> str:
 
 
 def _ocr_page(file_path: Path, page_number: int) -> str:
-    """Text of one page rendered by Poppler and read by Tesseract."""
+    """Text of one page rendered by Poppler and read by Tesseract.
+
+    FUTURE: Tesseract reads scanned tables and small print poorly. A document-AI API (Azure Document
+    Intelligence, Google Document AI, AWS Textract) returns tables and layout as well as text."""
     from pdf2image import convert_from_path
     import pytesseract
     images = convert_from_path(str(file_path), first_page=page_number, last_page=page_number)

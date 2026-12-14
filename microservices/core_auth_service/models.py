@@ -34,10 +34,12 @@ class User(Base):
     branch: Mapped[str] = mapped_column(String(80), default="Unassigned")
     channel: Mapped[str] = mapped_column(String(80), default="HSBC")
     active: Mapped[int] = mapped_column(Integer, default=1)
+    # Running skill averages (0-100) kept here so lists and dashboards need not ask assessment-engine and
+    # roleplay-service. FUTURE: compute them in analytics-service and drop the copies.
     product_knowledge_score: Mapped[float] = mapped_column(Float, default=0.0)
     persuasion_score: Mapped[float] = mapped_column(Float, default=0.0)
     empathy_score: Mapped[float] = mapped_column(Float, default=0.0)
-    cheat_count: Mapped[int] = mapped_column(Integer, default=0)
+    cheat_count: Mapped[int] = mapped_column(Integer, default=0)  # proctoring violations across all tests
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     # Bumped when the password, role or active flag changes: tokens issued before stop working
     token_version: Mapped[int] = mapped_column(Integer, default=0)
@@ -46,11 +48,12 @@ class User(Base):
 
 
 class Team(Base):
+    """A sales campaign (the UI says "Sales campaign"; the code and API say team). Members: team_members."""
     __tablename__ = "teams"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), unique=True)
-    channel: Mapped[str] = mapped_column(String(255), default="HSBC")
+    channel: Mapped[str] = mapped_column(String(255), default="HSBC")  # comma-separated channel names
     description: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
@@ -58,6 +61,7 @@ class Team(Base):
 
 
 class SalesChannel(Base):
+    """A distribution channel (HSBC, Canara, ...). Other tables refer to a channel by its name, not its id."""
     __tablename__ = "sales_channels"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

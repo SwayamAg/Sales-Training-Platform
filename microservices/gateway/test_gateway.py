@@ -65,7 +65,7 @@ from microservices.testkit import (ClientTransport, ThreadedTransport, engine_db
                                    people, roleplay_db, token_for, use_temp_databases)
 from microservices.common import skills  # noqa: E402
 from microservices.assessment_engine.models import Assessment as EngineAssessment, Attempt as EngineAttempt  # noqa: E402
-from microservices.roleplay_service.models import Attempt as CallAttempt, Lead  # noqa: E402
+from microservices.roleplay_service.models import LeadCall, Lead  # noqa: E402
 
 if TMP.as_posix() not in get_settings().database_url:
     pytest.skip("backend was already imported against the real database", allow_module_level=True)
@@ -434,7 +434,7 @@ def test_policy_delete_retires_its_tests_but_keeps_call_records(ctx):
     db = roleplay_db()
     try:
         # a call record whose lead id equals the test id: the old cascade deleted these (BUG-24)
-        db.add(CallAttempt(user_id=ctx["learner_id"], assessment_id=test["id"], attempt_type="lead_roleplay", score_percent=50))
+        db.add(LeadCall(user_id=ctx["learner_id"], lead_id=test["id"], attempt_type="lead_roleplay", score_percent=50))
         lead = db.query(Lead).first()
         lead.ai_guidance = '{"cached": true}'
         db.commit()
@@ -449,7 +449,7 @@ def test_policy_delete_retires_its_tests_but_keeps_call_records(ctx):
         db.close()
     db = roleplay_db()
     try:
-        assert db.query(CallAttempt).filter(CallAttempt.assessment_id == test["id"]).count() == 1
+        assert db.query(LeadCall).filter(LeadCall.lead_id == test["id"]).count() == 1
         assert db.get(Lead, lead_id).ai_guidance is None, "policy change must invalidate cached lead guidance"
     finally:
         db.close()

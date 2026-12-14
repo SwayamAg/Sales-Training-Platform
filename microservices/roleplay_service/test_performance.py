@@ -8,10 +8,10 @@ from microservices.roleplay_service.performance import build_profile, fit, lead_
 from microservices.testkit import passed_attempt, scored_call
 
 
-def lead(id=1, category="Mass Market", need="", source="Partner lead", confidence="Medium", age=35,
+def lead(id=1, wealth_segment="Mass Market", need="", source="Partner lead", confidence="Medium", age=35,
          occupation="Salaried Professional", location="Urban tier 1", income=400000, cibil=720):
-    return SimpleNamespace(id=id, category=category, inferred_need=need, intent="", lead_source=source,
-                           confidence_level=confidence, age=age, family_profile=occupation, location=location,
+    return SimpleNamespace(id=id, wealth_segment=wealth_segment, inferred_need=need, intent="", lead_source=source,
+                           confidence_level=confidence, age=age, occupation=occupation, location=location,
                            annual_income=income, cibil_score=cibil, name=f"Lead {id}")
 
 
@@ -101,7 +101,7 @@ def test_customers_over_60_need_clean_compliance_and_empathy_of_6():
 
 def test_outside_the_tier_no_lead_is_given():
     starter = profile(mcq=0.3, tf=0.3, scenario=0.3, calls=[scored_call(7, 4, 4, 4)])
-    assert fit(starter, lead(category="Ultra HNI"))[0] is None
+    assert fit(starter, lead(wealth_segment="Ultra HNI"))[0] is None
 
 
 def test_the_hand_out_is_fair_respects_caps_and_skips_ineligible_learners():

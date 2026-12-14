@@ -12,6 +12,7 @@ from .questions import normalize_question, to_legacy
 from .retrieval import UpstreamError, fetch_document, pdf_service_healthy
 from .schemas import (
     BulkDeleteRequest,
+    CopyRequest,
     BulkUpdateRequest,
     GenerateRequest,
     GenerateResponse,
@@ -143,6 +144,19 @@ async def create_question(payload: QuestionCreate, x_user_id: Optional[str] = He
         raise HTTPException(status_code=400, detail=str(exc))
     q.update(source="manual", created_by=x_user_id)
     return QuestionStorage.insert_many([q])[0]
+
+
+@app.post("/questions/copy", status_code=status.HTTP_201_CREATED)
+async def copy_questions(payload: CopyRequest):
+    """Copy questions into other channels, keeping their source passage, page and status. A channel that
+    already holds a question is skipped. Returns the copies."""
+    originals = QuestionStorage.get_many(payload.ids)
+    copies = []
+    for channel in dict.fromkeys(c.strip() for c in payload.channels if c.strip()):
+        for q in originals:
+            if q["channel"] != channel:
+                copies.append({**q, "id": None, "legacy_qid": None, "channel": channel, "created_at": None})
+    return {"items": QuestionStorage.insert_many(copies) if copies else []}
 
 
 @app.post("/questions/lookup")

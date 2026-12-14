@@ -109,7 +109,7 @@ async def compose(payload: ComposeRequest, who: Caller = Depends(admin), db: Ses
         title=payload.title, test_type="test",
         test_number=1, phase=2, channel=payload.channel or "HSBC", max_marks=payload.max_marks or total_marks,
         pass_percent=payload.pass_percent, duration_minutes=payload.duration_minutes, questions_json=questions_json,
-        order=1, is_locked=payload.is_locked, active_window_start=to_utc_naive(payload.active_window_start),
+        path_position=1, is_locked=payload.is_locked, active_window_start=to_utc_naive(payload.active_window_start),
         active_window_end=to_utc_naive(payload.active_window_end), status="Approved", created_at=datetime.utcnow())
     explicit_users = list(payload.assigned_users or []) + list(payload.target_users or [])
     if payload.team_id or explicit_users:
@@ -309,7 +309,7 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
                    duration_seconds=duration, created_at=datetime.utcnow()))
     if percent >= pass_mark:  # unlock the next test in the sequence
         following = db.query(Assessment).filter(Assessment.policy_id == assessment.policy_id,
-                                                Assessment.order == (assessment.order or 0) + 1).first()
+                                                Assessment.path_position == (assessment.path_position or 0) + 1).first()
         if following and following.is_locked == 1:
             following.is_locked = 0
     _record(db, user_id, assessment.id, "submitted", {"score_percent": percent})

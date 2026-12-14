@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     # Local Ollama context window for the agents. 8192 fits comfortably in GPU VRAM (8GB)
     # without spilling into slow CPU memory, keeping generation fast and responsive.
     ollama_num_ctx: int = 8192
+    # The planner reads up to planner_max_chars of the document and answers with a long JSON plan; in 8k
+    # tokens the plan was cut off mid-way (invalid JSON), so every course fell back to the template planner
+    planner_num_ctx: int = 16384
     planner_max_chars: int = 24000  # document text limit for the planner prompt
     # Course shape and pacing
     max_modules: int = 4

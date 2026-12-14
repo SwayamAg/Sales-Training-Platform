@@ -96,6 +96,12 @@ class BulkDeleteRequest(BaseModel):
     ids: List[str] = Field(min_length=1)
 
 
+class CopyRequest(BaseModel):
+    """Copy questions into other channels: a question belongs to one channel, so each gets its own copy."""
+    ids: List[str] = Field(min_length=1, max_length=500)
+    channels: List[str] = Field(min_length=1, max_length=20)
+
+
 class QuestionLookupRequest(BaseModel):
     ids: List[str] = Field(min_length=1, max_length=500)
     format: Literal["native", "legacy"] = "native"

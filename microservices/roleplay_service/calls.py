@@ -59,7 +59,7 @@ def persona_prompt(lead: Lead) -> str:
         f"\n\nPERSONALITY: {' '.join(traits)}\n\n"
         "YOUR LIFE (this is who you are — you know all of this about yourself):\n"
         f"- You earn approximately ₹{lead.annual_income} per year.\n"
-        f"- Your work: {lead.family_profile or 'You prefer not to discuss'}.\n"
+        f"- Your work: {lead.occupation or 'You prefer not to discuss'}.\n"
         + wealth_facts(lead) +
         f"- Your credit score is around {lead.cibil_score}.\n\n"
         "You have received a phone call from an insurance sales agent. You did NOT initiate this call. "

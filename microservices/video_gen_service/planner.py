@@ -64,6 +64,22 @@ def validate_plan(raw: Any, doc_text: str, chunk_ids: List[str]) -> Tuple[Option
     """(the cleaned plan or None, problems found). Keywords not in the document are dropped; a video left
     with fewer than two keywords is dropped; caps are applied; indexes are renumbered."""
     problems: List[str] = []
+    # A small model sometimes leaves a field out of one video; drop that video, not the whole plan
+    if isinstance(raw, dict) and isinstance(raw.get("modules"), list):
+        for module in raw["modules"]:
+            if not isinstance(module, dict) or not isinstance(module.get("videos"), list):
+                continue
+            kept = []
+            for video in module["videos"]:
+                try:
+                    PlanVideo.model_validate(video)
+                    kept.append(video)
+                except ValidationError as exc:
+                    title = video.get("title") if isinstance(video, dict) else None
+                    problems.append(f"video '{title or '?'}' was incomplete ({exc.errors()[0]['msg']} at "
+                                    f"{'.'.join(str(p) for p in exc.errors()[0]['loc'])}); it was dropped")
+            module["videos"] = kept
+        raw["modules"] = [m for m in raw["modules"] if not isinstance(m, dict) or m.get("videos")]
     try:
         plan = CoursePlan.model_validate(raw)
     except ValidationError as exc:
@@ -133,13 +149,15 @@ def document_digest(structure: Dict[str, Any], chunks: List[Dict[str, Any]], lim
 
 
 async def llm_plan(title: str, structure: Dict[str, Any], chunks: List[Dict[str, Any]], feedback: str = "",
-                   max_videos: Optional[int] = None) -> Any:
+                   max_videos: Optional[int] = None, focus: str = "") -> Any:
     outline = ", ".join(structure.get("sections") or []) or "(no outline)"
     cap = min(max_videos or settings.max_videos, settings.max_videos)
     prompt = (
         f"Document: {title}\nSections: {outline}\n\n<document>\n"
         f"{document_digest(structure, chunks, settings.planner_max_chars)}\n</document>\n\n"
         + (f"<feedback>{feedback}</feedback>\n\n" if feedback else "")
+        + (f"<trainer_focus>{focus}</trainer_focus>\nThe trainer asked for this focus: give it priority in the plan, "
+           "but still teach only what the document says.\n\n" if focus else "")
         + "Plan a dual-track video course that teaches this document to life insurance sales staff.\n"
         "Your plan must generate TWO distinct sets of videos:\n"
         "1. Regular Course Videos (video_type='regular'): The primary study curriculum covering core definitions, "
@@ -250,19 +268,8 @@ def template_plan(title: str, chunks: List[Dict[str, Any]], max_videos: Optional
                            "target_seconds": min(settings.max_video_seconds, 30 + 10 * len(points)),
                            "source_chunk_ids": [c["chunk_id"] for c in part]})
             total += 1
-            # 2. Targeted remedial video for learners who struggle with this topic in assessments
-            if total < cap:
-                remedial_title = f"Remedial: {focus[:1].upper()}{focus[1:]} Breakdown"
-                remedial_points = [
-                    f"Common Misconceptions vs Rule: Clarifying key requirements for {focus.lower()}.",
-                    *points[:2],
-                    f"Practical check: Key points to remember when explaining {focus.lower()}."
-                ]
-                videos.append({"title": remedial_title, "video_type": "remedial", "remedial_topic": focus,
-                               "keywords": keywords[:3], "key_points": remedial_points,
-                               "target_seconds": min(settings.max_video_seconds, 35 + 8 * len(remedial_points)),
-                               "source_chunk_ids": [c["chunk_id"] for c in part]})
-                total += 1
+            # No remedial video here: a template one only repeated these points under a "Remedial" title.
+            # Remedial videos come from the model's plan, which writes them around real weak spots.
         if videos:
             repeats = sum(1 for m in modules if m["title"].split(" (")[0] == name)
             modules.append({"title": name if not repeats else f"{name} ({repeats + 1})", "objective": f"Explain {name.lower()} accurately, in the document's own terms.",
@@ -270,8 +277,19 @@ def template_plan(title: str, chunks: List[Dict[str, Any]], max_videos: Optional
     return {"title": title, "summary": "", "modules": modules}
 
 
+def _cap(plan: "CoursePlan", max_videos: Optional[int]) -> None:
+    """Keep at most max_videos videos (the admin's limit), in plan order; drop modules left empty."""
+    if not max_videos:
+        return
+    left = max_videos
+    for module in plan.modules:
+        module.videos = module.videos[:max(0, left)]
+        left -= len(module.videos)
+    plan.modules = [m for m in plan.modules if m.videos]
+
+
 async def plan_course(title: str, structure: Dict[str, Any], chunks: List[Dict[str, Any]], engine: str = "auto",
-                      max_videos: Optional[int] = None) -> Tuple[CoursePlan, str, List[str]]:
+                      max_videos: Optional[int] = None, focus: str = "") -> Tuple[CoursePlan, str, List[str]]:
     """(plan, engine used, warnings). Raises ValueError when no usable plan can be made."""
     doc_text = "\n".join(p.get("text", "") for p in structure.get("pages") or []) or "\n".join(c["content"] for c in chunks)
     ids = [c["chunk_id"] for c in chunks]
@@ -280,11 +298,13 @@ async def plan_course(title: str, structure: Dict[str, Any], chunks: List[Dict[s
         feedback = ""
         for attempt in range(2):  # one retry, told what was wrong
             try:
-                raw = await llm_plan(title, structure, chunks, feedback, max_videos)
+                raw = await llm_plan(title, structure, chunks, feedback, max_videos, focus)
             except LLMUnavailable as exc:
                 warnings.append(f"Planner model unavailable ({exc}); built from document sections.")
                 break
             plan, problems = validate_plan(raw, doc_text, ids)
+            if plan:
+                _cap(plan, max_videos)
             if plan and len(problems) <= 2:
                 return plan, "llm", warnings + problems
             feedback = "Your previous plan had these problems: " + "; ".join(problems[:10])

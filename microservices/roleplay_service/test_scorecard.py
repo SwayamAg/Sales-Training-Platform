@@ -50,8 +50,8 @@ CHUNKS = [{"chunk_id": f"c{i}", "document_id": "doc-p4f", "chunk_index": i, "pag
 GROUNDING = Grounding(policy_id=1, policy_title="Canara HSBC Life Promise4Future", document_id="doc-p4f",
                       chunks=CHUNKS, facts=extract_facts(CHUNKS))
 LEAD = Lead(id=7, name="Priya Sharma", age=34, location="Pune", annual_income=1200000, cibil_score=780,
-            family_profile="Married, one daughter aged 4", intent="Child-goal protection",
-            inferred_need="saving for my daughter's education", segment="Salaried")
+            occupation="Married, one daughter aged 4", intent="Child-goal protection",
+            inferred_need="saving for my daughter's education", profile_tag="Salaried")
 
 C = "customer"
 ACCURATE = [

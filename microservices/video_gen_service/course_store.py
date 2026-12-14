@@ -31,6 +31,10 @@ class CourseStore:
             conn.close()
 
     def init(self) -> None:
+        # courses: one generation request for a document (request = what was asked, plan = the planner's
+        #   modules, engine = "llm" or "template" planner). video_scripts: one row per planned video, with
+        #   its video_json / audio_json scripts; module_index and video_index place it in the course.
+        #   video_type is "regular" or "remedial" (shown after a failed test).
         with self._connect() as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS courses (

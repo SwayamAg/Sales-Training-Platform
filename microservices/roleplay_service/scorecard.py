@@ -192,7 +192,7 @@ async def rubric(lead: Lead, history: List[Dict[str, str]], use_llm: bool) -> Di
 def key_topics(lead: Lead, grounding: Grounding) -> List[str]:
     """The product facts a good call covers for this customer: need-specific first, those the brochure states."""
     available = {f.topic for f in grounding.facts}
-    need = f"{lead.intent or ''} {lead.inferred_need or ''} {lead.family_profile or ''}".lower()
+    need = f"{lead.intent or ''} {lead.inferred_need or ''} {lead.occupation or ''}".lower()
     ordered: List[str] = []
     for pattern, topics in NEED_TOPICS:
         if re.search(pattern, need):

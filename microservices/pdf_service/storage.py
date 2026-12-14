@@ -10,6 +10,10 @@ from .config import settings
 DB_FILE = settings.data_dir / "pdf_service.db"
 
 def init_db():
+    """documents: uploaded PDFs, keyed by a hex document_id (not the monolith's integer uploaded_files.id).
+    chunks: the text split for search (kind "text" or "table"); chunk_vectors: their embeddings;
+    document_structures (was structures): the whole document as JSON (pages, outline, tables, images). index_* columns: the embedding index's state.
+    FUTURE: vectors are BLOBs scored in Python; pgvector or a vector store would scale past a few PDFs."""
     conn = sqlite3.connect(str(DB_FILE))
     cur = conn.cursor()
     cur.execute("""
@@ -48,8 +52,11 @@ def init_db():
     cur.execute("CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(document_id)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_chunks_page ON chunks(document_id, page_number)")
     # Whole-document view for agents that read everything: pages in order, outline, tables, images
+    if cur.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'structures'").fetchone() and \
+            not cur.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'document_structures'").fetchone():
+        cur.execute("ALTER TABLE structures RENAME TO document_structures")
     cur.execute("""
-        CREATE TABLE IF NOT EXISTS structures (
+        CREATE TABLE IF NOT EXISTS document_structures (
             document_id TEXT PRIMARY KEY,
             body TEXT NOT NULL
         )
@@ -172,7 +179,7 @@ class DocumentStorage:
                 c["token_count"]
             ))
         if structure is not None:
-            cur.execute("INSERT OR REPLACE INTO structures (document_id, body) VALUES (?, ?)",
+            cur.execute("INSERT OR REPLACE INTO document_structures (document_id, body) VALUES (?, ?)",
                         (meta["document_id"], json.dumps(structure)))
 
         conn.commit()
@@ -222,7 +229,7 @@ class DocumentStorage:
     @staticmethod
     def get_structure(document_id: str) -> Optional[Dict[str, Any]]:
         conn = sqlite3.connect(str(DB_FILE))
-        row = conn.execute("SELECT body FROM structures WHERE document_id = ?", (document_id,)).fetchone()
+        row = conn.execute("SELECT body FROM document_structures WHERE document_id = ?", (document_id,)).fetchone()
         conn.close()
         return json.loads(row[0]) if row else None
 
@@ -272,7 +279,7 @@ class DocumentStorage:
         cur = conn.cursor()
         cur.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
         cur.execute("DELETE FROM chunk_vectors WHERE document_id = ?", (document_id,))
-        cur.execute("DELETE FROM structures WHERE document_id = ?", (document_id,))
+        cur.execute("DELETE FROM document_structures WHERE document_id = ?", (document_id,))
         cur.execute("DELETE FROM documents WHERE document_id = ?", (document_id,))
         conn.commit()
         conn.close()

@@ -32,6 +32,7 @@ class RenderScriptRequest(BaseModel):
     video_spec: Dict[str, Any]
     asset_id: Optional[int] = None
     output_name: Optional[str] = Field(None, pattern=OUTPUT_NAME)
+    narrator_voice: Optional[str] = Field(None, max_length=60)  # e.g. "indian" or "default"; None = the service default
 
 
 class RenderAccepted(BaseModel):
@@ -117,3 +118,4 @@ class CourseRequest(BaseModel):
     engine: Literal["auto", "llm", "template"] = "auto"
     plan_only: bool = False  # stop after planning; POST /courses/{id}/scripts to continue
     max_videos: Optional[int] = Field(None, ge=1, le=20)
+    focus: str = Field("", max_length=1500)  # the admin's topic and instructions for the planner

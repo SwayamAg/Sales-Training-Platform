@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .ai import ai_service
 from .config import ROOT_DIR
-from .models import Document, LearningAsset, Policy
+from .models import LearningAsset, Policy, UploadedFile
 from .video import build_video_package, render_preview_video
 
 
@@ -53,15 +53,15 @@ PRODUCT_TYPES = [
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
-def policy_source_file(db: Session, policy_id: int) -> tuple[Path, Document]:
+def policy_source_file(db: Session, policy_id: int) -> tuple[Path, UploadedFile]:
     """The policy's uploaded document on disk, wherever it was stored (old absolute paths included)."""
     from fastapi import HTTPException
     from .config import get_settings
     upload_dir = get_settings().upload_dir
     policy = db.get(Policy, policy_id)
-    if not policy or not policy.document_id:
+    if not policy or not policy.file_id:
         raise HTTPException(status_code=404, detail="PDF not found")
-    doc = db.get(Document, policy.document_id)
+    doc = db.get(UploadedFile, policy.file_id)
     if not doc:
         raise HTTPException(status_code=404, detail="PDF not found on disk")
     candidates = policy_file_candidates(doc, upload_dir)
@@ -71,7 +71,7 @@ def policy_source_file(db: Session, policy_id: int) -> tuple[Path, Document]:
     raise HTTPException(status_code=404, detail=f"PDF not found on disk: {doc.filename}")
 
 
-def policy_file_candidates(doc: "Document", upload_dir: Path) -> list[Path]:
+def policy_file_candidates(doc: "UploadedFile", upload_dir: Path) -> list[Path]:
     """Where a document's file may be: its stored path (absolute or relative, from any machine), its name in
     the upload folder, or pdf-service's copy in the same folder, saved as <name>_<12-hex content hash><ext>."""
     doc_p = Path(str(doc.path).replace("\\", "/"))
@@ -174,7 +174,7 @@ async def ingest_policy_pdf(
         rel_path = str(path.relative_to(ROOT_DIR))
     except ValueError:
         rel_path = f"uploads/{path.name}"
-    document = Document(filename=filename, path=rel_path, extracted_text=text, status="Processed")
+    document = UploadedFile(filename=filename, path=rel_path, extracted_text=text, status="Processed")
     db.add(document)
     db.commit()
 
@@ -193,7 +193,7 @@ async def ingest_policy_pdf(
         summary=extracted.get("summary") or fallback["summary"],
         target_customer=json.dumps(extracted.get("target_customer") or fallback["target_customer"]),
         suitability_rules=json.dumps(extracted.get("suitability_rules") or fallback["suitability_rules"]),
-        document_id=document.id,
+        file_id=document.id,
         approval_status="Needs Review",
     )
     db.add(policy)
@@ -379,8 +379,8 @@ async def generate_assets_for_policy(
     if not channels: channels = ["HSBC"]
     channels = list(dict.fromkeys(channels))
 
-    if not source_text and policy.document_id:
-        doc = db.get(Document, policy.document_id)
+    if not source_text and policy.file_id:
+        doc = db.get(UploadedFile, policy.file_id)
         source_text = doc.extracted_text if doc else ""
     source_text = clean_pdf_text(source_text or "")
     

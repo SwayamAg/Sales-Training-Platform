@@ -30,7 +30,7 @@ from microservices.core_auth_service.main import app as auth_app  # noqa: E402
 from microservices.grounding import llm  # noqa: E402
 from microservices.common import skills  # noqa: E402
 from microservices.roleplay_service import models, monolith  # noqa: E402
-from microservices.roleplay_service.models import Attempt, Lead  # noqa: E402
+from microservices.roleplay_service.models import Lead, LeadCall  # noqa: E402
 from microservices.roleplay_service.config import settings  # noqa: E402
 from microservices.roleplay_service.main import app  # noqa: E402
 from microservices.roleplay_service.tts import voice_name  # noqa: E402
@@ -90,7 +90,7 @@ def my_lead(ctx) -> int:
 def roleplay_attempts(user_id: int) -> list:
     db = roleplay_db()
     try:
-        return db.query(Attempt).filter(Attempt.user_id == user_id, Attempt.attempt_type == "lead_roleplay").all()
+        return db.query(LeadCall).filter(LeadCall.user_id == user_id, LeadCall.attempt_type == "lead_roleplay").all()
     finally:
         db.close()
 
@@ -150,7 +150,7 @@ def test_evaluate_records_the_callers_attempt(ctx):
     assert card["scored_by"] == "offline" and card["integrity_flag"] is None
     assert len(roleplay_attempts(ctx["admin_id"])) == before_admin
     attempt = roleplay_attempts(ctx["learner_id"])[-1]
-    assert attempt.assessment_id == lead and attempt.score_percent == card["score_percent"]
+    assert attempt.lead_id == lead and attempt.score_percent == card["score_percent"]
     # call attempt ids start at the base, so they never collide with test attempts in the bootstrap's list
     assert attempt.id > settings.attempt_id_base
     assert ctx["learner_id"] in ctx["skills"].users  # analytics-service refreshes the averages
@@ -305,7 +305,7 @@ def test_csv_import_skips_bad_rows_instead_of_failing(ctx):
     db = roleplay_db()
     try:
         meena = db.query(Lead).filter(Lead.name == "Meena Shah").one()
-        assert meena.category == "Ultra HNI" and meena.vehicle_profile == "Luxury SUV"
+        assert meena.wealth_segment == "Ultra HNI" and meena.vehicle_profile == "Luxury SUV"
     finally:
         db.close()
 
@@ -333,29 +333,29 @@ def test_tts_limits(ctx):
 
 # ── Segments and assignment rules ─────────────────────────────────
 def test_segment_comes_from_income_not_the_car_or_cibil():
-    from microservices.roleplay_service.leads import categorize_lead
-    lead = lambda income, **kw: categorize_lead({"annual_income": income, "location": "Urban tier 1", **kw})
+    from microservices.roleplay_service.leads import wealth_segment_of
+    lead = lambda income, **kw: wealth_segment_of({"annual_income": income, "location": "Urban tier 1", **kw})
     assert lead(1800000, vehicle_profile="SUV owner", cibil_score=790) == "Affluent"  # was 'Ultra HNI'
     assert lead(300000, cibil_score=820) == "Mass Market"                              # was 'Affluent'
     assert lead(12000000) == "Ultra HNI"
-    assert lead(6000000, family_profile="Salaried Professional") == "Urban HNI Salaries"
-    assert lead(6000000, family_profile="Business Owner") == "Urban HNI"
-    assert categorize_lead({"annual_income": 4500000, "location": "Rural Village"}) == "Rural HNI"
+    assert lead(6000000, occupation="Salaried Professional") == "Urban HNI Salaries"
+    assert lead(6000000, occupation="Business Owner") == "Urban HNI"
+    assert wealth_segment_of({"annual_income": 4500000, "location": "Rural Village"}) == "Rural HNI"
 
 
 
 def test_assessed_income_counts_gst_vehicle_and_loans():
-    from microservices.roleplay_service.leads import assessed_income, categorize_lead
+    from microservices.roleplay_service.leads import assessed_income, wealth_segment_of
     rural = {"annual_income": 1800000, "gst_value": 3000000, "vehicle_value": 1000000, "location": "Rural Village"}
-    assert assessed_income(rural) == 2300000 and categorize_lead(rural) == "Rural HNI"  # 18 L + 3 L + 2 L
-    assert categorize_lead({"annual_income": 1800000, "location": "Rural Village"}) == "Affluent"
-    assert categorize_lead({"annual_income": 2000000, "location": "Rural Village"}) == "Rural HNI"  # line is now 20 L
+    assert assessed_income(rural) == 2300000 and wealth_segment_of(rural) == "Rural HNI"  # 18 L + 3 L + 2 L
+    assert wealth_segment_of({"annual_income": 1800000, "location": "Rural Village"}) == "Affluent"
+    assert wealth_segment_of({"annual_income": 2000000, "location": "Rural Village"}) == "Rural HNI"  # line is now 20 L
     indebted = {"annual_income": 6000000, "liabilities": 12000000, "location": "Urban tier 1",
-                "family_profile": "Salaried Professional"}
-    assert assessed_income(indebted) == 4200000 and categorize_lead(indebted) == "Affluent"
+                "occupation": "Salaried Professional"}
+    assert assessed_income(indebted) == 4200000 and wealth_segment_of(indebted) == "Affluent"
     trader = {"annual_income": 4000000, "gst_value": 20000000, "vehicle_value": 5000000, "location": "Urban tier 1",
-              "family_profile": "Business Owner"}
-    assert assessed_income(trader) == 7000000 and categorize_lead(trader) == "Urban HNI"
+              "occupation": "Business Owner"}
+    assert assessed_income(trader) == 7000000 and wealth_segment_of(trader) == "Urban HNI"
     assert assessed_income({"annual_income": 100000, "liabilities": 9000000}) == 0
 
 
@@ -364,12 +364,12 @@ def test_lead_sheet_uses_the_column_names_and_accepts_common_headers(ctx):
     template = csv_template()
     assert template.splitlines()[0].split(",") == CSV_COLUMNS
     leads, skipped = parse_lead_csv(template.encode(), 10)
-    assert not skipped and leads[0].gst_value == 3000000 and leads[0].category == "Rural HNI"
+    assert not skipped and leads[0].gst_value == 3000000 and leads[0].wealth_segment == "Rural HNI"
     sheet = ("Name,Income,GST Turnover,Vehicle Value,Loans,Occupation,Location\n"
              "Kiran Rao,1500000,0,800000,500000,Doctor,Urban tier 2\n")
     (lead,), skipped = parse_lead_csv(sheet.encode(), 10)
     assert not skipped
-    assert (lead.vehicle_value, lead.liabilities, lead.family_profile) == (800000, 500000, "Doctor")
+    assert (lead.vehicle_value, lead.liabilities, lead.occupation) == (800000, 500000, "Doctor")
     res = ctx["c"].get("/leads/template", headers=ctx["admin"])
     assert res.status_code == 200 and res.json()["columns"] == CSV_COLUMNS
     assert ctx["c"].get("/leads/template", headers=ctx["learner"]).status_code == 403
@@ -378,7 +378,7 @@ def test_lead_sheet_uses_the_column_names_and_accepts_common_headers(ctx):
 def test_the_persona_knows_its_gst_vehicle_and_loans_not_its_family():
     from microservices.roleplay_service.calls import persona_prompt, rupees_text
     lead = Lead(name="Kiran", age=40, annual_income=1500000, gst_value=24000000, vehicle_value=1800000,
-                liabilities=2500000, vehicle_profile="SUV owner", family_profile="Business Owner", location="Pune")
+                liabilities=2500000, vehicle_profile="SUV owner", occupation="Business Owner", location="Pune")
     prompt = persona_prompt(lead)
     assert "₹2.4 Cr" in prompt and "₹18 L" in prompt and "₹25 L outstanding" in prompt
     assert "Your family" not in prompt and "Your work: Business Owner" in prompt
@@ -387,13 +387,13 @@ def test_the_persona_knows_its_gst_vehicle_and_loans_not_its_family():
 def test_plan_follows_rule_order_balances_load_and_respects_caps():
     from microservices.roleplay_service.leads import plan_assignment
 
-    def lead(i, category, income):
-        return Lead(id=i, name=f"L{i}", category=category, annual_income=income)
+    def lead(i, segment, income):
+        return Lead(id=i, name=f"L{i}", wealth_segment=segment, annual_income=income)
     leads = [lead(1, "Ultra HNI", 20000000), lead(2, "Ultra HNI", 15000000), lead(3, "Ultra HNI", 11000000),
              lead(4, "Affluent", 1800000), lead(5, "Mass Market", 300000)]
-    rules = [{"id": 10, "name": "Off", "active": False, "categories": [], "max_per_learner": 0},
-             {"id": 11, "name": "HNI", "active": True, "categories": ["Ultra HNI"], "max_per_learner": 2},
-             {"id": 12, "name": "Affluent", "active": True, "categories": ["Affluent"], "max_per_learner": 0}]
+    rules = [{"id": 10, "name": "Off", "active": False, "wealth_segments": [], "max_per_learner": 0},
+             {"id": 11, "name": "HNI", "active": True, "wealth_segments": ["Ultra HNI"], "max_per_learner": 2},
+             {"id": 12, "name": "Affluent", "active": True, "wealth_segments": ["Affluent"], "max_per_learner": 0}]
     load = {7: 1}
     plan, report = plan_assignment(leads, rules, {10: [9], 11: [7, 8], 12: [9]}, load)
     assert [(l.id, u) for l, u in plan] == [(1, 8), (2, 7), (3, 8), (4, 9)]  # fewest leads first; 7 hits its cap of 2
@@ -489,7 +489,7 @@ def test_admin_preview_assigns_nothing_and_apply_hands_out_by_tier(ctx):
     finally:
         db.close()
     assert len(theirs) == done["per_learner"][str(ctx["other_id"])]  # JSON object keys are strings
-    assert 0 < len(theirs) <= 5 and all(l.category in ("Mass Market", "Emerging Affluent") for l in theirs)
+    assert 0 < len(theirs) <= 5 and all(l.wealth_segment in ("Mass Market", "Emerging Affluent") for l in theirs)
     assert all(l.assignment_reason for l in theirs)
     # run again: everyone is at their cap or out of fitting leads, so nothing moves
     assert c.post("/admin/leads/performance/apply", headers=ctx["admin"]).json()["assigned"] == 0

@@ -97,7 +97,7 @@ export async function render(root, ctx) {
     ctx.actionsEl.innerHTML = '';
     window.scrollTo({ top: 0 });
     startCall({ root, kind: 'scenario', sessionId: res.session_id, opening: res.initial_message || 'Hello? Who is this?', backLabel: 'Back to Roleplay',
-      lead: { id: s.id, name: s.customer_name, age: s.customer_age, location: s.customer_location, segment: s.category || 'Term Insurance', annual_income: s.annual_income, family_profile: s.customer_occupation },
+      lead: { id: s.id, name: s.customer_name, age: s.customer_age, location: s.customer_location, interest: s.category || 'Term Insurance', annual_income: s.annual_income, occupation: s.customer_occupation },
       facts: [['Scenario', s.title], ['Occupation', s.customer_occupation], ['Income', s.annual_income ? `${money(s.annual_income)} a year` : ''],
         ['GST turnover', s.gst_value ? `${money(s.gst_value)} a year` : 'None'], ['Vehicle value', s.vehicle_value ? money(s.vehicle_value) : 'None'],
         ['Loans & liabilities', s.liabilities ? money(s.liabilities) : 'None'], ['Has', s.existing_coverage]],

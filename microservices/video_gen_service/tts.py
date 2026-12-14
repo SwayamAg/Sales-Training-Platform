@@ -41,6 +41,9 @@ def voice_key(voice: str) -> str:
 
 
 def _edge(text: str, voice: str, out: Path, timeout: float) -> Optional[Path]:
+    # FUTURE: edge-tts uses Microsoft Edge's free read-aloud service, which has no SLA and can change or
+    # rate-limit without notice. For production use a paid API: Azure AI Speech (same voices, official),
+    # or ElevenLabs, which elevenlabs.py already supports.
     import edge_tts
 
     key = voice_key(voice)

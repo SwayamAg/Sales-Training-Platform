@@ -17,6 +17,7 @@ from .videos import queue_script_render
 
 SCRIPT_FORMAT = "video_script_v1"
 TERMINAL = ("done", "failed", "planned")
+UNREACHABLE_GRACE_SECONDS = 90
 
 
 def _package(course: Dict[str, Any], video: Dict[str, Any], script: Dict[str, Any], policy_title: str) -> Dict[str, Any]:
@@ -62,24 +63,27 @@ def _trainer_script(video: Dict[str, Any], script: Dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-async def _store_video(policy_id: int, policy_title: str, course: Dict[str, Any], video: Dict[str, Any]) -> int:
+async def _store_video(policy_id: int, policy_title: str, course: Dict[str, Any], video: Dict[str, Any],
+                       voice: Optional[str] = None) -> int:
     script = (await call(ctx.ups.video, "GET", f"/scripts/{video['video_id']}")).json()
     title = f"{script['plan_entry'].get('module_title') or 'Module'} · Video {video['video_index']}: {video['title']}"
     notes = {"key_features": video["keywords"], "objections": [], "quick_pitch": "", "course_id": course["id"],
              "video_id": video["video_id"]}
     created = (await call(ctx.ups.monolith, "POST", "/api/internal/assets/modules", headers=ctx.ups.internal_headers(),
                           json={"policy_id": policy_id, "title": title,
-                                "package": _package(course, video, script, policy_title),
+                                "package": {**_package(course, video, script, policy_title), "narrator_voice": voice},
                                 "trainer_script": _trainer_script(video, script), "notes": notes})).json()
     return created["video_asset_id"]
 
 
 async def run_course(policy_id: int, document_id: str, info: Dict[str, Any], channel: str, detail: Dict[str, Any],
-                     max_videos: Optional[int] = None, on_progress: Optional[Callable[[], None]] = None) -> None:
-    """Start a course for the policy's document and store each finished script as an asset. Fills detail."""
+                     max_videos: Optional[int] = None, on_progress: Optional[Callable[[], None]] = None,
+                     focus: str = "", voice: Optional[str] = None, render: bool = True) -> None:
+    """Start a course for the policy's document and store each finished script as an asset. Fills detail.
+    focus: the admin's topic and instructions for the planner; voice: the narration voice; render: draw MP4s."""
     started = (await call(ctx.ups.video, "POST", "/courses", json={
         "document_id": document_id, "policy_id": policy_id, "policy_title": info["title"], "channel": channel,
-        "engine": settings.course_engine, "max_videos": max_videos})).json()
+        "engine": settings.course_engine, "max_videos": max_videos, "focus": focus})).json()
     detail["course_id"] = started["course_id"]
     detail["stage"] = "planning"
     detail["message"] = "Analyzing document structure and planning course modules..."
@@ -90,8 +94,21 @@ async def run_course(policy_id: int, document_id: str, info: Dict[str, Any], cha
 
     stored: Dict[str, int] = {}
     deadline = time.monotonic() + settings.course_timeout_seconds
+    misses = 0  # status checks in a row that could not reach video-gen-service
     while True:
-        course = (await call(ctx.ups.video, "GET", f"/courses/{started['course_id']}")).json()
+        # A busy machine (renders + the local model) can drop one request; the course carries on in
+        # video-gen-service, so retry for about a minute instead of abandoning the finished scripts.
+        try:
+            course = (await call(ctx.ups.video, "GET", f"/courses/{started['course_id']}")).json()
+            misses = 0
+        # FUTURE: the gateway polls video-service every render_poll_seconds. A webhook from video-service
+        # when a course or video changes state would remove the polling and the 502 grace logic below.
+        except HTTPException as exc:
+            misses += 1
+            if exc.status_code != 502 or misses * settings.render_poll_seconds >= UNREACHABLE_GRACE_SECONDS:
+                raise
+            await asyncio.sleep(settings.render_poll_seconds)
+            continue
         detail["stage"] = course["status"]
         detail["course_status"] = course["status"]
         detail["plan_title"] = course.get("title") or info["title"]
@@ -108,14 +125,19 @@ async def run_course(policy_id: int, document_id: str, info: Dict[str, Any], cha
 
         for video in videos:
             if video["status"] in ("succeeded", "needs_review") and video["video_id"] not in stored:
-                asset_id = stored[video["video_id"]] = await _store_video(policy_id, info["title"], course, video)
+                try:
+                    asset_id = stored[video["video_id"]] = await _store_video(policy_id, info["title"], course, video, voice)
+                except HTTPException as exc:
+                    if exc.status_code != 502:
+                        raise
+                    continue  # not stored yet: the next status check tries again
                 entry = {"video_id": video["video_id"], "module": video["module_index"], "video": video["video_index"],
                          "title": video["title"], "status": video["status"], "video_asset_id": asset_id,
                          "render_status": "Queued"}
-                if settings.render_scripts:  # the vector animation engine draws it; the MP4 becomes the preview
+                if settings.render_scripts and render:  # the vector animation engine draws it; the MP4 becomes the preview
                     try:
                         script = (await call(ctx.ups.video, "GET", f"/scripts/{video['video_id']}")).json()
-                        job = await queue_script_render(asset_id, script["video_json"])
+                        job = await queue_script_render(asset_id, script["video_json"], voice)
                         entry["render_job_id"] = job["job_id"]
                         entry["render_status"] = "Processing"
                     except Exception as exc:

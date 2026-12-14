@@ -110,6 +110,8 @@ class LoginRequest(BaseModel):
     enrollment_id: str = ""
 
 
+# FUTURE: email + password accounts managed here. Bank staff would normally sign in with the employer's
+# single sign-on (OpenID Connect / SAML, e.g. Microsoft Entra ID), which also handles leavers.
 @app.post("/auth/login")
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0].strip()

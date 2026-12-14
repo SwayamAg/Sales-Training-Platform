@@ -70,7 +70,8 @@ async def complete(role: str, system: str, prompt: str, json_mode: bool = False)
                           local_ollama_endpoint=c.endpoint or settings.local_ollama_endpoint,
                           ollama_endpoint=c.endpoint or settings.ollama_endpoint,
                           ollama_api_key=c.api_key or settings.ollama_api_key)
-    return await ollama.complete(cfg, system, prompt, temperature=0.3, json_mode=json_mode, num_ctx=settings.ollama_num_ctx)
+    return await ollama.complete(cfg, system, prompt, temperature=0.3, json_mode=json_mode,
+                                 num_ctx=settings.planner_num_ctx if role == "planner" else settings.ollama_num_ctx)
 
 
 async def complete_json(role: str, system: str, prompt: str) -> Any:

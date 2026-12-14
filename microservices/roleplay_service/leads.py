@@ -10,7 +10,7 @@ from .models import LEAD_PROFILE_FIELDS, Lead
 
 INT_FIELDS = {"age": 30, "cibil_score": 700, "annual_income": 500000, "gst_value": 0, "vehicle_value": 0, "liabilities": 0}
 
-CATEGORIES = ["Ultra HNI", "Urban HNI", "Urban HNI Salaries", "Rural HNI", "Affluent", "Emerging Affluent", "Mass Market"]
+WEALTH_SEGMENTS = ["Ultra HNI", "Urban HNI", "Urban HNI Salaries", "Rural HNI", "Affluent", "Emerging Affluent", "Mass Market"]
 
 # How each wealth signal counts towards the income a lead is assessed on (rupees in, rupees out)
 GST_SHARE = 0.10        # 10% of yearly GST turnover: the business's typical net margin
@@ -23,7 +23,7 @@ ULTRA_HNI_FROM = 10000000
 
 # The lead sheet's columns are the database's own names; these spoken-style headers are accepted too
 CSV_COLUMNS = ["name", "masked_phone", "age", "annual_income", "gst_value", "vehicle_value", "liabilities",
-               "cibil_score", "location", "family_profile", "intent", "vehicle_profile", "lead_source",
+               "cibil_score", "location", "occupation", "intent", "vehicle_profile", "lead_source",
                "epfo_status", "gst_registration", "vahan_no", "tier"]
 CSV_ALIASES = {
     "phone": "masked_phone", "mobile": "masked_phone", "income": "annual_income", "annual income": "annual_income",
@@ -31,7 +31,7 @@ CSV_ALIASES = {
     "vehicle value": "vehicle_value", "vehicle": "vehicle_profile", "car": "vehicle_profile",
     "liability": "liabilities", "loans": "liabilities", "loan": "liabilities", "loan/liability": "liabilities",
     "loan_liability": "liabilities", "outstanding loans": "liabilities", "cibil": "cibil_score",
-    "cibil score": "cibil_score", "occupation": "family_profile", "source": "lead_source", "lead source": "lead_source",
+    "cibil score": "cibil_score", "family_profile": "occupation", "source": "lead_source", "lead source": "lead_source",
 }
 
 
@@ -50,14 +50,14 @@ def assessed_income(row: Dict[str, Any]) -> int:
     return max(0, int(round(value)))
 
 
-def categorize_lead(row: Dict[str, Any]) -> str:
+def wealth_segment_of(row: Dict[str, Any]) -> str:
     """Wealth segment from the assessed income (rural leads have a lower HNI line, ₹20 L).
 
     CIBIL score is not part of the segment: the monolith's version used it and the car type, so an SUV
     owner with CIBIL 750 on ₹18 L came out 'Ultra HNI'. Vehicles now count by their value instead."""
     income = assessed_income(row)
     location = str(row.get("location", "")).lower()
-    occupation = str(row.get("family_profile", "")).lower()
+    occupation = str(row.get("occupation") or row.get("family_profile") or "").lower()
     is_rural = "rural" in location or "village" in location or "tier 3" in location
     if income >= ULTRA_HNI_FROM:
         return "Ultra HNI"
@@ -76,7 +76,7 @@ def csv_template() -> str:
     """The lead sheet: a header row with the database column names, and one example row."""
     example = {"name": "Ramesh Patil", "masked_phone": "98*****21", "age": 44, "annual_income": 1800000,
                "gst_value": 3000000, "vehicle_value": 1000000, "liabilities": 0, "cibil_score": 760,
-               "location": "Rural Village", "family_profile": "Business Owner", "intent": "Family protection",
+               "location": "Rural Village", "occupation": "Business Owner", "intent": "Family protection",
                "vehicle_profile": "SUV owner", "lead_source": "Bank branch referral", "epfo_status": "Unknown",
                "gst_registration": "Yes", "vahan_no": "MH12AB1234", "tier": "High"}
     out = io.StringIO()
@@ -87,8 +87,8 @@ def csv_template() -> str:
 
 
 def rule_matches(rule: Dict[str, Any], lead: Lead) -> bool:
-    """A rule matches when the lead is in one of its segments (an empty list matches any)."""
-    return not rule["categories"] or lead.category in rule["categories"]
+    """A rule matches when the lead is in one of its wealth segments (an empty list matches any)."""
+    return not rule["wealth_segments"] or lead.wealth_segment in rule["wealth_segments"]
 
 
 def plan_assignment(leads: Iterable[Lead], rules: List[Dict[str, Any]], learners: Dict[int, List[int]],
@@ -125,6 +125,9 @@ def plan_assignment(leads: Iterable[Lead], rules: List[Dict[str, Any]], learners
 def parse_lead_csv(content: bytes, max_rows: int) -> Tuple[List[Lead], List[Dict[str, Any]]]:
     """Leads from a CSV, and the rows that were skipped with the reason.
 
+    FUTURE: leads arrive as CSV uploads. Pulling them from the bank's CRM / lead system through its API
+    (with a scheduled sync) would keep them current and remove manual uploads.
+
     The monolith crashed (500) on the first non-numeric age or income and imported nothing."""
     try:
         text = content.decode("utf-8-sig")
@@ -150,8 +153,8 @@ def parse_lead_csv(content: bytes, max_rows: int) -> Tuple[List[Lead], List[Dict
             name=values["name"][:120], masked_phone=(values.get("masked_phone") or "0000000000")[:40],
             age=numbers["age"], cibil_score=numbers["cibil_score"], annual_income=numbers["annual_income"],
             gst_value=numbers["gst_value"], vehicle_value=numbers["vehicle_value"], liabilities=numbers["liabilities"],
-            location=(values.get("location") or "Unknown")[:80], segment=(values.get("segment") or "Unknown")[:80],
-            category=categorize_lead(values), family_profile=(values.get("family_profile") or "")[:160],
+            location=(values.get("location") or "Unknown")[:80], profile_tag=(values.get("profile_tag") or values.get("segment") or "Unknown")[:80],
+            wealth_segment=wealth_segment_of(values), occupation=(values.get("occupation") or "")[:160],
             intent=(values.get("intent") or "")[:120],
             **{f: values[f] for f in ("vehicle_profile", "epfo_status", "gst_registration", "vahan_no", "tier") if values.get(f)}))
     return leads, skipped
@@ -199,9 +202,9 @@ def demo_leads(count: int = 100) -> List[Lead]:
         leads.append(Lead(
             name=f"{first} {last}", masked_phone=f"98*****{10 + (index % 90):02d}", age=24 + ((index * 7) % 39),
             cibil_score=cibil, annual_income=income, gst_value=gst, vehicle_value=vehicle_value, liabilities=loans,
-            category=categorize_lead({**wealth, "location": location, "family_profile": occupation}),
-            location=location, segment=f"{'Urban' if urban else 'Rural'} · {vehicle.split(' owner')[0]}",
-            family_profile=occupation, intent=needs[index % len(needs)], vehicle_profile=vehicle, asset_signal="",
+            wealth_segment=wealth_segment_of({**wealth, "location": location, "occupation": occupation}),
+            location=location, profile_tag=f"{'Urban' if urban else 'Rural'} · {vehicle.split(' owner')[0]}",
+            occupation=occupation, intent=needs[index % len(needs)], vehicle_profile=vehicle, asset_signal="",
             lead_source=sources[(index * 3) % len(sources)], digital_signal="",
             confidence_level=["High", "Medium", "Low"][index % 3], inferred_need=needs[index % len(needs)],
             epfo_status=["Active", "Inactive", "Unknown"][index % 3], gst_registration="Yes" if index % 4 == 0 else "No",

@@ -2,7 +2,7 @@
 (performance.py) and hand pool leads to learners.
 
 Results come from their owners' APIs: assessment attempts with per-question marks from assessment-engine,
-scored Roleplay-section calls from the monolith, lead practice calls from this service's own attempts.
+scored Roleplay-section calls from the monolith, lead practice calls from this service's own lead_calls.
 Runs after every graded assessment, every scored call and every lead upload; one run at a time."""
 import asyncio
 import json
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from . import monolith
 from .config import settings
-from .models import Attempt, Lead
+from .models import Lead, LeadCall
 from .performance import Profile, build_profile, plan
 
 log = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ async def scenario_calls() -> List[dict]:
 def lead_calls(db: Session) -> List[dict]:
     """This service's scored lead practice calls, in the shape of the monolith's scenario calls."""
     calls = []
-    for att in db.query(Attempt).filter(Attempt.attempt_type == "lead_roleplay").all():
+    for att in db.query(LeadCall).filter(LeadCall.attempt_type == "lead_roleplay").all():
         try:
             data = json.loads(att.ai_feedback or "{}")
         except ValueError:
@@ -63,7 +63,7 @@ def lead_calls(db: Session) -> List[dict]:
             scores = {"persuasion": (att.persuasion_score or 0) / 10, "empathy": (att.empathy_score or 0) / 10,
                       "domain_knowledge": (att.product_knowledge_score or 0) / 10}
             flags = []
-        calls.append({"user_id": att.user_id, "source": "lead", "lead_id": att.assessment_id,
+        calls.append({"user_id": att.user_id, "source": "lead", "lead_id": att.lead_id,
                       "at": att.created_at.isoformat() if att.created_at else "", **scores, "flags": flags})
     return calls
 
@@ -90,8 +90,8 @@ async def profiles(db: Session, user_ids: Optional[List[int]] = None) -> List[Pr
 
 def open_load(db: Session) -> Dict[int, int]:
     """Leads each learner holds and has not yet completed a scored practice call on."""
-    practised = {(a.user_id, a.assessment_id) for a in db.query(Attempt.user_id, Attempt.assessment_id)
-                 .filter(Attempt.attempt_type == "lead_roleplay").all()}
+    practised = {(a.user_id, a.lead_id) for a in db.query(LeadCall.user_id, LeadCall.lead_id)
+                 .filter(LeadCall.attempt_type == "lead_roleplay").all()}
     load: Dict[int, int] = {}
     for lead_id, user_id in db.query(Lead.id, Lead.user_id).filter(Lead.user_id.isnot(None)).all():
         if (user_id, lead_id) not in practised:
@@ -116,7 +116,7 @@ async def run(db: Session, dry_run: bool, rules_plan: Callable[[Session, bool], 
             db.commit()
         by_user = {}
         for lead, user_id, why in matched:
-            by_user.setdefault(user_id, []).append({"lead_id": lead.id, "name": lead.name, "category": lead.category,
+            by_user.setdefault(user_id, []).append({"lead_id": lead.id, "name": lead.name, "wealth_segment": lead.wealth_segment, "category": lead.wealth_segment,
                                                      "reason": why})
         return {
             "dry_run": dry_run, "rules": rules_report, **report,

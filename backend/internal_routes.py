@@ -50,8 +50,8 @@ def policy_info(policy_id: int, db: Session = Depends(get_db)) -> dict:
     videos = db.query(LearningAsset).filter(LearningAsset.policy_id == policy_id,
                                             LearningAsset.asset_type == "video_package").order_by(LearningAsset.id).all()
     return {"id": policy.id, "title": policy.title, "channel": policy.channel, "summary": policy.summary,
-            "target_customer": _json(policy.target_customer), "document_id": policy.document_id,
-            "source_document_id": policy.document_id,  # old name, kept for older callers
+            "target_customer": _json(policy.target_customer), "file_id": policy.file_id, "document_id": policy.file_id,
+            "source_document_id": policy.file_id,  # old name, kept for older callers
             "assets": [{"id": a.id, "title": a.title, "asset_type": a.asset_type, "status": a.status} for a in videos]}
 
 
@@ -131,6 +131,16 @@ def policy_videos(policy_id: int, db: Session = Depends(get_db)) -> list[dict]:
 # ── For analytics-service ────────────────────────────────────────────────────
 
 
+def _is_remedial(asset: LearningAsset) -> bool:
+    body = asset.body
+    if isinstance(body, str):
+        try:
+            body = json.loads(body or "{}")
+        except ValueError:
+            body = {}
+    return isinstance(body, dict) and body.get("video_type") == "remedial"
+
+
 @router.get("/users/{user_id}/learning")
 def learning_state(user_id: int, channel: str = "HSBC", db: Session = Depends(get_db)) -> dict:
     """The approved videos a learner can actually play in their channel (given by the caller,
@@ -142,7 +152,8 @@ def learning_state(user_id: int, channel: str = "HSBC", db: Session = Depends(ge
     watched = [row.asset_id for row in db.query(UserProgress).filter(
         UserProgress.user_id == user_id, UserProgress.progress_type == "video_watched").all() if row.asset_id]
     return {"user_id": user_id, "channel": channel,
-            "playable_video_ids": [v.id for v in videos if not video_file_missing(v)],  # missing files cannot be watched
+            # missing files cannot be watched; remedial videos are offered after a failed test, not part of the course
+            "playable_video_ids": [v.id for v in videos if not video_file_missing(v) and not _is_remedial(v)],
             "watched_asset_ids": watched}
 
 

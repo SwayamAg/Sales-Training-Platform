@@ -4,7 +4,7 @@ The monolith still stores learning assets, so the gateway creates them through i
 internal routes and copies each finished render's result back (sync_renders)."""
 import asyncio
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -37,10 +37,10 @@ async def _queue_render(asset_id: int, package: Dict[str, Any]) -> Dict[str, Any
     return job
 
 
-async def queue_script_render(asset_id: int, video_spec: Dict[str, Any]) -> Dict[str, Any]:
+async def queue_script_render(asset_id: int, video_spec: Dict[str, Any], voice: Optional[str] = None) -> Dict[str, Any]:
     """Draw a script's video.json with the vector animation engine; the MP4 becomes the asset's preview."""
     job = (await call(ctx.ups.video, "POST", "/videos/render-script",
-                      json={"video_spec": video_spec, "asset_id": asset_id})).json()
+                      json={"video_spec": video_spec, "asset_id": asset_id, "narrator_voice": voice})).json()
     ctx.links.track_render(job["job_id"], asset_id)
     await call(ctx.ups.monolith, "PATCH", f"/api/internal/assets/{asset_id}/package", headers=ctx.ups.internal_headers(),
                json={"fields": {"render_status": "Processing", "audio_status": "Processing", "render_job_id": job["job_id"]}})
@@ -52,9 +52,13 @@ async def create_module(policy_id: int, topic: str, instructions: str, channel: 
     """Plan and generate grounded animated course videos using the vector animation engine."""
     from .uploads import regenerate, _running
     document_id, info = await ensure_document(policy_id)
-    channel = channel or (info.get("channel") or "HSBC").split(",")[0].strip()
+    channel = channel or info.get("channel") or "HSBC"
     ctx.links.set_auto_run(policy_id, "queued", {})
-    task = asyncio.create_task(regenerate(policy_id, channel, max_videos=None, replaces=[]))
+    run = ctx.links.auto_run(policy_id)
+    if run and run["status"] in ("queued", "running"):
+        raise HTTPException(status_code=409, detail="Videos are already generating for this product. Wait for that run to finish.")
+    focus = "\n".join(x for x in (topic.strip(), instructions.strip()) if x)[:1500]
+    task = asyncio.create_task(regenerate(policy_id, channel, max_videos=None, replaces=[], focus=focus, voice=voice, render=render))
     _running.add(task)
     task.add_done_callback(_running.discard)
     return {
@@ -85,7 +89,7 @@ async def render_video(asset_id: int, request: Request):
         raise HTTPException(status_code=400, detail="Only video packages can be rendered")
     body = asset["body"]
     if body.get("format") == "video_script_v1" or "video_spec" in body:
-        job = await queue_script_render(asset_id, body["video_spec"])
+        job = await queue_script_render(asset_id, body["video_spec"], body.get("narrator_voice"))
     else:
         raise HTTPException(
             status_code=400,
@@ -107,18 +111,24 @@ async def generated_media(name: str, request: Request):
 def _result_fields(job: Dict[str, Any]) -> Dict[str, Any]:
     if job["status"] == "succeeded":
         result = job["result"]
-        return {k: result[k] for k in ("preview_video_url", "render_status", "audio_status", "duration_seconds",
-                                       "estimated_minutes", "narrated_scenes") if k in result}
+        return {**{k: result[k] for k in ("preview_video_url", "render_status", "audio_status", "duration_seconds",
+                                          "estimated_minutes", "narrated_scenes") if k in result},
+                "render_error": None}  # clear the error of an earlier failed render
     if job["status"] == "failed":
         return {"render_status": "Preview Failed", "audio_status": "Not Rendered", "render_error": job.get("error")}
     return {"render_status": "Not Rendered", "audio_status": "Not Rendered"}  # cancelled
 
 
 async def sync_renders() -> int:
+    # FUTURE: polled on a timer. video-service could call the gateway back when a job ends instead, or
+    # write the MP4 link itself if the asset tables move out of the monolith.
     synced = 0
     for job_id, asset_id in ctx.links.pending_renders():
         response = await ctx.ups.video.get(f"/jobs/{job_id}")
-        if response.status_code == 404:
+        if response.status_code == 404:  # the job is gone (the video service lost it): don't leave it "Processing"
+            await call(ctx.ups.monolith, "PATCH", f"/api/internal/assets/{asset_id}/package", headers=ctx.ups.internal_headers(),
+                       json={"fields": {"render_status": "Preview Failed", "audio_status": "Not Rendered",
+                                        "render_error": "The render job was lost (the video service restarted). Re-render it."}})
             ctx.links.mark_synced(job_id)
             continue
         job = response.json()

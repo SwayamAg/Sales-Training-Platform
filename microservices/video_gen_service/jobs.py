@@ -32,10 +32,17 @@ class JobStore:
             conn.close()
 
     def init(self) -> None:
+        # render_jobs (was jobs): the render queue (kind "render"). asset_id is the monolith learning_assets row the MP4 is for;
+        # payload is the render input, progress / result / error what the worker reports.
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")  # API and worker processes write concurrently
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "jobs" in tables and "render_jobs" not in tables:  # renamed: "jobs" did not say what they were
+                conn.execute("ALTER TABLE jobs RENAME TO render_jobs")
+                conn.execute("DROP INDEX IF EXISTS idx_jobs_status")
+                conn.execute("DROP INDEX IF EXISTS idx_jobs_asset")
             conn.execute("""
-                CREATE TABLE IF NOT EXISTS jobs (
+                CREATE TABLE IF NOT EXISTS render_jobs (
                     id TEXT PRIMARY KEY,
                     kind TEXT NOT NULL DEFAULT 'render',
                     status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
@@ -51,8 +58,8 @@ class JobStore:
                     finished_at TEXT
                 )
             """)
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status, created_at)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_asset ON jobs(asset_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_render_jobs_status ON render_jobs(status, created_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_render_jobs_asset ON render_jobs(asset_id)")
 
     @staticmethod
     def _row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
@@ -70,14 +77,14 @@ class JobStore:
         total = len(payload.get("scenes") or [])
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO jobs (id, status, asset_id, output_name, payload, progress, created_at) "
+                "INSERT INTO render_jobs (id, status, asset_id, output_name, payload, progress, created_at) "
                 "VALUES (?, 'queued', ?, ?, ?, ?, ?)",
                 (job_id, asset_id, name, json.dumps(payload), json.dumps({"stage": "queued", "scenes_done": 0, "scenes_total": total}), _now()))
         return self.get(job_id)
 
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
-            return self._row(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone())
+            return self._row(conn.execute("SELECT * FROM render_jobs WHERE id = ?", (job_id,)).fetchone())
 
     def list(self, status: Optional[str] = None, asset_id: Optional[int] = None, limit: int = 50) -> List[Dict[str, Any]]:
         where, params = [], []
@@ -87,7 +94,7 @@ class JobStore:
         if asset_id is not None:
             where.append("asset_id = ?")
             params.append(asset_id)
-        sql = f"SELECT * FROM jobs {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        sql = f"SELECT * FROM render_jobs {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at DESC, rowid DESC LIMIT ?"
         with self._connect() as conn:
             return [self._row(r) for r in conn.execute(sql, params + [limit]).fetchall()]
 
@@ -95,42 +102,42 @@ class JobStore:
         """A queued or running job that will write this file, so duplicate requests can reuse it."""
         with self._connect() as conn:
             return self._row(conn.execute(
-                "SELECT * FROM jobs WHERE output_name = ? AND status IN ('queued', 'running') ORDER BY created_at LIMIT 1",
+                "SELECT * FROM render_jobs WHERE output_name = ? AND status IN ('queued', 'running') ORDER BY created_at LIMIT 1",
                 (output_name,)).fetchone())
 
     def claim_next(self) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT id FROM jobs WHERE status = 'queued' ORDER BY created_at, rowid LIMIT 1").fetchone()
+            row = conn.execute("SELECT id FROM render_jobs WHERE status = 'queued' ORDER BY created_at, rowid LIMIT 1").fetchone()
             if not row:
                 return None
-            conn.execute("UPDATE jobs SET status = 'running', started_at = ?, attempts = attempts + 1 WHERE id = ?",
+            conn.execute("UPDATE render_jobs SET status = 'running', started_at = ?, attempts = attempts + 1 WHERE id = ?",
                          (_now(), row["id"]))
         return self.get(row["id"])
 
     def set_progress(self, job_id: str, progress: Dict[str, Any]) -> None:
         with self._connect() as conn:
-            conn.execute("UPDATE jobs SET progress = ? WHERE id = ?", (json.dumps(progress), job_id))
+            conn.execute("UPDATE render_jobs SET progress = ? WHERE id = ?", (json.dumps(progress), job_id))
 
     def finish(self, job_id: str, status: str, result: Optional[Dict[str, Any]] = None, error: Optional[str] = None) -> None:
         with self._connect() as conn:
-            conn.execute("UPDATE jobs SET status = ?, result = ?, error = ?, finished_at = ? WHERE id = ? AND status = 'running'",
+            conn.execute("UPDATE render_jobs SET status = ?, result = ?, error = ?, finished_at = ? WHERE id = ? AND status = 'running'",
                          (status, json.dumps(result) if result else None, error, _now(), job_id))
 
     def cancel(self, job_id: str) -> bool:
         """Only queued jobs can be cancelled; a running render finishes."""
         with self._connect() as conn:
-            cur = conn.execute("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'queued'",
+            cur = conn.execute("UPDATE render_jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'queued'",
                                (_now(), job_id))
             return cur.rowcount == 1
 
     def requeue_interrupted(self, max_attempts: int = 3) -> int:
         """After a restart, jobs left 'running' were killed mid-render: retry them, up to max_attempts."""
         with self._connect() as conn:
-            conn.execute("UPDATE jobs SET status = 'failed', error = 'Interrupted too many times', finished_at = ? "
+            conn.execute("UPDATE render_jobs SET status = 'failed', error = 'Interrupted too many times', finished_at = ? "
                          "WHERE status = 'running' AND attempts >= ?", (_now(), max_attempts))
-            return conn.execute("UPDATE jobs SET status = 'queued', started_at = NULL WHERE status = 'running'").rowcount
+            return conn.execute("UPDATE render_jobs SET status = 'queued', started_at = NULL WHERE status = 'running'").rowcount
 
     def counts(self) -> Dict[str, int]:
         with self._connect() as conn:
-            return {r["status"]: r["n"] for r in conn.execute("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")}
+            return {r["status"]: r["n"] for r in conn.execute("SELECT status, COUNT(*) AS n FROM render_jobs GROUP BY status")}

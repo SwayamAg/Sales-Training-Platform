@@ -34,6 +34,11 @@ def _connect() -> Iterator[sqlite3.Connection]:
 
 
 def init_db():
+    """questions: the question bank. document_id is pdf-service's hex id; policy_id the monolith policy.
+    source: "llm", "template" or "legacy" (imported; legacy_qid is its old id such as "52_0").
+    source_chunk_id / page_number / citation_text: the brochure passage the question was written from.
+    fingerprint: a hash of prompt + answer, used to skip duplicates. channel is one channel name or "All".
+    FUTURE: rows are not deleted when their policy is; a policy-deleted event should remove them."""
     with _connect() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS questions (

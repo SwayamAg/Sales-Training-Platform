@@ -287,15 +287,18 @@ POST /api/assessments/submit
 - Live microphone waveform during calls
 - Admin review screen for `irdai_rules.json`, the compliance rules used by the scorecard
 - Docker image for one-command setup
+- More specific notes sit in the code as `FUTURE:` comments (better APIs, queues, renames); list them with `grep -rn "FUTURE:" backend microservices frontend-v2/js`
 
 ## Documentation
 
 | Document | What it explains |
 |---|---|
+| [PROJECT_BREAKDOWN.md](PROJECT_BREAKDOWN.md) | The whole project in one read: insurance concepts, every pipeline, lead criteria, scoring rules, every page, and known limits |
 | [README.md](README.md) | This overview: the problem, features, architecture, tech stack, quick start and the main API routes |
 | [Navigate.md](Navigate.md) | User guide for admins and sales learners in the v2 UI: every page, button and step |
 | [docs/setup.md](docs/setup.md) | Installing, starting the platform (all launchers, including `run_v2`), `.env` settings and every test command |
 | [backend.md](backend.md) | How the backend is built: the gateway, each service and the monolith, what every code file does, where data lives, and the full API |
+| [docs/database.md](docs/database.md) | Every database and table, what each column means, ids shared between services, and naming problems still to fix |
 | [Video_Gen.md](Video_Gen.md) | The video engine: course planning, script writing and review, the `video.json` / `audio.json` contracts, rendering, narration and its settings |
 | [microservices/video_gen_service/presenter/README.md](microservices/video_gen_service/presenter/README.md) | The lip-synced presenter: its artwork layers, Rhubarb Lip Sync and how to replace the character |
 | [vector-anim-engine/vector-anim-engine/README.md](vector-anim-engine/vector-anim-engine/README.md) | The Remotion animation engine that draws each video's scenes |

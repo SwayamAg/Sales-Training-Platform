@@ -53,7 +53,7 @@ This is the single entry point on :8000. It verifies the caller, sends each rout
 | `documents.py` | Links a monolith policy to its document in pdf-service, uploading the file the first time it is needed. |
 | `courses.py` | Video courses for a policy: asks video-gen-service to plan and script a course, then stores each finished script as a learning asset. |
 | `videos.py` | Video render routes (video-gen-service). Copies each finished render's result back into the monolith's asset (`sync_renders`). |
-| `links.py` | The gateway's own small database (`data/gateway.db`): policy-to-document links, render jobs waiting to be written back, and auto-generation status. |
+| `links.py` | The gateway's own small database (`data/gateway.db`): policy-to-document links (`policy_documents`), render results waiting to be written back (`render_writebacks`), and the state of each generation run (`generation_runs`). |
 
 ## core-auth-service: `microservices/core_auth_service/` (:8001)
 
@@ -152,7 +152,7 @@ This service holds the lead pool, hands leads out, runs the live practice call w
 | File | Role |
 |---|---|
 | `main.py` | Routes: a learner's leads; assign by hand; CSV upload, which also runs the active assignment rules; assignment rules (list, add, edit, delete, reorder, preview, apply); per-lead sales guidance; the call's next customer line; the scorecard; the customer's voice; exports for analytics. |
-| `leads.py` | CSV import (bad rows are skipped and reported, not fatal), wealth segment from annual income alone, and `plan_assignment`. A rule matches a lead by its segment. For each unassigned lead, the first active rule that matches decides, and the lead goes to that rule's learner holding the fewest leads, up to the rule's limit. |
+| `leads.py` | CSV import (bad rows are skipped and reported, not fatal), wealth segment from the assessed income (income + 10% GST + 20% vehicle value − 15% liabilities; Rural HNI from ₹20 L), and `plan_assignment`. A rule matches a lead by its segment. For each unassigned lead, the first active rule that matches decides, and the lead goes to that rule's learner holding the fewest leads, up to the rule's limit. |
 | `calls.py` | The live call: the AI customer's next line, the scorecard (empathy, persuasion, product knowledge), and sales guidance for each lead using only real policy names. |
 | `offline.py` | Offline customer replies and scorecards built from the lead's profile, for when the LLM is down. |
 | `tts.py` | The customer's voice: edge-tts (Neerja or Prabhat), returned as a data URI. Checks the voice name and caps the text at one line. |
@@ -255,6 +255,12 @@ The monolith still owns policies, documents, learning assets (videos, question-b
 | `roleplay_assignments` (monolith) | `assigned_by` | `trainer_id` |
 | `policies` (monolith) | `source_document_id` | `document_id` |
 | `policies`, `learning_assets` (monolith) | `assigned_to_users` | `user_ids` |
+| `leads` (roleplay-service) | `category` / `segment` / `family_profile` | `wealth_segment` / `profile_tag` / `occupation` |
+| `attempts` (roleplay-service) | table `attempts`, `assessment_id` | table `lead_calls`, `lead_id` |
+| `assignment_rules` (roleplay-service) | `categories` | `wealth_segments` |
+| `assessments` (assessment-engine) | `order` | `path_position` |
+| monolith | table `documents`, `policies.document_id` | table `uploaded_files`, `policies.file_id` |
+| video-gen-service / gateway / pdf-service | tables `jobs` / `render_jobs`, `auto_runs` / `structures` | `render_jobs` / `render_writebacks`, `generation_runs` / `document_structures` |
 | `assessments` (assessment-engine) | `assigned_to_users` | `user_ids` |
 
 The API still returns each old name next to the new one, and `/api/content/module` and `/api/questions/generate-batch` still accept `source_document_id`, so the old UI on :8000 keeps working. Sheets follow the same names: the lead CSV template (`GET /api/admin/leads/template`) has the `leads` column names as its headers.

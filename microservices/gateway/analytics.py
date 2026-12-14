@@ -30,7 +30,8 @@ async def _own(request: Request, user_id: int) -> Any:
 
 @router.get("/api/reports/executive")
 async def executive(request: Request):
-    return await _relay(request, await require_admin(request), "GET", "/reports/executive")
+    params = {"user_ids": request.query_params["user_ids"]} if "user_ids" in request.query_params else None
+    return await _relay(request, await require_admin(request), "GET", "/reports/executive", params)
 
 
 @router.get("/api/reports/team-skills")

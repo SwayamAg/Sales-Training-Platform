@@ -63,13 +63,15 @@ def is_hardcoded(asset: Dict[str, Any]) -> bool:
     return asset.get("asset_type") == "video_package" and title in HARDCODED_CHAPTERS
 
 
-async def regenerate(policy_id: int, channel: str, max_videos: Optional[int], replaces: list) -> None:
+async def regenerate(policy_id: int, channel: str, max_videos: Optional[int], replaces: list, focus: str = "",
+                     voice: Optional[str] = None, render: bool = True) -> None:
     detail: Dict[str, Any] = {"questions": None, "modules": [], "errors": [], "replaces": replaces}
     ctx.links.set_auto_run(policy_id, "running", detail)
     try:
         document_id, info = await ensure_document(policy_id)
         await run_course(policy_id, document_id, info, channel, detail, max_videos,
-                         on_progress=lambda: ctx.links.set_auto_run(policy_id, "running", detail))
+                         on_progress=lambda: ctx.links.set_auto_run(policy_id, "running", detail),
+                         focus=focus, voice=voice, render=render)
         ctx.links.set_auto_run(policy_id, "done" if detail["modules"] else "failed", detail)
     except Exception as exc:
         detail["errors"].append(str(getattr(exc, "detail", exc)))
@@ -90,9 +92,16 @@ async def regenerate_modules(policy_id: int, request: Request):
     info = (await call(ctx.ups.monolith, "GET", f"/api/internal/policies/{policy_id}", headers=ctx.ups.internal_headers())).json()
     replaces = [a["id"] for a in info.get("assets", []) if is_hardcoded(a)]
     cap = min(int(body["modules"]), 20) if body.get("modules") else None
-    channel = (body.get("channel") or info.get("channel") or "HSBC").split(",")[0].strip()
+    # Every channel chosen (comma-separated); learners see a product's videos through the product's channels
+    channel = ", ".join(c.strip() for c in str(body.get("channel") or info.get("channel") or "HSBC").split(",") if c.strip())
+    run = ctx.links.auto_run(policy_id)
+    if run and run["status"] in ("queued", "running"):
+        raise HTTPException(status_code=409, detail="Videos are already generating for this product. Wait for that run to finish.")
+    focus = "\n".join(x for x in (str(body.get("topic") or "").strip(), str(body.get("instructions") or "").strip()) if x)
+    voice = str(body.get("voice") or "").strip() or None
+    render = body.get("render_video", True) is not False
     ctx.links.set_auto_run(policy_id, "queued", {"replaces": replaces})
-    task = asyncio.create_task(regenerate(policy_id, channel, cap, replaces))
+    task = asyncio.create_task(regenerate(policy_id, channel, cap, replaces, focus[:1500], voice, render))
     _running.add(task)
     task.add_done_callback(_running.discard)
     return {"status": "queued", "modules": cap, "replaces": replaces,
@@ -117,13 +126,23 @@ async def upload(request: Request):
     created["auto_generation"] = "off"
     if wants_auto and policy_id:
         ctx.links.set_auto_run(policy_id, "queued", {})
-        channel = (fields.get("channel") or "HSBC").split(",")[0].strip()
+        channel = fields.get("channel") or "HSBC"  # every channel picked on upload
         task = asyncio.create_task(auto_generate(policy_id, channel, user_headers(request, identity)))
         _running.add(task)
         task.add_done_callback(_running.discard)
         created["auto_generation"] = "queued"
         created["auto_generation_status_url"] = f"/api/admin/auto-generation/{policy_id}"
     return created
+
+
+@router.get("/api/admin/auto-generation")
+async def auto_generation_all(request: Request):
+    """Each product's latest generation run (status, stage, progress), for the Training Videos list."""
+    await require_admin(request)
+    return {str(pid): {"status": r["status"], "updated_at": r["updated_at"],
+                       "stage": r["detail"].get("stage"), "message": r["detail"].get("message"),
+                       "progress_percent": r["detail"].get("progress_percent")}
+            for pid, r in ctx.links.auto_runs().items()}
 
 
 @router.get("/api/admin/auto-generation/{policy_id}")

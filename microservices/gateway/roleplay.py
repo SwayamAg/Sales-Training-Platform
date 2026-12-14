@@ -163,4 +163,9 @@ async def approve_policy(policy_id: int, request: Request):
 
 @router.delete("/api/policies/{policy_id}")
 async def delete_policy(policy_id: int, request: Request):
-    return await _policy_change(request, "DELETE", policy_id, retire_tests=True)
+    response = await _policy_change(request, "DELETE", policy_id, retire_tests=True)
+    if response.status_code < 400:  # its generation run and brochure link must not carry over to a new policy
+        ctx.links.forget_policy(policy_id)
+    # FUTURE: questions (mcq-gen-service) and roleplay-service's policy_documents row are not removed either.
+    # A policy "deleted" event that every service subscribes to would replace these one-off follow-ups.
+    return response

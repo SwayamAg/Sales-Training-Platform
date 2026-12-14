@@ -14,6 +14,18 @@ type BaseComponentProps = {
   debug?: boolean;
 };
 
+// The largest font size (down to min) at which the text wraps into the box without being cut off.
+// Estimates the wrap from an average glyph width, since the box hides any overflow.
+function fitFont(text: string, base: number, min: number, w: number, h: number, padX: number, padY: number, lh: number): number {
+  const len = Math.max(1, (text || '').length);
+  for (let size = base; size > min; size -= 2) {
+    const perLine = Math.max(1, Math.floor((w - padX * 2) / (size * 0.56)));
+    const lines = Math.ceil(len / perLine) + (len > perLine ? 0.4 : 0);  // word breaks leave lines short
+    if (lines * size * lh <= h - padY * 2) return size;
+  }
+  return min;
+}
+
 export const TextElementComponent: React.FC<BaseComponentProps> = ({ element, animations, localFrame, fps, resolvedPosition, theme, debug }) => {
   const { text, style: textStyle } = element;
   const isBody = textStyle === 'body';
@@ -50,7 +62,7 @@ export const TextElementComponent: React.FC<BaseComponentProps> = ({ element, an
     case 'heading':
       style = {
         ...baseStyle,
-        fontSize: '56px',
+        fontSize: `${fitFont(text, 56, 28, w, h, 16, 8, 1.3)}px`,
         fontWeight: 'bold',
         color: theme.colors.text,
         letterSpacing: '-0.5px',
@@ -60,7 +72,7 @@ export const TextElementComponent: React.FC<BaseComponentProps> = ({ element, an
     case 'subtitle':
       style = {
         ...baseStyle,
-        fontSize: '36px',
+        fontSize: `${fitFont(text, 36, 22, w, h, 16, 8, 1.3)}px`,
         fontWeight: 600,
         color: theme.colors.text,
         textShadow: '0 1px 8px rgba(0,0,0,0.3)',
@@ -69,7 +81,7 @@ export const TextElementComponent: React.FC<BaseComponentProps> = ({ element, an
     case 'body':
       style = {
         ...baseStyle,
-        fontSize: '26px',
+        fontSize: `${fitFont(text, 26, 18, w, h, 24, 8, 1.3)}px`,
         fontWeight: 600,
         color: theme.colors.text,
         fontFamily: theme.typography.body,

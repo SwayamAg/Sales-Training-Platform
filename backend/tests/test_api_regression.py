@@ -102,13 +102,13 @@ def test_bootstrap_for_both_roles(ctx):
 # ── Policies & documents ─────────────────────────────────────────────────────
 def test_policy_pdfs_resolve(ctx):
     """BUG-01 regression: stored paths from other machines must still resolve."""
-    from backend.models import Document
+    from backend.models import UploadedFile
     from backend.services import policy_file_candidates
     upload_dir = get_settings().upload_dir
     db = SessionLocal()
     try:
-        policies = [(p.id, db.get(Document, p.document_id))
-                    for p in db.query(Policy).filter(Policy.document_id.isnot(None)).all()]
+        policies = [(p.id, db.get(UploadedFile, p.file_id))
+                    for p in db.query(Policy).filter(Policy.file_id.isnot(None)).all()]
     finally:
         db.close()
     # a brochure deleted from this machine's uploads/ is missing data, not a path the code failed to resolve

@@ -326,7 +326,8 @@ export function channelSelect(id, selected = '', { all = false, allLabel = 'All 
 export function videoState(asset) {
   const b = videoBody(asset);
   if (b.preview_video_url && !asset.video_missing) return 'ready';
-  const age = Date.now() - new Date(asset.created_at).getTime();
-  if (b.render_status === 'Processing' && age < 30 * 60 * 1000) return 'rendering';
+  // The gateway marks a lost or failed render "Preview Failed", so Processing can be trusted whatever its age
+  if (b.render_status === 'Processing') return 'rendering';
+  if (!b.render_status || ['Script Ready', 'Not Rendered', 'Queued'].includes(b.render_status)) return 'unrendered';
   return 'missing';
 }

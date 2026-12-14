@@ -22,8 +22,8 @@ from . import models as store
 from .calls import CallTooShort, brochure_notes, customer_reply, guidance_from_cache, sales_guidance, score_call
 from .claims import learner_word_count
 from .config import settings
-from .leads import CATEGORIES, CSV_COLUMNS, assessed_income, csv_template, give_leads, parse_lead_csv, plan_assignment
-from .models import AssignmentRule, Attempt, Lead, get_db, init_db
+from .leads import WEALTH_SEGMENTS, CSV_COLUMNS, assessed_income, csv_template, give_leads, parse_lead_csv, plan_assignment
+from .models import AssignmentRule, Lead, LeadCall, get_db, init_db
 from .scenarios import as_lead
 from .schemas import (ApplyRules, AssignRequest, ChatRequest, EvaluateRequest, Invalidate, RuleIn, RuleOrder,
                       ScenarioCall, TTSRequest)
@@ -49,9 +49,17 @@ async def _check_policy(policy_id: Optional[int]) -> None:
         raise HTTPException(status_code=400, detail=f"Policy {policy_id} does not exist")
 
 
+def lead_aliases(data: dict) -> dict:
+    """The lead's old field names next to the new ones, for clients written before the renames."""
+    data["assigned_to_id"] = data.get("user_id")
+    data["segment"] = data.get("profile_tag")
+    data["category"] = data.get("wealth_segment")
+    data["family_profile"] = data.get("occupation")
+    return data
+
+
 def lead_dict(lead: Lead) -> dict:
-    data = {c.name: getattr(lead, c.name) for c in Lead.__table__.columns}
-    data["assigned_to_id"] = lead.user_id  # the column's old name, for clients written before the rename
+    data = lead_aliases({c.name: getattr(lead, c.name) for c in Lead.__table__.columns})
     data["assessed_income"] = assessed_income(data)
     return data
 
@@ -168,7 +176,8 @@ async def bulk_upload(file: UploadFile = File(...), who: Caller = Depends(admin)
 # ── Assignment rules ─────────────────────────────────────────────────────────
 def rule_dict(rule: AssignmentRule) -> dict:
     return {"id": rule.id, "name": rule.name, "position": rule.position, "active": bool(rule.active),
-            "categories": json.loads(rule.categories or "[]"),
+            "wealth_segments": json.loads(rule.wealth_segments or "[]"),
+            "categories": json.loads(rule.wealth_segments or "[]"),  # old name
             "channel": rule.channel, "team_id": rule.team_id, "user_ids": json.loads(rule.user_ids or "[]"),
             "max_per_learner": rule.max_per_learner or 0}
 
@@ -178,13 +187,14 @@ def _ordered_rules(db: Session) -> List[AssignmentRule]:
 
 
 def _write_rule(rule: AssignmentRule, payload: RuleIn) -> None:
-    bad = [c for c in payload.categories if c not in CATEGORIES]
+    segments = payload.categories if payload.categories is not None and not payload.wealth_segments else payload.wealth_segments
+    bad = [c for c in segments if c not in WEALTH_SEGMENTS]
     if bad:
         raise HTTPException(status_code=400, detail=f"Unknown segment: {', '.join(bad)}")
     if not (payload.channel or payload.team_id or payload.user_ids):
         raise HTTPException(status_code=400, detail="Choose who gets the leads: a channel, a sales campaign or staff")
     rule.name, rule.active, rule.max_per_learner = payload.name.strip(), payload.active, payload.max_per_learner
-    rule.categories = json.dumps(payload.categories)
+    rule.wealth_segments = json.dumps(segments)
     # one audience per rule, as the assign drawer sends it
     rule.channel = payload.channel if payload.channel else None
     rule.team_id = payload.team_id if not payload.channel else None
@@ -225,7 +235,7 @@ async def _rules_plan(db: Session, dry_run: bool):
 
 @app.get("/leads/rules")
 def list_rules(who: Caller = Depends(admin), db: Session = Depends(get_db)):
-    return {"rules": [rule_dict(r) for r in _ordered_rules(db)], "categories": CATEGORIES}
+    return {"rules": [rule_dict(r) for r in _ordered_rules(db)], "wealth_segments": WEALTH_SEGMENTS, "categories": WEALTH_SEGMENTS}
 
 
 @app.post("/leads/rules")
@@ -364,7 +374,7 @@ async def evaluate(lead_id: int, payload: EvaluateRequest, who: Caller = Depends
     data = await score_call(lead, history, await policy_docs.grounding_for(db, lead))
     emp, pers, pk = data["empathy_score"], data["persuasion_score"], data["product_knowledge_score"]
     overall = round((emp + pers + pk) / 3, 2)
-    db.add(Attempt(user_id=user_id, assessment_id=lead_id, attempt_type="lead_roleplay", score_percent=overall,
+    db.add(LeadCall(user_id=user_id, lead_id=lead_id, attempt_type="lead_roleplay", score_percent=overall,
                    product_knowledge_score=pk, empathy_score=emp, persuasion_score=pers, earned_marks=overall,
                    max_marks=100, answers_json=json.dumps(history), ai_feedback=json.dumps(data),
                    created_at=datetime.utcnow()))
@@ -420,16 +430,17 @@ def export_leads(who: Caller = Depends(caller), db: Session = Depends(get_db)) -
     query = db.query(Lead)
     if not who.is_admin:
         query = query.filter(Lead.user_id == who.id)
-    return [row(l) for l in query.order_by(Lead.id.desc()).limit(5000).all()]
+    return [lead_aliases(row(l)) for l in query.order_by(Lead.id.desc()).limit(5000).all()]
 
 
 @app.get("/export/attempt-rows")
 def export_attempt_rows(who: Caller = Depends(caller), db: Session = Depends(get_db)) -> List[dict]:
     """Call attempts as full rows, newest first (merged into the bootstrap's 'attempts'). Learners: their own."""
-    query = db.query(Attempt)
+    query = db.query(LeadCall)
     if not who.is_admin:
-        query = query.filter(Attempt.user_id == who.id)
-    return [row(a) for a in query.order_by(Attempt.id.desc()).all()]
+        query = query.filter(LeadCall.user_id == who.id)
+    # listed with test attempts, so in their shape: the lead id goes out as assessment_id too
+    return [{**row(a), "assessment_id": a.lead_id} for a in query.order_by(LeadCall.id.desc()).all()]
 
 
 @app.get("/admin/leads/summary")
@@ -437,7 +448,7 @@ async def lead_summary(who: Caller = Depends(admin), db: Session = Depends(get_d
     """Every lead with its practice-quiz record (the bootstrap's 'lead_admin', moved from the monolith)."""
     names = {u["id"]: u["name"] for u in await monolith.auth().users()}
     by_lead: dict = {}
-    for attempt in db.query(Attempt).filter(Attempt.attempt_type == "lead_practice").all():
+    for attempt in db.query(LeadCall).filter(LeadCall.attempt_type == "lead_practice").all():
         try:
             answers = json.loads(attempt.answers_json)
         except ValueError:
@@ -448,7 +459,7 @@ async def lead_summary(who: Caller = Depends(admin), db: Session = Depends(get_d
     for lead in db.query(Lead).all():
         tries = by_lead.get(str(lead.id), [])
         top = max(tries, key=lambda a: a.score_percent, default=None)
-        rows.append({**row(lead), "attempt_count": len(tries),
+        rows.append({**lead_aliases(row(lead)), "attempt_count": len(tries),
                      "top_scorer": names.get(top.user_id) if top else None,
                      "top_score": top.score_percent if top else None})
     return rows
@@ -459,17 +470,17 @@ def export_attempts(user_id: Optional[int] = None, who: Caller = Depends(caller)
     """Practice-call scorecards for analytics-service. Learners get only their own."""
     if not who.is_admin:
         user_id = who.id
-    query = db.query(Attempt).filter(Attempt.attempt_type == "lead_roleplay")
+    query = db.query(LeadCall).filter(LeadCall.attempt_type == "lead_roleplay")
     if user_id is not None:
-        query = query.filter(Attempt.user_id == user_id)
+        query = query.filter(LeadCall.user_id == user_id)
     rows = []
-    for att in query.order_by(Attempt.id.desc()).all():
+    for att in query.order_by(LeadCall.id.desc()).all():
         try:
             feedback = json.loads(att.ai_feedback or "{}")
         except ValueError:
             feedback = {}
         feedback = feedback if isinstance(feedback, dict) else {}
-        rows.append({"id": att.id, "user_id": att.user_id, "lead_id": att.assessment_id, "score_percent": att.score_percent,
+        rows.append({"id": att.id, "user_id": att.user_id, "lead_id": att.lead_id, "score_percent": att.score_percent,
                      "product_knowledge_score": att.product_knowledge_score, "persuasion_score": att.persuasion_score,
                      "empathy_score": att.empathy_score, "customer_verdict": feedback.get("customer_verdict", "—"),
                      "feedback": feedback.get("feedback", ""), "integrity_flag": feedback.get("integrity_flag"),

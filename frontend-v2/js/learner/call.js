@@ -23,12 +23,12 @@ export function stopCall() {
   call = null;
 }
 
-// opts: { root, kind:'scenario'|'lead', lead:{id,name,age,location,segment,annual_income,cibil_score,family_profile,vehicle_profile}, sessionId, opening, facts, onBack, onRetry, backLabel }
+// opts: { root, kind:'scenario'|'lead', lead:{id,name,age,location,interest,annual_income,cibil_score,occupation,vehicle_profile}, sessionId, opening, facts, onBack, onRetry, backLabel }
 export async function startCall(opts) {
   stopCall();
   const { root, lead } = opts;
   call = { ...opts, history: [], started: Date.now(), busy: false, recording: false, dictation: '' };
-  const facts = opts.facts || [['Segment', lead.segment], ['Income', lead.annual_income ? `${money(lead.annual_income)} a year` : ''], ['CIBIL', lead.cibil_score], ['Occupation', lead.family_profile], ['Vehicle', lead.vehicle_profile],
+  const facts = opts.facts || [['Interested in', lead.interest], ['Income', lead.annual_income ? `${money(lead.annual_income)} a year` : ''], ['CIBIL', lead.cibil_score], ['Occupation', lead.occupation], ['Vehicle', lead.vehicle_profile],
     ['GST turnover', lead.gst_value ? `${money(lead.gst_value)} a year` : ''], ['Vehicle value', lead.vehicle_value ? money(lead.vehicle_value) : ''],
     ['Loans & liabilities', lead.liabilities ? money(lead.liabilities) : '']];
   root.innerHTML = `<div class="call">
@@ -136,6 +136,9 @@ function browserVoice(text, female) {
 
 function setupMic() {
   const btn = call.root.querySelector('#cl-mic');
+  // FUTURE: browser speech recognition works only in Chrome and Edge, and sends audio to the browser
+  // maker's servers. Streaming the mic to a speech-to-text API (Whisper, Azure Speech, Deepgram) would
+  // work in every browser and handle Indian English and Hinglish better.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const off = (msg) => { call.rec = null; btn.hidden = true; call.root.querySelector('#cl-note').textContent = msg; };
   if (!SR) return off('Voice input is not supported in this browser, so type your replies. Chrome and Edge support it.');

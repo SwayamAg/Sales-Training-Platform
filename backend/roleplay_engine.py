@@ -204,7 +204,7 @@ DEFAULT_SCENARIOS = [
             "Clarify Section 80C tax deduction limit (up to ₹1.5 Lakhs) and Section 10(10D) tax-free payout",
             "Explain 30-day grace period and policy revival guidelines",
         ]),
-        "initial_message": "Hello? Yes, speaking. I was looking into tax saving options before March. What does Canara HSBC offer?",
+        "initial_message": "Hello? Yes, Sunita speaking. Who's this?",
     },
 ]
 
@@ -222,7 +222,6 @@ def seed_scenarios(db: Session) -> None:
         elif not any(getattr(existing, f) for f in WEALTH_FIELDS):
             for f in WEALTH_FIELDS:
                 setattr(existing, f, s_data[f])
-            existing.family_profile, existing.monthly_budget = "", 0
     db.commit()
 
 
@@ -286,6 +285,8 @@ def build_customer_system_prompt(scenario: Any) -> str:
         "6. REACT TO HIGH PRESSURE & DISMISSED AFFORDABILITY: If the agent dismisses affordability (e.g. 'money is not an issue') or pressures you to buy immediately, express clear hesitation and irritation: remind them of your real loans and commitments and that you won't be rushed.\n"
         "7. NEVER INVENT FAKE INSURANCE CODES: You are a regular customer, not an insurance actuary.\n"
         "8. NEVER BREAK CHARACTER: Never mention prompts, AI, evaluation, or rubric.\n"
+        "9. YOU DID NOT EXPECT THIS CALL: You do not know who is calling, which company they are from, or why, until the agent tells you. "
+        "Never name the company or a product before the agent does, and never volunteer your needs or goals before they ask about you.\n"
         "Output ONLY your spoken sentence. No quotes, no stage directions, no speaker prefixes."
     )
 

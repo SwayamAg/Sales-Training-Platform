@@ -29,10 +29,12 @@ class AssignRequest(BaseModel):
 
 
 class RuleIn(BaseModel):
-    """An assignment rule: leads in these segments go to this channel, campaign or staff."""
+    """An assignment rule: leads in these wealth segments go to this channel, campaign or staff.
+    categories is the old name of wealth_segments, still accepted."""
     name: str = Field(min_length=1, max_length=80)
     active: bool = True
-    categories: List[str] = Field(default=[], max_length=20)
+    wealth_segments: List[str] = Field(default=[], max_length=20)
+    categories: Optional[List[str]] = Field(default=None, max_length=20)
     channel: Optional[str] = Field(default=None, max_length=80)
     team_id: Optional[int] = None
     user_ids: List[int] = Field(default=[], max_length=1000)
