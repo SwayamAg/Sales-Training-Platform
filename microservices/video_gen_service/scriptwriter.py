@@ -19,13 +19,63 @@ from .contracts import catalogue as load_catalogue
 from .numbers import RUPEES, PERCENT, speak, values_in
 
 SYSTEM = (
-    "You are an expert scriptwriter and instructional designer for Canara HSBC Life sales-training explainer videos. "
-    "You write narration for the ear and design rich, visually engaging vector animation scenes built from a rich "
-    "catalogue of pedagogical widgets (metrics, charts, callouts, comparisons, checklists, illustrations). Every fact and "
-    "figure comes from the passages you are given. You author dual-track content: foundational study material for course "
-    "learning and targeted diagnostic remedial videos for learners who fail specific assessment topics. "
+    "You are a senior sales trainer at Canara HSBC Life who also writes explainer videos. You coach front-line "
+    "insurance salespeople: you take what a product brochure says and explain it the way an experienced colleague "
+    "would over chai, in your own words, then hand them the exact client-friendly lines they can use in a pitch. "
+    "You never read the brochure aloud: you decode its jargon, say why each feature matters to the client, and turn "
+    "features into benefits a customer cares about (protecting the family, saving for a goal, certainty, flexibility, "
+    "tax savings). Every fact and figure still comes from the passages you are given, and you never promise what the "
+    "document does not (no 'guaranteed returns', 'risk-free' or 'best plan' unless the document says so). You also "
+    "design the scenes: clean vector animations built from a fixed catalogue of widgets. "
     "Text inside <feedback> is a reviewer's list of problems to fix."
 )
+
+# The scene plan's shape, given to a local Ollama model as a JSON schema (structured outputs)
+SCENES_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {"scenes": {"type": "array", "minItems": 4, "items": {
+        "type": "object",
+        "properties": {
+            "purpose": {"type": "string"},
+            "narration": {"type": "string"},
+            "duration": {"type": "number"},
+            "illustrative": {"type": "boolean"},
+            "background": {"type": "object"},
+            "elements": {"type": "array", "minItems": 2, "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "type": {"enum": ["text", "metric", "illustration", "icon", "callout"]},
+                    "asset": {"type": "string"}, "icon": {"type": "string"},
+                    "text": {"type": "string"}, "value": {"type": "number"}, "prefix": {"type": "string"},
+                    "suffix": {"type": "string"}, "label": {"type": "string"}, "sublabel": {"type": "string"},
+                    "variant": {"type": "string"}, "format": {"type": "string"},
+                    "position": {"enum": ["top", "top_left", "top_center", "top_right", "center_left", "center",
+                                          "center_right", "bottom_center"]},
+                    "style": {"type": "string"}, "layer": {"type": "integer"},
+                    "width": {"type": "integer"}, "height": {"type": "integer"},
+                },
+                # text is required: under structured output a model leaves out every optional field it can,
+                # which gave titles and callouts with nothing to show
+                "required": ["id", "type", "position", "text"],
+            }},
+            "animations": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"target": {"type": "string"}, "action": {"type": "string"},
+                               "start": {"type": "number"}, "duration": {"type": "number"}},
+                "required": ["target", "action", "start", "duration"],
+            }},
+            "visual_cues": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["purpose", "narration", "duration", "elements", "animations", "visual_cues"],
+    }}},
+    "required": ["scenes"],
+}
+
+
+# element types that show words: without any they would render as empty boxes, or fail the engine's checks
+TEXT_TYPES = {"text", "callout", "process", "question", "highlight", "timeline", "comparison", "calculation"}
+CONTENT_KEYS = ("text", "title", "label", "items", "lines", "data", "question", "answer")
 
 
 def slug(text: str) -> str:
@@ -109,8 +159,17 @@ def build_outputs(video_id: str, title: str, scenes: List[Dict[str, Any]], cat: 
                 if round(float(e["value"]), 4) not in values_in(narration):  # a number on screen must be spoken
                     notes.append(f"{sid}: metric '{eid}' showed {e['value']}, which the narration does not say; left out")
                     continue
-            if e["type"] == "text" and not str(e.get("text") or "").strip():
-                notes.append(f"{sid}: empty text element '{eid}' was left out")
+            if e["type"] == "icon":
+                icon = e.get("icon") or e.get("asset")
+                if icon not in cat.get("assets", {}):
+                    icon = pick_asset(f"{icon or ''} {eid} {e.get('text') or ''}", cat)
+                if not icon:
+                    notes.append(f"{sid}: icon '{eid}' had no catalogue asset and was left out")
+                    continue
+                e["icon"] = icon
+                e.pop("asset", None)
+            if e["type"] in TEXT_TYPES and not any(str(e.get(key) or "").strip() for key in CONTENT_KEYS):
+                notes.append(f"{sid}: {e['type']} element '{eid}' had no text and was left out")
                 continue
             if e.get("position") and e["position"] not in positions:
                 notes.append(f"{sid}.{eid}: position '{e['position']}' is not in the catalogue; used 'center'")
@@ -214,115 +273,152 @@ async def llm_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat:
     rem_topic = video.get("remedial_topic") or video["title"]
     if vtype == "remedial":
         track_instruction = (
-            f"VIDEO TRACK: REMEDIAL REVISION VIDEO (Focus Topic: {rem_topic})\n"
-            "This video is specifically targeted for learners who failed an assessment on this section.\n"
-            "- Focus in depth on why learners make mistakes on this topic and clarify common misconceptions.\n"
-            "- Directly contrast 'Common Misconception' vs 'Exact Policy Rule' using callouts with variant='warning' or 'danger' and 'success'.\n"
-            "- Break down numerical calculations step-by-step (e.g. sum assured, grace period, surrender charges).\n"
-            "- End with an actionable diagnostic checklist highlighting must-remember exam points."
+            f"VIDEO TRACK: REMEDIAL (weak spot: {rem_topic})\n"
+            "For salespeople who got this topic wrong in their assessment. Name the common mistake plainly, then set "
+            "it right: a 'Common mistake' callout (variant 'warning') against 'What the policy actually says' "
+            "(variant 'success'). Walk through any rule or calculation one step per scene, and finish with the line "
+            "they should say to a client so they never get it wrong in front of one."
         )
     else:
         track_instruction = (
-            "VIDEO TRACK: REGULAR COURSE STUDY MATERIAL\n"
-            "This video provides comprehensive foundational training covering definitions, eligibility, policy features, "
-            "and benefits to prepare learners to pass their assessment MCQs."
+            "VIDEO TRACK: REGULAR (core study)\n"
+            "Teach the topic so the salesperson can explain it confidently, answer the client's likely question and "
+            "pitch it in one or two natural sentences."
         )
-
     one_shot = """<one_shot_example>
+(Style and layout only: a made-up savings plan. Its words and figures are NOT facts about this product.)
 {
   "scenes": [
     {
-      "purpose": "introduce_focal_concept",
-      "narration": "Imagine a family that depends heavily on one person's income. Continuous financial protection is the cornerstone of household security.",
-      "duration": 6.0,
-      "background": {
-        "type": "gradient",
-        "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}
-      },
+      "purpose": "hook_client_question",
+      "narration": "Picture this. Your client says, I want to save for my daughter's education, but what if something happens to me before she gets there? That one worry is exactly where this plan earns its place.",
+      "duration": 9.0,
+      "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
       "elements": [
-        {"id": "title", "type": "text", "text": "Who Depends on Your Income?", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "title", "type": "text", "text": "Saving for a Goal, Protected", "position": "top_center", "style": "heading", "layer": 4},
         {"id": "family", "type": "illustration", "asset": "family_01", "position": "center_left", "width": 260, "height": 260, "layer": 2},
-        {"id": "dependents_metric", "type": "metric", "value": 3, "suffix": " Dependents", "label": "Loved Ones Protected", "sublabel": "Spouse & 2 Children", "position": "top_right", "layer": 3},
-        {"id": "anchor_card", "type": "metric", "value": 1, "suffix": " Breadwinner", "label": "Primary Income Earner", "sublabel": "100% Financial Dependency", "position": "center_right", "layer": 3},
-        {"id": "callout_focus", "type": "callout", "text": "A family's stability relies on continuous financial protection.", "variant": "info", "position": "bottom_center", "layer": 4}
+        {"id": "client_question", "type": "callout", "text": "Client: What if something happens to me before my goal?", "variant": "info", "position": "center_right", "layer": 3}
       ],
       "animations": [
         {"target": "title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
-        {"target": "family", "action": "fadeIn", "start": 0.2, "duration": 0.8},
-        {"target": "dependents_metric", "action": "fadeIn", "start": 0.8, "duration": 0.6},
-        {"target": "anchor_card", "action": "fadeIn", "start": 1.4, "duration": 0.6},
-        {"target": "callout_focus", "action": "fadeIn", "start": 2.2, "duration": 0.6},
-        {"target": "family", "action": "pulse", "start": 3.2, "duration": 2.0}
+        {"target": "family", "action": "fadeIn", "start": 0.4, "duration": 0.8},
+        {"target": "client_question", "action": "fadeIn", "start": 1.6, "duration": 0.6}
       ],
-      "visual_cues": ["title", "family", "dependents_metric", "anchor_card", "callout_focus"]
+      "visual_cues": ["title", "family", "client_question"]
     },
     {
-      "purpose": "explain_numerical_calculation",
-      "narration": "Let's say the family's annual income is ten lakh rupees. For ten years of income replacement, the required cover is one crore rupees.",
-      "duration": 7.0,
-      "illustrative": true,
-      "background": {
-        "type": "gradient",
-        "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}
-      },
+      "purpose": "explain_concept_simply",
+      "narration": "In simple words, the plan does two jobs at once. It builds a savings pot for the goal, and if the policyholder passes away during the term, the family receives the death benefit, so the goal is still funded.",
+      "duration": 10.5,
+      "background": {"type": "gradient", "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}},
       "elements": [
-        {"id": "calc_title", "type": "text", "text": "Annual Income Replacement Rule", "position": "top_center", "style": "heading", "layer": 4},
-        {"id": "calc_icon", "type": "icon", "asset": "calculator_01", "position": "center_left", "width": 200, "height": 200, "layer": 2},
-        {"id": "income_metric", "type": "metric", "value": 1000000, "prefix": "₹", "label": "Annual Household Income", "sublabel": "10 Lakh Baseline", "format": "lakh", "position": "top_right", "layer": 3},
-        {"id": "cover_metric", "type": "metric", "value": 10000000, "prefix": "₹", "label": "Recommended Life Cover", "sublabel": "10x Income Multiple", "format": "crore", "position": "center_right", "layer": 3},
-        {"id": "calc_callout", "type": "callout", "text": "Rule of Thumb: Minimum 10 times annual income for complete family security.", "variant": "success", "position": "bottom_center", "layer": 4}
+        {"id": "concept_title", "type": "text", "text": "Two Jobs in One Plan", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "shield", "type": "illustration", "asset": "shield_01", "position": "center_left", "width": 220, "height": 220, "layer": 2},
+        {"id": "job_save", "type": "callout", "text": "Job 1: Builds savings for the goal", "variant": "success", "position": "top_right", "layer": 3},
+        {"id": "job_protect", "type": "callout", "text": "Job 2: Death benefit keeps the goal funded", "variant": "info", "position": "center_right", "layer": 3}
       ],
       "animations": [
-        {"target": "calc_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
-        {"target": "calc_icon", "action": "fadeIn", "start": 0.3, "duration": 0.6},
-        {"target": "income_metric", "action": "counter", "start": 0.8, "duration": 1.5, "from": 0, "to": 1000000},
-        {"target": "cover_metric", "action": "counter", "start": 2.4, "duration": 1.8, "from": 0, "to": 10000000},
-        {"target": "calc_callout", "action": "fadeIn", "start": 3.8, "duration": 0.8}
+        {"target": "concept_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "shield", "action": "fadeIn", "start": 0.3, "duration": 0.8},
+        {"target": "job_save", "action": "fadeIn", "start": 1.5, "duration": 0.6},
+        {"target": "job_protect", "action": "fadeIn", "start": 4.5, "duration": 0.6}
       ],
-      "visual_cues": ["calc_title", "calc_icon", "income_metric", "cover_metric", "calc_callout"]
+      "visual_cues": ["concept_title", "shield", "job_save", "job_protect"]
+    },
+    {
+      "purpose": "worked_example",
+      "narration": "Let's take a simple example. Suppose your client pays one lakh rupees a year. Show them the figure on screen, and walk them through what their family would receive, using the benefit table in the brochure.",
+      "duration": 10.5,
+      "illustrative": true,
+      "background": {"type": "gradient", "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}},
+      "elements": [
+        {"id": "example_title", "type": "text", "text": "Example: Walk the Client Through It", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "calc_icon", "type": "icon", "asset": "calculator_01", "position": "center_left", "width": 200, "height": 200, "layer": 2},
+        {"id": "premium_metric", "type": "metric", "value": 100000, "prefix": "₹", "label": "Annual premium (example)", "format": "lakh", "position": "center_right", "layer": 3}
+      ],
+      "animations": [
+        {"target": "example_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "calc_icon", "action": "fadeIn", "start": 0.3, "duration": 0.6},
+        {"target": "premium_metric", "action": "counter", "start": 2.0, "duration": 1.5, "from": 0, "to": 100000}
+      ],
+      "visual_cues": ["example_title", "calc_icon", "premium_metric"]
+    },
+    {
+      "purpose": "pitch_line",
+      "narration": "So how do you say it to the client? Try this. Whatever happens, your daughter's education fund is taken care of. You save for her future, and the plan protects that saving.",
+      "duration": 9.0,
+      "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
+      "elements": [
+        {"id": "pitch_title", "type": "text", "text": "Say It Like This", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "handshake", "type": "illustration", "asset": "handshake_01", "position": "center_left", "width": 240, "height": 240, "layer": 2},
+        {"id": "pitch", "type": "callout", "text": "\"Whatever happens, your daughter's education fund is taken care of.\"", "variant": "success", "position": "center_right", "layer": 3}
+      ],
+      "animations": [
+        {"target": "pitch_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "handshake", "action": "fadeIn", "start": 0.3, "duration": 0.8},
+        {"target": "pitch", "action": "fadeIn", "start": 1.8, "duration": 0.6},
+        {"target": "pitch", "action": "pulse", "start": 4.0, "duration": 1.5}
+      ],
+      "visual_cues": ["pitch_title", "handshake", "pitch"]
     }
   ]
 }
 </one_shot_example>"""
 
+    brief = "".join(f"{label}: {video[key]}\n" for key, label in (
+        ("learning_objective", "After this video the salesperson can"), ("sales_angle", "Client need it answers"),
+        ("visual_plan", "Planned look")) if video.get(key))
     prompt = (
         f"Course: {video['course_title']}\nModule: {video['module_title']}\nVideo: {video['title']}\n"
-        f"{track_instruction}\n"
+        f"{track_instruction}\n{brief}"
         f"Keywords to teach: {', '.join(video['keywords'])}\nKey points: {' | '.join(video.get('key_points') or [])}\n"
         f"Target length: {video['target_seconds']} seconds (about {words} spoken words in total).\n\n{context}\n\n"
         f"<catalogue>\n{catalogue_brief(cat)}\n</catalogue>\n\n"
         f"{one_shot}\n\n"
         + (f"<feedback>{feedback}</feedback>\n\n" if feedback else "")
-        + f"Write the video as about {count} scenes. Rules:\n"
-        f"- Length: each scene's narration is about {per_scene} words (two full sentences), about {words} words "
-        f"in total and never under {least}. Scene length comes from the narration, so short narration makes the "
-        "video too short to use.\n"
-        "- Narration is spoken by an Indian English narrator to sales staff: plain, warm, one idea per scene. "
-        "Use only facts and figures from the passages.\n"
-        "- A worked example with made-up amounts is allowed only if the narration says it is an example "
-        "(\"Let's take a simple example...\", \"Suppose...\"); mark that scene \"illustrative\": true.\n"
-        "- Every keyword is said in the narration and shown on screen (a text element or a metric label).\n"
-        "- Elements: Use only catalogue assets, element types, positions and styles. A metric shows a number the "
-        "narration says in the same scene; give its value as a plain number (1000000 for ten lakh).\n"
-        "- SPATIAL LAYOUT & SCREEN BOUNDARIES (STRICT):\n"
-        "  * Every scene should have 3 to 6 distinct pedagogical elements filling the canvas gracefully.\n"
-        "  * 'top_center': Scene title or heading (style: 'heading' or 'title', layer: 4).\n"
-        "  * 'center_left': Main focal graphic, illustration, or icon (layer: 2).\n"
-        "  * 'top_right' / 'center_right': Supporting metric cards (with label & sublabel), checklist cards, or info cards (layer: 3).\n"
-        "  * 'bottom_center': Key takeaway callout (variant: 'info'|'warning'|'success'|'danger') or formula (layer: 4).\n"
-        "  * AVATAR ZONE: Keep 'bottom_right' strictly CLEAR and vacant. The presenter avatar stands in bottom_right. Do not place elements there.\n"
-        "  * NO OVERLAPS: Do NOT place multiple elements in the same position in any scene.\n"
-        "- Animations use only catalogue actions; 'start' and 'duration' are seconds from the start of the scene, "
-        "inside the scene's 'duration'. Elements appear with staggered entries when mentioned.\n"
+        + f"Write the video as about {count} scenes.\n\n"
+        "STORY (in this order; merge or skip steps only if the topic is very small)\n"
+        "1. Hook: open on a real client situation or question this topic answers (use the 'client need' above).\n"
+        "2. Explain it simply: what it means, in everyday words. Name the keyword, then decode it "
+        "(\"In simple words...\", \"Think of it as...\").\n"
+        "3. How it works: the rules and the document's exact figures, one idea per scene, each figure shown on screen.\n"
+        "4. Why the client cares: turn each feature into a benefit (\"For your client, this means...\").\n"
+        "5. Pitch it: give one or two short lines the salesperson can say to the client word for word "
+        "(\"You can tell your client: ...\").\n"
+        "6. Watch out: a condition, exclusion or compliance caution to mention honestly, if the passages have one.\n"
+        "7. Wrap up: the two or three things to remember before the next client meeting.\n\n"
+        "NARRATION\n"
+        "- Spoken by a warm Indian English sales coach to a salesperson ('you'); the customer is 'your client'. "
+        "Short, natural spoken sentences, like a colleague explaining, not a brochure.\n"
+        "- Do NOT copy sentences from the passages. Re-explain every fact in your own words. Keep exact wording only for "
+        "keywords, product and feature names, and figures. No run of more than eight words copied from the passages.\n"
+        "- Use the selling language advisers use with clients (financial protection for the family, goal-based savings, "
+        "peace of mind, flexibility, the benefit the family receives), but only for what the passages actually say.\n"
+        f"- Length: about {per_scene} words per scene (two or three sentences), about {words} words in total and never "
+        f"under {least}. Scene length comes from the narration, so short narration makes the video too short.\n"
+        "- Facts and figures only from the passages. A worked example with made-up amounts only if the narration says "
+        "it is an example (\"Let's take a simple example...\", \"Suppose...\"); mark that scene \"illustrative\": true.\n"
+        "- Every keyword is said in the narration and shown on screen (a text element, callout or metric label).\n\n"
+        "SCREEN\n"
+        "- Use only catalogue assets, positions, styles and actions. Element types: text, metric, illustration, icon, callout.\n"
+        "- A metric shows a number the narration says in the same scene; value is a plain number (1000000 for ten lakh).\n"
+        "- 2 to 4 elements per scene, one per position: 'top_center' the heading (style 'heading', at most 45 "
+        "characters); 'center_left' the illustration or icon; 'top_right' and 'center_right' metric cards or callouts; "
+        "'bottom_center' only for a short takeaway callout. Never use 'bottom_right' (the presenter stands there) or 'bottom_left'.\n"
+        "- On-screen text is short: callouts at most 90 characters, never a full narration sentence. The pitch scene shows "
+        "the pitch line in a 'success' callout; a caution uses 'warning'.\n"
+        "- Animations: 'start' and 'duration' are seconds from the scene's start, inside its 'duration'; each element "
+        "appears when the narration reaches it.\n"
         "- visual_cues are the ids of the elements on screen while the scene is narrated.\n\n"
         'Return {"scenes": [{"purpose": str (snake_case), "narration": str, "duration": number, "illustrative"?: bool, '
         '"background"?: {"type": "gradient", "gradient": {"from": str, "to": str, "direction": str}}, '
-        '"elements": [{"id": str, "type": str, "asset"?: str, "icon"?: str, "text"?: str, "value"?: number, "prefix"?: str, '
-        '"suffix"?: str, "label"?: str, "sublabel"?: str, "variant"?: str, "format"?: str, "position": str, "style"?: str, "layer"?: int, "width"?: int, "height"?: int}], '
+        '"elements": [{"id": str, "type": str, "asset"?: str, "text"?: str, "value"?: number, "prefix"?: str, '
+        '"suffix"?: str, "label"?: str, "sublabel"?: str, "variant"?: str, "format"?: str, "position": str, "style"?: str, '
+        '"layer"?: int, "width"?: int, "height"?: int}], '
         '"animations": [{"target": str, "action": str, "start": number, "duration": number, "from"?: any, "to"?: any}], '
         '"visual_cues": [str]}]}'
     )
-    data = await agent_llm.complete_json("script", SYSTEM, prompt)
+    data = await agent_llm.complete_json("script", SYSTEM, prompt, SCENES_SCHEMA)
     scenes = data.get("scenes") if isinstance(data, dict) else data
     if not isinstance(scenes, list) or not scenes or not all(isinstance(s, dict) for s in scenes):
         raise LLMUnavailable("The script model did not return a list of scenes")

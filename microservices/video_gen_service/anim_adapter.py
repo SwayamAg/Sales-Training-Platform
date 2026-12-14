@@ -221,12 +221,12 @@ def available() -> bool:
 
 
 def render(video: Dict[str, Any], out_mp4: Path, keep_project: Optional[Path] = None, timeout: float = 1800,
-           align_transitions: bool = False, keep_clear: str = "") -> Path:
+           align_transitions: bool = False, keep_clear: str = "", captions: bool = True) -> Path:
     """Render a video.json to an MP4 with the engine. Writes the engine project next to the MP4 when asked."""
     npx = _find_npx()
     if not available() or not npx:
         raise RenderFailed(f"vector-anim-engine is not installed at {engine_dir()} (run npm install there)")
-    project = to_engine_project(video, align_transitions=align_transitions, keep_clear=keep_clear)
+    project = to_engine_project(video, captions=captions, align_transitions=align_transitions, keep_clear=keep_clear)
     out_mp4 = Path(out_mp4).resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="anim_") as tmp:

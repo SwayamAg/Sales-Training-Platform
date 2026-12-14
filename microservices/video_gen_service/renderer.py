@@ -147,7 +147,10 @@ def render_script(payload: Dict[str, Any], output: Path, work_dir: Path, options
     progress({"stage": "rendering", "scenes_done": 0, "scenes_total": total})
     drawn = anim_adapter.render(spec, work_dir / "render.mp4", keep_project=work_dir / "project.json",
                                 align_transitions=narrated is not None,
-                                keep_clear="bottom_right" if with_presenter else "")
+                                keep_clear="bottom_right" if with_presenter else "",
+                                # With a voice the caption box only repeated it, and it pushed the scene's own
+                                # bottom callout up into the middle of the picture
+                                captions=narrated is None)
     result: Dict[str, Any] = {"renderer": "vector-anim-engine"}
     final = drawn
     if narrated:
