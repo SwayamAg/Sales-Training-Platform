@@ -13,6 +13,7 @@ import wave
 from pathlib import Path
 from typing import List, Optional
 
+from .. import stopping
 from .rig import Cue
 
 INSTALL_HINT = ("Download it from https://github.com/DanielSWolf/rhubarb-lip-sync/releases, unzip it into "
@@ -119,11 +120,13 @@ def mouth_cues(wav: Path, dialog: str, exe: Optional[Path] = None, recognizer: s
             if dialog:
                 args[1:1] = ["-d", str(dialog_file)]
             try:
-                done = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+                done = stopping.run(args, text=True, encoding="utf-8", errors="replace", timeout=timeout)
                 if done.returncode == 0 and out.is_file():
                     data = json.loads(out.read_text(encoding="utf-8"))
                     return [Cue(round(c["start"] + offset, 3), round(c["end"] + offset, 3), c["value"])
                             for c in data.get("mouthCues", [])]
+            except stopping.RenderStopped:
+                raise
             except Exception:
                 pass  # Fall back to audio envelope generator below
 

@@ -85,7 +85,7 @@ class PlanVideo(BaseModel):
     visual_plan: str = ""  # one-line storyboard: how the video looks on screen
     keywords: List[str] = Field(min_length=1)
     key_points: List[str] = []
-    target_seconds: int = 60
+    target_seconds: int = Field(default_factory=lambda: settings.default_video_seconds)
     source_chunk_ids: List[str] = []
 
 
@@ -164,7 +164,7 @@ def validate_plan(raw: Any, doc_text: str, chunk_ids: List[str]) -> Tuple[Option
                 problems.append(f"video '{video.title}' has fewer than two keywords from the document; it was dropped")
                 continue
             video.keywords = keywords[:6]
-            video.target_seconds = max(settings.min_video_seconds, min(settings.max_video_seconds, int(video.target_seconds or 60)))
+            video.target_seconds = max(settings.min_video_seconds, min(settings.max_video_seconds, int(video.target_seconds or settings.default_video_seconds)))
             video.source_chunk_ids = [c for c in video.source_chunk_ids if c in known]
             videos.append(video)
             total_videos += 1
@@ -476,7 +476,7 @@ async def plan_video(course_title: str, module: Dict[str, Any], group: List[Dict
     video = {"title": title[:90], "video_type": "regular", "remedial_topic": None,
              "learning_objective": str(raw.get("learning_objective") or ""), "sales_angle": str(raw.get("sales_angle") or ""),
              "visual_plan": str(raw.get("visual_plan") or ""), "keywords": keywords, "key_points": points[:5],
-             "target_seconds": int(raw.get("target_seconds") or 60) if str(raw.get("target_seconds") or "").isdigit() else 60,
+             "target_seconds": int(raw.get("target_seconds") or settings.default_video_seconds) if str(raw.get("target_seconds") or "").isdigit() else settings.default_video_seconds,
              "source_chunk_ids": [c["chunk_id"] for c in group],
              "_remedial": str(raw.get("remedial_topic") or "").strip() if raw.get("needs_remedial") else ""}
     return video, notes

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict
 
 from .frames import draw_frame
+from . import stopping
 from .jobs import JobStore
 from .media import concat, encode_scene, probe_duration
 from .tts import synthesize
@@ -89,6 +90,7 @@ def render_options(settings) -> Dict[str, Any]:
         "elevenlabs_model_id": settings.elevenlabs_model_id, "narrator_voice": settings.narrator_voice,
         "tts_cache_dir": str(Path(settings.generated_dir) / ".cache" / "tts"),
         "presenter": settings.presenter, "presenter_dir": str(settings.presenter_dir),
+        "captions": settings.captions, "caption_font_size": settings.caption_font_size,
         "presenter_width_percent": settings.presenter_width_percent,
         "presenter_margin_right_percent": settings.presenter_margin_right_percent,
         "presenter_margin_bottom_percent": settings.presenter_margin_bottom_percent,
@@ -107,6 +109,34 @@ def _lip_sync(clips, options, exe: Path) -> list:
         parts = list(pool.map(lambda c: mouth_cues(c["wav"], c["text"], exe, options.get("rhubarb_recognizer", "pocketSphinx"),
                                                    offset=c["start"] + LEAD), spoken))
     return sorted((cue for part in parts for cue in part), key=lambda cue: cue.start)
+
+
+def _write_captions(spec: Dict[str, Any], narrated, work_dir: Path, options: Dict[str, Any], with_presenter: bool):
+    """(captions.ass path, summary) for the video, or None when there is nothing to caption. With a voice the
+    captions follow each spoken clip; without one they follow the planned narration segments."""
+    from . import captions
+    from .config import settings
+
+    project = spec["project"]
+    width, height = int(project["width"]), int(project["height"])
+    if narrated is not None:
+        from .narration import LEAD
+
+        clips, lead = narrated.clips, LEAD
+    else:
+        clips = [{"text": s.get("text", ""), "start": s.get("start", 0),
+                  "seconds": max(0.0, float(s.get("duration") or 0) - 0.3)} for s in spec["narration"]["segments"]]
+        lead = 0.0
+    font = round(float(options.get("caption_font_size") or settings.caption_font_size) * height / 1080)
+    clear = 0
+    if with_presenter:  # keep the box out of the presenter's corner
+        share = float(options.get("presenter_width_percent", 18)) + float(options.get("presenter_margin_right_percent", 2))
+        clear = round(width * share / 100) + round(width * 0.01)
+    cue_list = captions.cues(clips, lead, captions.line_chars_for(width, font, clear))
+    if not cue_list:
+        return None
+    path = captions.write_ass(cue_list, work_dir / "captions.ass", width, height, font, clear)
+    return path, {"cues": len(cue_list), "font_size": font}
 
 
 def render_script(payload: Dict[str, Any], output: Path, work_dir: Path, options: Dict[str, Any],
@@ -145,14 +175,20 @@ def render_script(payload: Dict[str, Any], output: Path, work_dir: Path, options
         spec = narrated.spec
 
     progress({"stage": "rendering", "scenes_done": 0, "scenes_total": total})
+    # Captions are burned in by ffmpeg after the engine draws the scenes (captions.py): large, a line or two at
+    # a time, timed to the voice. The engine's own caption box (the whole narration in one small block, which
+    # pushed the scene's bottom callout around) is used only when burned-in captions are switched off.
+    burn = bool(options.get("captions", settings.captions))
     drawn = anim_adapter.render(spec, work_dir / "render.mp4", keep_project=work_dir / "project.json",
                                 align_transitions=narrated is not None,
                                 keep_clear="bottom_right" if with_presenter else "",
-                                # With a voice the caption box only repeated it, and it pushed the scene's own
-                                # bottom callout up into the middle of the picture
-                                captions=narrated is None)
+                                captions=narrated is None and not burn, lift_bottom=burn)
     result: Dict[str, Any] = {"renderer": "vector-anim-engine"}
     final = drawn
+    subs = _write_captions(spec, narrated, work_dir, options, with_presenter) if burn else None
+    if subs:
+        result["captions"] = subs[1]
+        subs = subs[0]
     if narrated:
         project = spec["project"]
         fps, seconds = int(project.get("fps") or 30), float(project["duration"])
@@ -175,10 +211,17 @@ def render_script(payload: Dict[str, Any], output: Path, work_dir: Path, options
                                    "lipsync": lipsync.version(rhubarb), "recognizer": options.get("rhubarb_recognizer"),
                                    "mouth_cues": len(cues), "gestures": [g.kind for g in gestures]}
         progress({"stage": "composing", "scenes_done": total, "scenes_total": total})
-        final = compose(drawn, narrated.track, seconds, work_dir / "final.mp4", fps, overlay, size, at)
+        final = compose(drawn, narrated.track, seconds, work_dir / "final.mp4", fps, overlay, size, at, captions=subs)
         result["narration"] = {
             "engine": narrated.engine, "voice": narrated.voice, "retimed_segments": narrated.retimed,
+            **({"fallback": narrated.fallback} if narrated.fallback else {}),
             "segments": [{k: c.get(k) for k in ("id", "engine", "seconds", "start", "slot", "cached")} for c in narrated.clips]}
+
+    elif subs:
+        from .media import burn_captions
+
+        progress({"stage": "composing", "scenes_done": total, "scenes_total": total})
+        final = burn_captions(drawn, subs, work_dir / "final.mp4")
 
     output.parent.mkdir(parents=True, exist_ok=True)
     os.replace(final, output)  # atomic: the player never sees a half-written file
@@ -206,15 +249,28 @@ def run_render_job(job_id: str, db_path: str, generated_dir: str, options: Dict[
     work_dir = Path(generated_dir) / ".work" / job_id
     if (job["payload"] or {}).get("narrator_voice"):  # the voice the admin picked for this video
         options = {**options, "narrator_voice": job["payload"]["narrator_voice"]}
+    # The admin's Stop button marks the job 'cancelled'; every stage and every external tool checks for it
+    stopping.install(stopping.throttled(lambda: store.status(job_id) == "cancelled"))
+
+    def progress(p: Dict[str, Any]) -> None:
+        stopping.checkpoint()
+        store.set_progress(job_id, p)
+
     try:
+        stopping.checkpoint()  # stopped while it waited for this worker
         draw = render_script if "video_spec" in job["payload"] else render_package
-        result = draw(job["payload"], Path(generated_dir) / job["output_name"], work_dir, options,
-                      lambda p: store.set_progress(job_id, p))
+        result = draw(job["payload"], Path(generated_dir) / job["output_name"], work_dir, options, progress)
         store.set_progress(job_id, {"stage": "done", "scenes_done": result["scenes_total"], "scenes_total": result["scenes_total"]})
         store.finish(job_id, "succeeded", result=result)
         return "succeeded"
+    except stopping.RenderStopped:
+        store.set_progress(job_id, {**(store.get(job_id) or {}).get("progress", {}), "stage": "stopped"})
+        return "cancelled"  # the job row already says so (JobStore.stop)
     except Exception as exc:
+        if stopping.stopped():  # a tool killed by the stop can surface as any error
+            return "cancelled"
         store.finish(job_id, "failed", error=f"{exc.__class__.__name__}: {str(exc)[:1000]}")
         return "failed"
     finally:
+        stopping.install(None)
         shutil.rmtree(work_dir, ignore_errors=True)

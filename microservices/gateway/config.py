@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     roleplay_service_url: str = "http://127.0.0.1:8006"
     analytics_service_url: str = "http://127.0.0.1:8007"
     upstream_timeout: float = 300.0  # AI generation can take minutes
+    question_timeout: float = 900.0  # question generation asks the model in batches of 5, one after another
 
     # Same signing secret as the monolith (TRAINING_AUTH_SECRET or .auth_secret); used to
     # derive the service token for the monolith's /api/internal routes

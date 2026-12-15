@@ -125,11 +125,18 @@ class JobStore:
                          (status, json.dumps(result) if result else None, error, _now(), job_id))
 
     def cancel(self, job_id: str) -> bool:
-        """Only queued jobs can be cancelled; a running render finishes."""
+        """Stop a queued or running render (the admin's Stop button). A queued job never starts; a running
+        one sees the 'cancelled' status at its next check (stopping.py) and kills its tools. finish()
+        only updates running jobs, so a render that ends anyway cannot overwrite the cancellation."""
         with self._connect() as conn:
-            cur = conn.execute("UPDATE render_jobs SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'queued'",
-                               (_now(), job_id))
+            cur = conn.execute("UPDATE render_jobs SET status = 'cancelled', error = 'Stopped by an admin', finished_at = ? "
+                               "WHERE id = ? AND status IN ('queued', 'running')", (_now(), job_id))
             return cur.rowcount == 1
+
+    def status(self, job_id: str) -> Optional[str]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT status FROM render_jobs WHERE id = ?", (job_id,)).fetchone()
+            return row["status"] if row else None
 
     def requeue_interrupted(self, max_attempts: int = 3) -> int:
         """After a restart, jobs left 'running' were killed mid-render: retry them, up to max_attempts."""

@@ -41,7 +41,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_HEADERS}
         headers["Host"] = GATEWAY.netloc
-        conn = http.client.HTTPConnection(GATEWAY.hostname, GATEWAY.port or 80, timeout=600)
+        conn = http.client.HTTPConnection(GATEWAY.hostname, GATEWAY.port or 80, timeout=900)  # question generation can take up to ~15 minutes
         try:
             conn.request(self.command, self.path, body=body, headers=headers)
             res = conn.getresponse()

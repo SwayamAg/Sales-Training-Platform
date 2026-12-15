@@ -11,6 +11,8 @@ from typing import Iterable, List, Optional, Tuple
 
 import imageio_ffmpeg
 
+from . import stopping
+
 
 class MediaError(Exception):
     pass
@@ -21,8 +23,7 @@ def ffmpeg_exe() -> str:
 
 
 def _run(args: List[str], timeout: float = 300) -> subprocess.CompletedProcess:
-    result = subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", *args],
-                            capture_output=True, text=True, timeout=timeout)
+    result = stopping.run([ffmpeg_exe(), "-y", "-loglevel", "error", *args], text=True, timeout=timeout)
     if result.returncode != 0:
         raise MediaError(result.stderr.strip()[-500:] or f"ffmpeg exited with {result.returncode}")
     return result
@@ -62,41 +63,63 @@ def to_wav(source: Path, output: Path, rate: int = 44100) -> Path:
 
 def compose(video: Path, audio: Path, seconds: float, output: Path, fps: int,
             overlay: Optional[Iterable] = None, overlay_size: Tuple[int, int] = (0, 0),
-            at: Tuple[int, int] = (0, 0), timeout: float = 1800) -> Path:
+            at: Tuple[int, int] = (0, 0), timeout: float = 1800, captions: Optional[Path] = None) -> Path:
     """The video with `audio` as its soundtrack, cut to `seconds`, and, when given, a transparent
-    overlay streamed in as RGBA frames (PIL images) drawn at `at`. H.264 + AAC, so it plays anywhere.
+    overlay streamed in as RGBA frames (PIL images) drawn at `at` and an ASS captions file burned in
+    on top. H.264 + AAC, so it plays anywhere.
 
     The overlay frames go straight into ffmpeg's stdin: nothing is written per frame to disk."""
+    video, audio, output = Path(video).resolve(), Path(audio).resolve(), Path(output).resolve()
+    # ffmpeg runs in the captions' folder so the filter names the file without a Windows drive colon,
+    # which the filter syntax would read as an option separator
+    subs = f"ass={Path(captions).name}" if captions else ""
     args = [ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(video)]
     if overlay is not None:
         w, h = overlay_size
+        chain = f"[0:v][1:v]overlay=x={at[0]}:y={at[1]}:eof_action=pass" + (f",{subs}" if subs else "") + "[v]"
         args += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-framerate", str(fps), "-i", "-",
-                 "-i", str(audio), "-filter_complex", f"[0:v][1:v]overlay=x={at[0]}:y={at[1]}:eof_action=pass[v]",
-                 "-map", "[v]", "-map", "2:a"]
+                 "-i", str(audio), "-filter_complex", chain, "-map", "[v]", "-map", "2:a"]
+    elif subs:
+        args += ["-i", str(audio), "-filter_complex", f"[0:v]{subs}[v]", "-map", "[v]", "-map", "1:a"]
     else:
         args += ["-i", str(audio), "-map", "0:v", "-map", "1:a"]
     args += ["-t", f"{seconds:.3f}", "-r", str(fps), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
              "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(output)]
     with tempfile.TemporaryFile() as errors:  # a file, so a chatty ffmpeg can never block on a full pipe
         proc = subprocess.Popen(args, stdin=subprocess.PIPE if overlay is not None else subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=errors)
+                                stdout=subprocess.DEVNULL, stderr=errors,
+                                cwd=str(Path(captions).resolve().parent) if captions else None)
         try:
             if overlay is not None:
                 try:
-                    for frame in overlay:
+                    for n, frame in enumerate(overlay):
+                        if n % 30 == 0:
+                            stopping.checkpoint()  # the admin's Stop button
                         proc.stdin.write(frame.tobytes())
                 except (BrokenPipeError, OSError):
                     pass  # ffmpeg stopped early; its exit code and message say why
                 finally:
                     proc.stdin.close()
-            proc.wait(timeout=timeout)
+            stopping.wait(proc, timeout=timeout)
         except BaseException:
-            proc.kill()
+            stopping.kill_tree(proc)
             raise
         if proc.returncode != 0:
             errors.seek(0)
             message = errors.read().decode("utf-8", "replace").strip()[-500:]
             raise MediaError(message or f"ffmpeg exited with {proc.returncode}")
+    return output
+
+
+def burn_captions(video: Path, captions: Path, output: Path, timeout: float = 1800) -> Path:
+    """The video with an ASS captions file burned in (for a render with no narration track)."""
+    video, captions, output = Path(video).resolve(), Path(captions).resolve(), Path(output).resolve()
+    result = stopping.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(video), "-vf", f"ass={captions.name}",
+                           "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                           "-c:a", "copy", "-movflags", "+faststart", str(output)],
+                          text=True, timeout=timeout, cwd=str(captions.parent))
+    if result.returncode != 0:
+        raise MediaError(result.stderr.strip()[-500:] or f"ffmpeg exited with {result.returncode}")
     return output
 
 

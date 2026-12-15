@@ -76,9 +76,10 @@ export async function render(root, ctx) {
                   <div class="row" id="q-ch" role="group" aria-label="Channels for these questions"></div>
                   <span class="hint">The questions go into the question bank of each channel picked. Pick one or more.</span></div>
                 <div class="field span-2"><span class="label">Question types</span><div class="row">
-                  <label class="check"><input type="checkbox" class="q-type" value="MCQ" checked> Multiple choice</label>
+                  <label class="check is-required"><input type="checkbox" class="q-type" value="MCQ" checked disabled aria-describedby="q-type-hint"> Multiple choice</label>
                   <label class="check"><input type="checkbox" class="q-type" value="TrueFalse"> True / false</label>
-                  <label class="check"><input type="checkbox" class="q-type" value="Scenario"> Scenario-based</label></div></div>
+                  <label class="check is-required"><input type="checkbox" class="q-type" value="Scenario" checked disabled aria-describedby="q-type-hint"> Scenario-based</label></div>
+                  <span class="hint" id="q-type-hint">Multiple choice and scenario-based are always included. Add true / false if you want it too.</span></div>
               </div>
               <div class="field"><label for="q-notes">Instructions for AI <span class="muted">(optional)</span></label><textarea class="textarea" id="q-notes" rows="2"></textarea></div>
             </div>
@@ -236,7 +237,8 @@ async function generate(btn, root, ctx, doc, linked) {
   // Check everything before starting anything, so a form mistake never leaves half a generation running
   const policyId = wantV ? parseInt($('#v-policy')?.value || linked?.id || 0, 10) : 0;
   const vChans = pickedChannels('v-ch'), qChans = pickedChannels('q-ch');
-  const types = [...document.querySelectorAll('.q-type:checked')].map(c => c.value);
+  // Multiple choice and scenario-based are mandatory (their boxes are locked on); true/false is optional
+  const types = [...new Set(['MCQ', 'Scenario', ...[...document.querySelectorAll('.q-type:checked')].map(c => c.value)])];
   if (wantV && !policyId) { toast('Pick the product these videos are for. Upload its document first if it is not listed.', 'warn'); return; }
   if (wantV && !vChans.length) { toast('Choose at least one channel for the videos.', 'warn'); return; }
   if (wantQ && !qChans.length) { toast('Choose at least one channel for the questions.', 'warn'); return; }

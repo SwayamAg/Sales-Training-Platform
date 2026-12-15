@@ -99,6 +99,34 @@ async def render_video(asset_id: int, request: Request):
             "audio_status": "Processing", "job_id": job["job_id"]}
 
 
+@router.post("/api/assets/{asset_id}/stop-render")
+async def stop_render(asset_id: int, request: Request):
+    """Stop this video's render, queued or under way (the admin's Stop button). The script is kept;
+    Render video starts it again."""
+    await require_admin(request)
+    asset = (await call(ctx.ups.monolith, "GET", f"/api/internal/assets/{asset_id}", headers=ctx.ups.internal_headers())).json()
+    body = asset["body"] if isinstance(asset.get("body"), dict) else {}
+    job_ids = [body["render_job_id"]] if body.get("render_job_id") else []
+    for active in ("running", "queued"):  # and any other render still pending for this asset
+        jobs = (await call(ctx.ups.video, "GET", "/jobs", params={"asset_id": asset_id, "status": active})).json()
+        job_ids += [j["id"] for j in jobs if j["id"] not in job_ids]
+    stopped = 0
+    for job_id in job_ids:
+        response = await ctx.ups.video.post(f"/jobs/{job_id}/cancel")
+        if response.status_code == 200:
+            stopped += 1
+            ctx.links.mark_synced(job_id)
+    if not stopped:
+        raise HTTPException(status_code=409, detail="This video is not rendering, so there is nothing to stop.")
+    fields = {"render_status": "Not Rendered", "audio_status": "Not Rendered", "render_error": STOPPED_NOTE}
+    await call(ctx.ups.monolith, "PATCH", f"/api/internal/assets/{asset_id}/package", headers=ctx.ups.internal_headers(),
+               json={"fields": fields})
+    return {"ok": True, "stopped": stopped, **fields}
+
+
+STOPPED_NOTE = "Rendering was stopped by an admin."
+
+
 @router.get("/generated/{name}")
 async def generated_media(name: str, request: Request):
     """Rendered MP4s come from video-gen-service; anything else is still the monolith's."""
@@ -116,7 +144,7 @@ def _result_fields(job: Dict[str, Any]) -> Dict[str, Any]:
                 "render_error": None}  # clear the error of an earlier failed render
     if job["status"] == "failed":
         return {"render_status": "Preview Failed", "audio_status": "Not Rendered", "render_error": job.get("error")}
-    return {"render_status": "Not Rendered", "audio_status": "Not Rendered"}  # cancelled
+    return {"render_status": "Not Rendered", "audio_status": "Not Rendered", "render_error": STOPPED_NOTE}  # cancelled (Stop)
 
 
 async def sync_renders() -> int:

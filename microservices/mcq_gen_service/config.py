@@ -25,7 +25,14 @@ class Settings(BaseSettings):
 
     # LLM (Ollama local or cloud)
     llm_enabled: bool = True
-    llm_timeout: float = 90.0
+    # One call writes at most llm_batch_size questions: a 7B local model asked for 30 at once ran past
+    # the timeout and the context window, so most questions fell back to templates. Each call may wait
+    # behind a video-script call for the one local model, hence the long timeout.
+    llm_timeout: float = 300.0
+    llm_num_ctx: int = 8192  # passages (~3k tokens) + a batch's answer; Ollama's default would cut the prompt
+    llm_batch_size: int = 5
+    llm_budget_seconds: float = 480.0  # no new model call after this; templates top up the rest (worst case
+    # budget + one call's timeout, under the gateway's question_timeout and the v2 proxy's 900 s)
     ollama_mode: str = Field("local", validation_alias=AliasChoices("MCQ_OLLAMA_MODE", "TRAINING_OLLAMA_MODE"))
     ollama_model: str = Field("llama3.2", validation_alias=AliasChoices("MCQ_OLLAMA_MODEL", "TRAINING_OLLAMA_MODEL"))
     local_ollama_endpoint: str = Field(

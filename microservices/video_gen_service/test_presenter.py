@@ -172,12 +172,14 @@ def test_with_a_key_elevenlabs_is_the_only_voice_and_its_clips_are_cached(tmp_pa
     assert abs(probe_duration(again.track) - again.spec["project"]["duration"]) < 0.05
 
 
-def test_an_elevenlabs_failure_fails_the_job_instead_of_mixing_voices(tmp_path, monkeypatch):
+def test_an_elevenlabs_failure_narrates_the_whole_video_with_the_free_voice(tmp_path, monkeypatch):
+    # Out of credits partway: the video is not failed, and it does not mix voices either
     monkeypatch.setattr(elevenlabs, "synthesize", _fake_eleven([], fail=True))
     options = _options(tmp_path)
     Path(options["env_file"]).write_text("VIDEO_ELEVENLABS_API_KEY=k-123\n", encoding="utf-8")
-    with pytest.raises(elevenlabs.ElevenLabsError, match="quota"):
-        narration.narrate(_spec(), tmp_path / "w", options)
+    result = narration.narrate(_spec(), tmp_path / "w", options)
+    assert result.engine == "free" and [c["engine"] for c in result.clips] == ["silent", "silent"]
+    assert "quota" in result.fallback
 
 
 def test_without_a_key_the_free_engines_narrate(tmp_path, monkeypatch):

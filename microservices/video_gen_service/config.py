@@ -89,10 +89,16 @@ class Settings(BaseSettings):
     max_videos_per_module: int = 3
     max_videos: int = 10
     remedial_videos: int = 2  # of max_videos, kept for remedial videos on topics easy to get wrong
-    min_video_seconds: int = 30
-    max_video_seconds: int = 120
+    # A lesson, not a brochure summary: room to explain why, walk an example and recap (was 30-120 s)
+    min_video_seconds: int = 60
+    max_video_seconds: int = 180
+    default_video_seconds: int = 90
     words_per_second: float = 2.5  # the narrator's planned pace ('moderate')
     min_scene_seconds: float = 3.0
+    # Captions burned in by ffmpeg, one or two lines at a time, timed to the voice (captions.py).
+    # The size is in pixels on a 1080p frame; it scales with the video's height.
+    captions: bool = True
+    caption_font_size: int = 54
     # Review loop limits (step 7) and concurrency
     review_rounds: int = 3  # script attempts per video, counting the first
     replan_rounds: int = 1  # course-check re-plans per course

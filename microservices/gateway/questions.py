@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .config import settings
 from .context import ctx
 from .documents import ensure_document, policy_info
 from .identity import require_admin, user_headers
@@ -140,7 +141,8 @@ async def generate_batch(payload: GenerateBatch, request: Request):
         raise HTTPException(status_code=400, detail="Choose at least one channel")
     document_id, info = await ensure_document(payload.policy_id)
     # Generated once, for the first channel, then copied to the others (no extra model time)
-    generated = await call(ctx.ups.mcq, "POST", "/questions/generate", headers=user_headers(request, identity), json={
+    generated = await call(ctx.ups.mcq, "POST", "/questions/generate", headers=user_headers(request, identity),
+                           timeout=settings.question_timeout, json={
         "document_id": document_id, "channel": channels[0], "count": payload.count,
         "types": [t for t in payload.types if t in ("MCQ", "TrueFalse", "Scenario")] or ["MCQ"],
         "difficulty": payload.difficulty if payload.difficulty in ("Easy", "Medium", "Hard", "Mixed") else "Medium",

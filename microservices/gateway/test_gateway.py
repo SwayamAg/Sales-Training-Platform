@@ -360,6 +360,13 @@ def test_rerendering_a_legacy_slide_video_is_refused(ctx):
     assert "legacy slide engine" in res.json()["detail"]
 
 
+def test_stopping_a_video_that_is_not_rendering_is_refused(ctx):
+    """The Stop button needs a queued or running render; learners cannot stop renders at all."""
+    res = ctx["gw"].post("/api/assets/40/stop-render", headers=ctx["admin"])
+    assert res.status_code == 409 and "not rendering" in res.json()["detail"]
+    assert ctx["gw"].post("/api/assets/40/stop-render", headers=ctx["learner"]).status_code == 403
+
+
 # ── Upload with grounded auto-generation ─────────────────────────────────────
 def test_upload_generates_grounded_content_instead_of_hardcoded_chapters(ctx):
     gw, h = ctx["gw"], ctx["admin"]

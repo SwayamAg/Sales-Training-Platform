@@ -165,7 +165,7 @@ async def cancel_job(job_id: str):
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
     if not store.cancel(job_id):
-        raise HTTPException(status_code=409, detail=f"Only queued jobs can be cancelled; this one is {job['status']}.")
+        raise HTTPException(status_code=409, detail=f"Only queued or running renders can be stopped; this one is {job['status']}.")
     return store.get(job_id)
 
 

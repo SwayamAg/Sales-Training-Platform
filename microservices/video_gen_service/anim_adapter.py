@@ -18,11 +18,11 @@ What the conversion does:
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import stopping
 from .config import settings
 
 # The engine's built-in registry (vector-anim-engine/src/assets/registry)
@@ -76,12 +76,26 @@ ASSET_ALIASES = {
 POSITIONS = {"left": "center_left", "right": "center_right"}
 CLEAR_OF = {"bottom_right": "center_right", "bottom_left": "center_left"}  # where a corner's elements go instead
 FADE = 0.4  # seconds of cross-fade between scenes
+# Where a lifted bottom callout is centred, as a share of the height: its lower edge stays above the
+# two-line caption box (about the bottom 17% of the frame)
+LIFTED_BOTTOM_Y = 0.70
 ENGINE_POSITIONS = {"top", "top_left", "top_center", "top_right", "center_left", "center", "center_right",
                     "bottom_left", "bottom_center", "bottom_right"}
 TEXT_STYLES = {"title", "subtitle", "body", "caption", "label", "highlight"}
 LAYERS = {"illustration": 2, "metric": 3, "text": 4}
 EASING = {"fadeIn": "easeOut", "fadeOut": "easeIn", "move": "easeInOut", "scale": "spring", "counter": "easeOut",
           "pulse": "easeInOut", "highlight": "easeInOut"}
+
+
+# The engine's validator rejects the whole project over one long text (vector-anim-engine validator: TEXT_LIMIT)
+TEXT_LIMITS = {"title": 60, "subtitle": 120, "body": 300, "callout": 200}
+
+
+def _fit(text: str, limit: int) -> str:
+    """The text cut at a word boundary to at most `limit` characters, with an ellipsis when cut."""
+    if len(text) <= limit:
+        return text
+    return text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
 
 
 def _position(value: Any) -> str:
@@ -112,9 +126,9 @@ def _element(e: Dict[str, Any], assets: Dict[str, str], used: Dict[str, Dict[str
     if kind == "text":
         style = "title" if e.get("style") == "heading" else e.get("style") if e.get("style") in TEXT_STYLES else "body"
         text = str(e.get("text") or "")
-        if style == "title" and len(text) > 60:
+        if style == "title" and len(text) > TEXT_LIMITS["title"]:
             style = "subtitle"
-        return {**out, "type": "text", "text": text[:300], "style": style}
+        return {**out, "type": "text", "text": _fit(text, TEXT_LIMITS.get(style, 300)), "style": style}
     if kind == "icon":
         icon = assets.get(e.get("icon", ""), e.get("icon", ""))
         icon = ASSET_ALIASES.get(icon, icon)
@@ -129,6 +143,8 @@ def _element(e: Dict[str, Any], assets: Dict[str, str], used: Dict[str, Dict[str
     if kind in ("callout", "question", "timeline", "process", "calculation", "comparison", "chart", "progressBar", "shape", "customer", "policy", "shield", "money", "financialGap"):
         # Pass through full rich pedagogical element
         res = dict(e)
+        if kind == "callout" and isinstance(res.get("text"), str):
+            res["text"] = _fit(res["text"], TEXT_LIMITS["callout"])  # a longer callout fails the whole render
         res["position"] = _position(e.get("position", "center"))
         res["layer"] = e.get("layer", LAYERS.get(kind, 3))
         return res
@@ -136,13 +152,15 @@ def _element(e: Dict[str, Any], assets: Dict[str, str], used: Dict[str, Dict[str
 
 
 def to_engine_project(video: Dict[str, Any], captions: bool = True, align_transitions: bool = False,
-                      keep_clear: str = "") -> Dict[str, Any]:
+                      keep_clear: str = "", lift_bottom: bool = False) -> Dict[str, Any]:
     """Our video.json as a project the vector animation engine renders.
 
     The engine starts each scene a fade early (scene k at sum(durations) - k * fade), which slowly
     pulls the picture ahead of a narration track. align_transitions lengthens every faded scene by
     its fade, so scene k starts exactly where video.json puts it; the extra tail at the end is cut
-    off when the narration is added. keep_clear moves elements out of one corner (the presenter's)."""
+    off when the narration is added. keep_clear moves elements out of one corner (the presenter's).
+    lift_bottom raises 'bottom_center' elements so they stay clear of captions burned in afterwards
+    (captions.py), which sit along the bottom edge."""
     assets_used: Dict[str, Dict[str, str]] = {}
     narration = {s["id"]: s for s in video["narration"]["segments"]}
     segments = list(video["narration"]["segments"])
@@ -153,6 +171,9 @@ def to_engine_project(video: Dict[str, Any], captions: bool = True, align_transi
         for e in elements:
             if keep_clear and e["position"] == keep_clear:
                 e["position"] = CLEAR_OF.get(keep_clear, "center")
+            if lift_bottom and e["position"] == "bottom_center":
+                w, h = video["project"]["width"], video["project"]["height"]
+                e["position"] = {"x": round(w / 2), "y": round(h * LIFTED_BOTTOM_Y)}
         ids = {e["id"] for e in elements}
         animations = []
         for a in scene.get("animations", []):
@@ -221,12 +242,14 @@ def available() -> bool:
 
 
 def render(video: Dict[str, Any], out_mp4: Path, keep_project: Optional[Path] = None, timeout: float = 1800,
-           align_transitions: bool = False, keep_clear: str = "", captions: bool = True) -> Path:
+           align_transitions: bool = False, keep_clear: str = "", captions: bool = True,
+           lift_bottom: bool = False) -> Path:
     """Render a video.json to an MP4 with the engine. Writes the engine project next to the MP4 when asked."""
     npx = _find_npx()
     if not available() or not npx:
         raise RenderFailed(f"vector-anim-engine is not installed at {engine_dir()} (run npm install there)")
-    project = to_engine_project(video, captions=captions, align_transitions=align_transitions, keep_clear=keep_clear)
+    project = to_engine_project(video, captions=captions, align_transitions=align_transitions, keep_clear=keep_clear,
+                                lift_bottom=lift_bottom)
     out_mp4 = Path(out_mp4).resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="anim_") as tmp:
@@ -240,9 +263,10 @@ def render(video: Dict[str, Any], out_mp4: Path, keep_project: Optional[Path] = 
         # FUTURE: every render starts Node, ts-node and a fresh Remotion bundle (about a minute of the 3-4).
         # A long-running render server that bundles once (Remotion's renderMedia API), or Remotion Lambda
         # for parallel cloud renders, would cut that. node_dir above is a Windows-only path.
-        done = subprocess.run([npx, "ts-node", "scripts/render.ts", str(project_file), f"--out={out_mp4}"],
-                              cwd=str(engine_dir()), env=env, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout)
+        # stopping.run: the admin's Stop button kills the engine (and its Chrome) within a second
+        done = stopping.run([npx, "ts-node", "scripts/render.ts", str(project_file), f"--out={out_mp4}"],
+                            cwd=str(engine_dir()), env=env, text=True,
+                            encoding="utf-8", errors="replace", timeout=timeout)
         if done.returncode != 0 or not out_mp4.is_file():
             tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-8:])
             raise RenderFailed(f"the engine could not render {project['project']['id']}: {tail[:1500]}")

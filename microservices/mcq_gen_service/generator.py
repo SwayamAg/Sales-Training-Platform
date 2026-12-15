@@ -6,9 +6,11 @@ it never falls back to placeholder text (TO-Debug.md §2.2, junk "Option A is co
 import hashlib
 import random
 import re
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
+import time
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from . import llm
+from .config import settings
 from ..grounding.facts import Fact, chunks_by_fact_density, extract_facts
 from .questions import fingerprint, normalize_question
 from .retrieval import relevant_passages, tokenize
@@ -118,18 +120,22 @@ def _from_llm(raw: Dict[str, Any], wanted: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-async def llm_questions(req: GenerateRequest, title: str, passages: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
-    """Questions from the model that pass validation and the grounding check, and how many were rejected."""
+async def llm_questions(req: GenerateRequest, title: str, passages: List[Dict[str, Any]], count: Optional[int] = None,
+                        avoid: Sequence[str] = ()) -> Tuple[List[Dict[str, Any]], int]:
+    """One model call: up to `count` questions that pass validation and the grounding check, and how many
+    were rejected. `avoid` lists questions already written, so a later batch asks something new."""
+    count = count or req.count
     labelled = {f"P{i + 1}": p for i, p in enumerate(passages)}
     context = "\n\n".join(
         f'<passage id="{label}" page="{p["page_number"]}" section="{p.get("section_heading") or ""}">\n{p["content"]}\n</passage>'
         for label, p in labelled.items())
     prompt = (
         f"Policy: {title}\n\n{context}\n\n"
-        f"Write {req.count} assessment questions grounded in the passages above.\n"
+        f"Write {count} assessment questions grounded in the passages above.\n"
         f"Question types to mix: {', '.join(req.types)}. Difficulty: {req.difficulty}.\n"
         + (f"Focus topics: {', '.join(req.topics)}\n" if req.topics else "")
         + (f"<admin_instructions>{req.instructions}</admin_instructions>\n" if req.instructions.strip() else "")
+        + ("Already written (ask about something else):\n" + "\n".join(f"- {a[:120]}" for a in avoid) + "\n" if avoid else "")
         + "\nReturn a JSON array. Every object has: 'type' (one of " + ", ".join(req.types) + "), 'prompt', "
         "'topic', 'explanation' (why the answer is correct), 'source' (the passage id, e.g. \"P2\"), "
         "'quote' (a short verbatim phrase from that passage that proves the answer), plus per type:\n"
@@ -181,20 +187,37 @@ async def generate(req: GenerateRequest, meta: Dict[str, Any], chunks: List[Dict
     if req.engine in ("auto", "llm"):
         query = " ".join(req.topics + [req.instructions])
         passages = await relevant_passages(req.document_id, chunks, query, chunks_by_fact_density(chunks, facts))
-        try:
-            questions, rejected = await llm_questions(req, title, passages)
+        # Small batches, one after another (the local model serves one call at a time): each call stays
+        # well inside the timeout and context window, and a slow model costs time, not questions.
+        rejected, written, misses = 0, [], 0
+        deadline = time.monotonic() + settings.llm_budget_seconds
+        batches = -(-req.count // settings.llm_batch_size) + 2  # a couple of spare calls to replace rejects
+        for _ in range(batches):
+            want = min(settings.llm_batch_size, req.count - len(out))
+            if want <= 0 or time.monotonic() >= deadline:
+                break
+            try:
+                questions, dropped = await llm_questions(req, title, passages, want, written)
+            except llm.LLMUnavailable as exc:
+                if req.engine == "llm" and not out:
+                    raise
+                warnings.append(f"The AI service is unavailable ({exc}); questions were built from the document's own facts instead."
+                                if not out else f"The AI service stopped answering ({exc}); the rest were built from the document's own facts.")
+                break
+            rejected += dropped
+            before = len(out)
             for q in questions:
                 if len(out) < req.count:
                     accept(q)
-            if out:
-                engines.append("llm")
-            if rejected:
-                warnings.append(f"{rejected} AI-written question(s) were dropped because they could not be "
-                                "traced to the document or used figures not in it.")
-        except llm.LLMUnavailable as exc:
-            if req.engine == "llm":
-                raise
-            warnings.append(f"The AI service is unavailable ({exc}); questions were built from the document's own facts instead.")
+            written += [q["prompt"] for q in out[before:]]
+            misses = misses + 1 if len(out) == before else 0
+            if misses >= 2:  # the model keeps repeating itself or failing the checks
+                break
+        if out:
+            engines.append("llm")
+        if rejected:
+            warnings.append(f"{rejected} AI-written question(s) were dropped because they could not be "
+                            "traced to the document or used figures not in it.")
 
     if len(out) < req.count and req.engine in ("auto", "template"):
         before = len(out)

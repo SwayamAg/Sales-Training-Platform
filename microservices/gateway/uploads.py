@@ -33,7 +33,8 @@ async def auto_generate(policy_id: int, channel: str, headers: Dict[str, str]) -
     try:
         document_id, info = await ensure_document(policy_id)
         try:
-            made = (await call(ctx.ups.mcq, "POST", "/questions/generate", headers=headers, json={
+            made = (await call(ctx.ups.mcq, "POST", "/questions/generate", headers=headers,
+                               timeout=settings.question_timeout, json={
                 "document_id": document_id, "channel": channel, "count": settings.auto_questions,
                 "types": ["MCQ", "TrueFalse", "Scenario"], "difficulty": "Mixed", "engine": "auto",
                 "policy_id": policy_id, "policy_title": info["title"]})).json()

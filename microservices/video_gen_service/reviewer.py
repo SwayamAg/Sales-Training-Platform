@@ -47,6 +47,7 @@ def _squash(text: str) -> str:
 
 
 COPY_RUN = 12  # this many words in a row, copied from the document, is reading the brochure aloud
+EXAMPLE_RUN = 8  # this many words in a row from the prompt's style example is copying the example, not writing a lesson
 
 
 def _words(text: str) -> List[str]:
@@ -79,6 +80,8 @@ def auto_checks(video_json: Dict[str, Any], audio_json: Dict[str, Any], keywords
     all_narration = ""
     heard: Dict[str, str] = {}
     source_words = _shingles(source_text, COPY_RUN)
+    from .scriptwriter import EXAMPLE_NARRATION
+    example_words = _shingles(" ".join(EXAMPLE_NARRATION), EXAMPLE_RUN)
     for seg in audio_json["narration"]["segments"]:
         scene = scenes.get(seg["scene_id"], {})
         where = f"{seg['scene_id']}/{seg['id']}"
@@ -111,8 +114,13 @@ def auto_checks(video_json: Dict[str, Any], audio_json: Dict[str, Any], keywords
         copied = copied_run(text, source_words)
         if copied:
             found.append(issue("major", "voice", where, f"reads the brochure aloud: \"{copied}\" is copied word for word",
-                               "Explain it in your own words, as a sales coach talking to a salesperson; keep exact wording "
+                               "Explain it in your own words, as a lecturer teaching a salesperson; keep exact wording "
                                "only for names, keywords and figures."))
+        from_example = copied_run(text, example_words, EXAMPLE_RUN)
+        if from_example:
+            found.append(issue("major", "voice", where, f"copies the prompt's style example: \"{from_example}\"",
+                               "The example was a made-up plan, for style only. Write this scene about the video's own "
+                               "topic, with its own client and facts from the passages."))
         if META_TALK.search(text):
             found.append(issue("major", "clarity", where, "the narration talks about the script or its sources",
                                "Speak to the learner about the topic only."))

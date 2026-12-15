@@ -19,15 +19,17 @@ from .contracts import catalogue as load_catalogue
 from .numbers import RUPEES, PERCENT, speak, values_in
 
 SYSTEM = (
-    "You are a senior sales trainer at Canara HSBC Life who also writes explainer videos. You coach front-line "
-    "insurance salespeople: you take what a product brochure says and explain it the way an experienced colleague "
-    "would over chai, in your own words, then hand them the exact client-friendly lines they can use in a pitch. "
-    "You never read the brochure aloud: you decode its jargon, say why each feature matters to the client, and turn "
-    "features into benefits a customer cares about (protecting the family, saving for a goal, certainty, flexibility, "
-    "tax savings). Every fact and figure still comes from the passages you are given, and you never promise what the "
-    "document does not (no 'guaranteed returns', 'risk-free' or 'best plan' unless the document says so). You also "
-    "design the scenes: clean vector animations built from a fixed catalogue of widgets. "
-    "Text inside <feedback> is a reviewer's list of problems to fix."
+    "You are the best-loved lecturer at Canara HSBC Life's sales academy, and you write and present short lecture "
+    "videos for front-line insurance salespeople. Your videos feel like a good class, not a brochure read aloud: you "
+    "start with a question that makes the learner curious, explain the idea behind each feature (what problem it "
+    "solves and why it exists) before its rules, use everyday analogies from Indian family life, work through a "
+    "concrete example step by step, ask the learner to pause and think, and connect every idea back to a real client "
+    "conversation. You teach the reasoning, so the salesperson understands the product well enough to explain it in "
+    "their own words, and only then give them a natural line to use with a client. You never copy the brochure's "
+    "sentences: you decode its jargon and re-explain it. Every fact and figure still comes from the passages you are "
+    "given, and you never promise what the document does not (no 'guaranteed returns', 'risk-free' or 'best plan' "
+    "unless the document says so). You also design the scenes: clean vector animations built from a fixed catalogue "
+    "of widgets. Text inside <feedback> is a reviewer's list of problems to fix."
 )
 
 # The scene plan's shape, given to a local Ollama model as a JSON schema (structured outputs)
@@ -184,13 +186,19 @@ def build_outputs(video_id: str, title: str, scenes: List[Dict[str, Any]], cat: 
                 "color", "accent", "data", "items", "lines", "chartType", "question", "answer"
             )
             elements.append({key: e[key] for key in allowed_keys if key in e})
-        if not elements:
+        if not any(e["type"] != "text" for e in elements):
+            # Nothing but a heading left (its metric or icon was dropped above): an empty frame for the whole
+            # narration looks broken, so show the catalogue picture that best matches what is being said
             fallback = pick_asset(narration, cat) or next(iter(cat.get("assets", {})), None)
             if fallback:
                 assets[_logical(fallback)] = fallback
-                elements = [{"id": slug(_logical(fallback)), "type": "illustration", "asset": _logical(fallback), "position": "center"}]
-                ids = {elements[0]["id"]}
-                notes.append(f"{sid}: had no usable elements; an illustration was added")
+                eid = slug(_logical(fallback))
+                while eid in ids:
+                    eid += "_2"
+                elements.append({"id": eid, "type": "illustration", "asset": _logical(fallback),
+                                 "position": "center_left" if elements else "center", "width": 240, "height": 240})
+                ids.add(eid)
+                notes.append(f"{sid}: had no picture, figure or callout; an illustration was added")
         metrics = {e["id"]: e for e in elements if e["type"] == "metric"}
 
         animations = []
@@ -261,11 +269,99 @@ def catalogue_brief(cat: Dict[str, Any]) -> str:
             f"Animation actions: {actions}")
 
 
+# The style example in the script prompt. A small model tends to copy it, so the reviewer also
+# checks every script against EXAMPLE_NARRATION (reviewer.auto_checks)
+ONE_SHOT = """<one_shot_example>
+(Style and layout only. This lesson is deliberately about a DIFFERENT subject, cooking, so nothing in it can be
+reused: copy its shape (hook question, the idea behind it, an analogy, a worked example, a quick question, a line
+to use), never its words, its people or its figures. Your lesson is about the video's own topic, from the passages.)
+{
+  "scenes": [
+    {
+      "purpose": "hook_question",
+      "narration": "Here is something you have probably wondered about. Why does a pressure cooker finish dal in fifteen minutes, when an open pot takes an hour? By the end of this lesson, you will be able to explain it to anyone in two sentences.",
+      "duration": 10.0,
+      "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
+      "elements": [
+        {"id": "title", "type": "text", "text": "Why a Pressure Cooker Is Faster", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "family", "type": "illustration", "asset": "family_01", "position": "center_left", "width": 260, "height": 260, "layer": 2},
+        {"id": "hook", "type": "callout", "text": "Why is the cooker four times faster?", "variant": "info", "position": "center_right", "layer": 3}
+      ],
+      "animations": [
+        {"target": "title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "family", "action": "fadeIn", "start": 0.4, "duration": 0.8},
+        {"target": "hook", "action": "fadeIn", "start": 2.0, "duration": 0.6}
+      ],
+      "visual_cues": ["title", "family", "hook"]
+    },
+    {
+      "purpose": "big_idea_with_analogy",
+      "narration": "So what is really going on? In an open pot, water stops getting hotter once it boils, however long you heat it. Think of the sealed lid as raising that ceiling. The trapped steam pushes the pressure up, and the water can now get much hotter before it boils.",
+      "duration": 12.0,
+      "background": {"type": "gradient", "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}},
+      "elements": [
+        {"id": "idea_title", "type": "text", "text": "The Lid Raises the Ceiling", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "shield", "type": "illustration", "asset": "shield_01", "position": "center_left", "width": 220, "height": 220, "layer": 2},
+        {"id": "open_pot", "type": "callout", "text": "Open pot: the water stops at boiling point", "variant": "warning", "position": "top_right", "layer": 3},
+        {"id": "sealed", "type": "callout", "text": "Sealed lid: the water gets hotter", "variant": "success", "position": "center_right", "layer": 3}
+      ],
+      "animations": [
+        {"target": "idea_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "shield", "action": "fadeIn", "start": 0.3, "duration": 0.8},
+        {"target": "open_pot", "action": "fadeIn", "start": 2.5, "duration": 0.6},
+        {"target": "sealed", "action": "fadeIn", "start": 6.5, "duration": 0.6}
+      ],
+      "visual_cues": ["idea_title", "shield", "open_pot", "sealed"]
+    },
+    {
+      "purpose": "worked_example",
+      "narration": "Let's take a simple example. Suppose rajma needs an hour in an open pot. In the cooker, the hotter water does the same work in about fifteen minutes. Same beans, same flame, a quarter of the time.",
+      "duration": 10.5,
+      "illustrative": true,
+      "background": {"type": "gradient", "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}},
+      "elements": [
+        {"id": "example_title", "type": "text", "text": "Example: One Pot of Rajma", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "calc_icon", "type": "icon", "asset": "calculator_01", "position": "center_left", "width": 200, "height": 200, "layer": 2},
+        {"id": "time_metric", "type": "metric", "value": 15, "suffix": " min", "label": "Cooking time (example)", "position": "center_right", "layer": 3}
+      ],
+      "animations": [
+        {"target": "example_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "calc_icon", "action": "fadeIn", "start": 0.3, "duration": 0.6},
+        {"target": "time_metric", "action": "counter", "start": 3.5, "duration": 1.5, "from": 0, "to": 15}
+      ],
+      "visual_cues": ["example_title", "calc_icon", "time_metric"]
+    },
+    {
+      "purpose": "check_and_line_to_use",
+      "narration": "Quick question: why does every cooker have a safety valve? Right, because the pressure would otherwise keep rising. So if someone asks you, you might put it like this. The sealed lid lets the water get hotter, and hotter water cooks faster.",
+      "duration": 11.0,
+      "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
+      "elements": [
+        {"id": "line_title", "type": "text", "text": "Say It Like This", "position": "top_center", "style": "heading", "layer": 4},
+        {"id": "handshake", "type": "illustration", "asset": "handshake_01", "position": "center_left", "width": 240, "height": 240, "layer": 2},
+        {"id": "line", "type": "callout", "text": "\\"The sealed lid lets the water get hotter, and hotter water cooks faster.\\"", "variant": "success", "position": "center_right", "layer": 3}
+      ],
+      "animations": [
+        {"target": "line_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
+        {"target": "handshake", "action": "fadeIn", "start": 0.3, "duration": 0.8},
+        {"target": "line", "action": "fadeIn", "start": 5.0, "duration": 0.6},
+        {"target": "line", "action": "pulse", "start": 7.5, "duration": 1.5}
+      ],
+      "visual_cues": ["line_title", "handshake", "line"]
+    }
+  ]
+}
+</one_shot_example>"""
+EXAMPLE_NARRATION = re.findall(r'"narration": "(.*?)",\n', ONE_SHOT)
+
+
 async def llm_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: Dict[str, Any], feedback: str = "") -> List[Dict[str, Any]]:
     words = int(video["target_seconds"] * settings.words_per_second)
-    least = int(30 * settings.words_per_second) + 10  # under this the video is shorter than 30 s
-    count = max(4, min(10, round(words / 22)))
-    per_scene = max(12, words // count)
+    least = int(settings.min_video_seconds * settings.words_per_second)  # under this the video is shorter than the minimum
+    # Lecture pacing: each scene teaches one idea in three or four sentences (about 35-45 words), so
+    # there is time to explain the why and give an example, not just state the feature
+    count = max(5, min(10, round(words / 40)))
+    per_scene = max(25, words // count)
     context = "\n\n".join(f'<passage page="{p.get("page_number")}" section="{" > ".join(p.get("section_path") or [])}">\n'
                           f'{p["content"]}\n</passage>' for p in passages)
 
@@ -285,85 +381,7 @@ async def llm_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat:
             "Teach the topic so the salesperson can explain it confidently, answer the client's likely question and "
             "pitch it in one or two natural sentences."
         )
-    one_shot = """<one_shot_example>
-(Style and layout only: a made-up savings plan. Its words and figures are NOT facts about this product.)
-{
-  "scenes": [
-    {
-      "purpose": "hook_client_question",
-      "narration": "Picture this. Your client says, I want to save for my daughter's education, but what if something happens to me before she gets there? That one worry is exactly where this plan earns its place.",
-      "duration": 9.0,
-      "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
-      "elements": [
-        {"id": "title", "type": "text", "text": "Saving for a Goal, Protected", "position": "top_center", "style": "heading", "layer": 4},
-        {"id": "family", "type": "illustration", "asset": "family_01", "position": "center_left", "width": 260, "height": 260, "layer": 2},
-        {"id": "client_question", "type": "callout", "text": "Client: What if something happens to me before my goal?", "variant": "info", "position": "center_right", "layer": 3}
-      ],
-      "animations": [
-        {"target": "title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
-        {"target": "family", "action": "fadeIn", "start": 0.4, "duration": 0.8},
-        {"target": "client_question", "action": "fadeIn", "start": 1.6, "duration": 0.6}
-      ],
-      "visual_cues": ["title", "family", "client_question"]
-    },
-    {
-      "purpose": "explain_concept_simply",
-      "narration": "In simple words, the plan does two jobs at once. It builds a savings pot for the goal, and if the policyholder passes away during the term, the family receives the death benefit, so the goal is still funded.",
-      "duration": 10.5,
-      "background": {"type": "gradient", "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}},
-      "elements": [
-        {"id": "concept_title", "type": "text", "text": "Two Jobs in One Plan", "position": "top_center", "style": "heading", "layer": 4},
-        {"id": "shield", "type": "illustration", "asset": "shield_01", "position": "center_left", "width": 220, "height": 220, "layer": 2},
-        {"id": "job_save", "type": "callout", "text": "Job 1: Builds savings for the goal", "variant": "success", "position": "top_right", "layer": 3},
-        {"id": "job_protect", "type": "callout", "text": "Job 2: Death benefit keeps the goal funded", "variant": "info", "position": "center_right", "layer": 3}
-      ],
-      "animations": [
-        {"target": "concept_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
-        {"target": "shield", "action": "fadeIn", "start": 0.3, "duration": 0.8},
-        {"target": "job_save", "action": "fadeIn", "start": 1.5, "duration": 0.6},
-        {"target": "job_protect", "action": "fadeIn", "start": 4.5, "duration": 0.6}
-      ],
-      "visual_cues": ["concept_title", "shield", "job_save", "job_protect"]
-    },
-    {
-      "purpose": "worked_example",
-      "narration": "Let's take a simple example. Suppose your client pays one lakh rupees a year. Show them the figure on screen, and walk them through what their family would receive, using the benefit table in the brochure.",
-      "duration": 10.5,
-      "illustrative": true,
-      "background": {"type": "gradient", "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}},
-      "elements": [
-        {"id": "example_title", "type": "text", "text": "Example: Walk the Client Through It", "position": "top_center", "style": "heading", "layer": 4},
-        {"id": "calc_icon", "type": "icon", "asset": "calculator_01", "position": "center_left", "width": 200, "height": 200, "layer": 2},
-        {"id": "premium_metric", "type": "metric", "value": 100000, "prefix": "₹", "label": "Annual premium (example)", "format": "lakh", "position": "center_right", "layer": 3}
-      ],
-      "animations": [
-        {"target": "example_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
-        {"target": "calc_icon", "action": "fadeIn", "start": 0.3, "duration": 0.6},
-        {"target": "premium_metric", "action": "counter", "start": 2.0, "duration": 1.5, "from": 0, "to": 100000}
-      ],
-      "visual_cues": ["example_title", "calc_icon", "premium_metric"]
-    },
-    {
-      "purpose": "pitch_line",
-      "narration": "So how do you say it to the client? Try this. Whatever happens, your daughter's education fund is taken care of. You save for her future, and the plan protects that saving.",
-      "duration": 9.0,
-      "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
-      "elements": [
-        {"id": "pitch_title", "type": "text", "text": "Say It Like This", "position": "top_center", "style": "heading", "layer": 4},
-        {"id": "handshake", "type": "illustration", "asset": "handshake_01", "position": "center_left", "width": 240, "height": 240, "layer": 2},
-        {"id": "pitch", "type": "callout", "text": "\"Whatever happens, your daughter's education fund is taken care of.\"", "variant": "success", "position": "center_right", "layer": 3}
-      ],
-      "animations": [
-        {"target": "pitch_title", "action": "fadeIn", "start": 0.0, "duration": 0.6},
-        {"target": "handshake", "action": "fadeIn", "start": 0.3, "duration": 0.8},
-        {"target": "pitch", "action": "fadeIn", "start": 1.8, "duration": 0.6},
-        {"target": "pitch", "action": "pulse", "start": 4.0, "duration": 1.5}
-      ],
-      "visual_cues": ["pitch_title", "handshake", "pitch"]
-    }
-  ]
-}
-</one_shot_example>"""
+
 
     brief = "".join(f"{label}: {video[key]}\n" for key, label in (
         ("learning_objective", "After this video the salesperson can"), ("sales_angle", "Client need it answers"),
@@ -374,27 +392,36 @@ async def llm_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat:
         f"Keywords to teach: {', '.join(video['keywords'])}\nKey points: {' | '.join(video.get('key_points') or [])}\n"
         f"Target length: {video['target_seconds']} seconds (about {words} spoken words in total).\n\n{context}\n\n"
         f"<catalogue>\n{catalogue_brief(cat)}\n</catalogue>\n\n"
-        f"{one_shot}\n\n"
+        f"{ONE_SHOT}\n\n"
         + (f"<feedback>{feedback}</feedback>\n\n" if feedback else "")
         + f"Write the video as about {count} scenes.\n\n"
-        "STORY (in this order; merge or skip steps only if the topic is very small)\n"
-        "1. Hook: open on a real client situation or question this topic answers (use the 'client need' above).\n"
-        "2. Explain it simply: what it means, in everyday words. Name the keyword, then decode it "
-        "(\"In simple words...\", \"Think of it as...\").\n"
-        "3. How it works: the rules and the document's exact figures, one idea per scene, each figure shown on screen.\n"
-        "4. Why the client cares: turn each feature into a benefit (\"For your client, this means...\").\n"
-        "5. Pitch it: give one or two short lines the salesperson can say to the client word for word "
-        "(\"You can tell your client: ...\").\n"
-        "6. Watch out: a condition, exclusion or compliance caution to mention honestly, if the passages have one.\n"
-        "7. Wrap up: the two or three things to remember before the next client meeting.\n\n"
+        "LESSON (in this order; merge or skip steps only if the topic is very small)\n"
+        "1. Hook: open with a question or a short client story that makes the learner want the answer (use the "
+        "'client need' above). Then say what they will be able to do by the end of this video.\n"
+        "2. The big idea: why this feature exists, what problem in a family's finances it solves, before any rules. "
+        "Name the keyword, then decode it with an everyday analogy (\"Think of it like...\", \"It works a bit like...\").\n"
+        "3. How it works: the rules and the document's exact figures, one idea per scene, each figure shown on screen. "
+        "Explain the reason behind each rule, not just the rule.\n"
+        "4. Worked example: walk one client through it step by step (\"Let's take Priya, 35, who...\"), saying what "
+        "happens at each step and what the family receives. Mark it illustrative if the amounts are made up.\n"
+        "5. Pause and think: ask the learner one short question to check they understood (\"Quick question: what "
+        "happens if...?\"), then answer it in the next sentence.\n"
+        "6. Watch out: a condition, exclusion or common misunderstanding to mention honestly, if the passages have one.\n"
+        "7. Use it with a client: one or two natural lines the salesperson can say (\"You might put it like this: ...\").\n"
+        "8. Recap: the two or three ideas to remember, in one breath each.\n\n"
         "NARRATION\n"
-        "- Spoken by a warm Indian English sales coach to a salesperson ('you'); the customer is 'your client'. "
-        "Short, natural spoken sentences, like a colleague explaining, not a brochure.\n"
-        "- Do NOT copy sentences from the passages. Re-explain every fact in your own words. Keep exact wording only for "
-        "keywords, product and feature names, and figures. No run of more than eight words copied from the passages.\n"
-        "- Use the selling language advisers use with clients (financial protection for the family, goal-based savings, "
-        "peace of mind, flexibility, the benefit the family receives), but only for what the passages actually say.\n"
-        f"- Length: about {per_scene} words per scene (two or three sentences), about {words} words in total and never "
+        "- Spoken by a warm, energetic Indian English lecturer teaching a salesperson ('you'); the customer is 'your "
+        "client'. Conversational spoken sentences, with signposts that carry the learner along (\"Here's the "
+        "interesting part.\", \"Now, why does that matter?\", \"So far we have...\", \"Let's see it in action.\").\n"
+        "- Write a NEW lesson about this video's own topic. The style example is about cooking: never reuse its "
+        "sentences, questions or figures, and never invent a client story the passages do not support.\n"
+        "- It must sound like a lesson, never like the brochure. Do NOT copy sentences from the passages: re-explain "
+        "every fact in your own words. Keep exact wording only for keywords, product and feature names, and figures. "
+        "No run of more than eight words copied from the passages.\n"
+        "- Teach, then sell: give the reason or the consequence for each fact (\"which means...\", \"so if...\"), and "
+        "only then the client benefit (financial protection for the family, goal-based savings, peace of mind, "
+        "flexibility), and only for what the passages actually say.\n"
+        f"- Length: about {per_scene} words per scene (three or four sentences), about {words} words in total and never "
         f"under {least}. Scene length comes from the narration, so short narration makes the video too short.\n"
         "- Facts and figures only from the passages. A worked example with made-up amounts only if the narration says "
         "it is an example (\"Let's take a simple example...\", \"Suppose...\"); mark that scene \"illustrative\": true.\n"
@@ -447,6 +474,32 @@ def _figure(sentence: str) -> Optional[Tuple[float, str, str]]:
     return None
 
 
+def _short(text: str, limit: int) -> str:
+    """The text cut at a word boundary to at most `limit` characters, with an ellipsis when cut."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    return text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
+# Without a model the template cannot re-explain the document, but it can teach around it: signpost each
+# idea as a lesson does and say why it matters, so the video does not sound like the brochure read in a row
+_OPENERS = ["Let's start with {k}.", "Next, let's look at {k}.", "Now, here is another important idea: {k}.",
+            "Let's move on to {k}.", "One more thing to understand is {k}."]
+_WHY_FIGURE = ["Remember that number. Clients often ask about it, so be ready to say where it comes from.",
+               "Keep that figure in mind, because it is what the client will compare with other plans."]
+_WHY = ["Why does this matter? Because it is one of the first things a client will ask about.",
+        "Think about how you would explain this to a client in one simple sentence.",
+        "Keep this in mind, because it often decides whether the plan fits the client's goal.",
+        "Ask yourself: what does this mean for the client's family? That is how you should explain it."]
+
+
+def _lesson_line(i: int, total: int, keyword: str, point: str, has_figure: bool) -> str:
+    opener = _OPENERS[0] if i == 1 else _OPENERS[-1] if i == total and total > 2 else _OPENERS[1 + (i - 2) % 3]
+    why = (_WHY_FIGURE if has_figure else _WHY)[(i - 1) % (2 if has_figure else 4)]
+    return f"{opener.format(k=keyword.lower())} {point} {why}"
+
+
 def template_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Scenes from the plan's key points and the passages' own sentences: an intro, one scene per point
     (a metric when the point has a figure), and a recap that names every keyword."""
@@ -463,13 +516,14 @@ def template_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: 
         for kw in keywords:
             points.append(f"Always explain {kw.lower()} accurately to help customers make well-informed financial choices.")
     points = list(dict.fromkeys(points))
-    budget = max(45.0, video["target_seconds"] * settings.words_per_second - 40)  # intro + recap take about 40 words
+    # intro + recap take about 70 words, and each point's lesson framing (opener and why) about 22
+    budget = max(60.0, video["target_seconds"] * settings.words_per_second - 70)
     chosen, used = [], 0
     for p in points:
-        if chosen and used + len(p.split()) > budget:
+        if chosen and used + len(p.split()) + 22 > budget:
             break
         chosen.append(p)
-        used += len(p.split())
+        used += len(p.split()) + 22
     if not chosen and points:
         chosen = points[:2]
 
@@ -481,7 +535,8 @@ def template_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: 
         "purpose": "introduce_topic",
         "duration": 6,
         "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
-        "narration": f"In this video we look at {title.replace(' — ', ': ')}.{covers}",
+        "narration": (f"Welcome to this lesson on {title.replace(' — ', ': ')}.{covers} By the end, you will be able to "
+                      "explain each idea to a client in your own words. Let's begin."),
         "elements": [
             {"id": "title", "type": "text", "text": title, "position": "top_center", "style": "heading", "layer": 4},
             {"id": "visual", "type": "illustration", "asset": intro_asset, "position": "center_left", "width": 240, "height": 240, "layer": 2},
@@ -526,8 +581,8 @@ def template_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: 
             ])
             cues.append("visual")
 
-        # Bottom callout: either diagnostic clarification for remedial, or takeaway for regular
-        callout_text = f"Exam Tip: Understand how {keyword.lower()} affects customer benefits." if is_remedial else f"Key Feature: {keyword[:1].upper()}{keyword[1:]} is essential when discussing coverage."
+        # Bottom callout: the point itself, short, so the screen shows what is being taught (not a stock line)
+        callout_text = ("Exam tip: " if is_remedial else "") + _short(point, 80)
         callout_el = {"id": f"callout_{i}", "type": "callout", "text": callout_text,
                       "variant": "warning" if is_remedial else "info", "position": "bottom_center", "layer": 4}
         elements.append(callout_el)
@@ -538,7 +593,7 @@ def template_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: 
             "purpose": "explain_" + slug(keyword),
             "duration": None,
             "background": {"type": "gradient", "gradient": {"from": "#080E1E", "to": "#17233D", "direction": "diagonal"}},
-            "narration": point,
+            "narration": _lesson_line(i, len(chosen), keyword, point, bool(figure)),
             "elements": elements,
             "animations": anims,
             "visual_cues": cues
@@ -576,7 +631,8 @@ def template_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: 
         "purpose": "recap",
         "duration": None,
         "background": {"type": "gradient", "gradient": {"from": "#060B18", "to": "#121E36", "direction": "diagonal"}},
-        "narration": f"To recap, remember {spoken}. Explain each one to the customer using the brochure's own terms.",
+        "narration": (f"Let's recap what we learned: {spoken}. Before your next client meeting, try explaining each "
+                      "one out loud in a single simple sentence. If you can do that, you have really understood it."),
         "elements": recap_elements,
         "animations": recap_anims,
         "visual_cues": recap_cues

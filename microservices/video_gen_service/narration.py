@@ -1,8 +1,9 @@
 """Narration for a script render: one speech clip per narration segment, fitted to the video's timeline.
 
 Engine choice is made per job: when an ElevenLabs key is set (checked on every run) ElevenLabs is the
-only voice, and a failure fails the job rather than mixing voices; with no key the free engines
-(edge-tts, then Windows SAPI, then silence) narrate instead.
+only voice; with no key the free engines (edge-tts, then Windows SAPI, then silence) narrate instead.
+If ElevenLabs refuses partway (credits used up, key revoked), the whole video is narrated again with
+the free engines, so a video never mixes two voices and never fails for want of credits.
 
 Clips are cached by a hash of the text, engine, voice and settings, so re-rendering an unchanged
 video spends no ElevenLabs credits. A scene is lengthened (never cut, never sped up) when its
@@ -37,6 +38,7 @@ class Narration:
     engine: str  # elevenlabs | free
     voice: str
     retimed: List[str] = field(default_factory=list)  # ids of segments made longer
+    fallback: str = ""  # why ElevenLabs was set aside for the free voice ('' when it was not)
 
 
 def _clean(text: str) -> str:
@@ -145,14 +147,28 @@ def narrate(spec: Dict[str, Any], work_dir: Path, options: Dict[str, Any],
         make = lambda i, text: _free_clip(text, i, options, work_dir, cache)  # noqa: E731
         engine, workers = "free", 4
 
-    progress({"stage": "narrating", "scenes_done": 0, "scenes_total": total})
     texts = [_clean(s.get("text", "")) for s in segments]
-    results: List[Optional[tuple]] = [None] * total
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(make, i, text): i for i, text in enumerate(texts) if text}
-        for done, (future, i) in enumerate(futures.items(), start=1):
-            results[i] = future.result()  # an ElevenLabs error propagates and fails the job
-            progress({"stage": "narrating", "scenes_done": done, "scenes_total": total})
+
+    def speak_all(make_clip, n_workers) -> List[Optional[tuple]]:
+        progress({"stage": "narrating", "scenes_done": 0, "scenes_total": total})
+        out: List[Optional[tuple]] = [None] * total
+        with ThreadPoolExecutor(max_workers=n_workers) as pool:
+            futures = {pool.submit(make_clip, i, text): i for i, text in enumerate(texts) if text}
+            for done, (future, i) in enumerate(futures.items(), start=1):
+                out[i] = future.result()
+                progress({"stage": "narrating", "scenes_done": done, "scenes_total": total})
+        return out
+
+    fallback = ""
+    try:
+        results = speak_all(make, workers)
+    except elevenlabs.ElevenLabsError as exc:
+        if engine != "elevenlabs":
+            raise
+        # One voice per video: start again with the free voice for every scene (clips already made stay cached)
+        fallback = f"ElevenLabs was not used: {exc}"
+        voice, engine = options.get("narrator_voice", "indian"), "free"
+        results = speak_all(lambda i, text: _free_clip(text, i, options, work_dir, cache), 4)
 
     clips = []
     for i, (seg, text) in enumerate(zip(segments, texts)):
@@ -168,4 +184,5 @@ def narrate(spec: Dict[str, Any], work_dir: Path, options: Dict[str, Any],
     for clip, seg in zip(clips, fitted["narration"]["segments"]):
         clip["start"], clip["slot"] = seg["start"], seg["duration"]
     track = build_track([c for c in clips if c["wav"]], fitted["project"]["duration"], work_dir / "narration.wav")
-    return Narration(spec=fitted, track=track, clips=clips, engine=engine, voice=voice, retimed=retimed)
+    return Narration(spec=fitted, track=track, clips=clips, engine=engine, voice=voice, retimed=retimed,
+                     fallback=fallback)

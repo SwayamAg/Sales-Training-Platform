@@ -111,7 +111,7 @@ function openProduct(id, after) {
       ${p.summary ? `<p class="prose">${esc(p.summary)}</p>` : ''}
       <dl class="kv mt-16"><dt>Product type</dt><dd>${esc(p.product_type || '—')}</dd><dt>Category</dt><dd>${esc(p.category || '—')}</dd>
         <dt>Channels</dt><dd>${esc(p.channel || 'HSBC')}</dd><dt>Target customer</dt><dd>${targetList(p.target_customer)}</dd></dl>
-      <h3 class="strong mt-24" style="font-size:15px">Modules (${pv.length})</h3>
+      <div class="row between mt-24"><h3 class="strong" style="font-size:15px">Modules (${pv.length})</h3>${pv.filter(v => videoState(v) === 'rendering').length > 1 ? `<button class="btn btn-sm btn-danger" data-act="stop-all">${icon('x', 14)}Stop all ${pv.filter(v => videoState(v) === 'rendering').length} renders</button>` : ''}</div>
       ${pv.length ? `<ul class="list mt-8" style="border:1px solid var(--line);border-radius:var(--r-section)">${pv.map((v, i) => {
         const b = videoBody(v), s = videoState(v);
         return `<li style="align-items:flex-start;flex-direction:column;gap:10px">
@@ -119,7 +119,7 @@ function openProduct(id, after) {
             <div class="meta">${esc(v.chapter || '')}${b.duration_seconds ? ` · ${Math.round(b.duration_seconds / 6) / 10} min` : ''}</div></div>${s === 'rendering' ? tag('Rendering', 'info') : status(v.status === 'Approved' ? 'Approved' : 'Needs Review')}</div>
           ${s === 'ready' ? `<details style="width:100%"><summary class="btn btn-sm" style="list-style:none">${icon('play', 14)}Preview video</summary><div class="player mt-8"><video controls preload="none" src="${esc(b.preview_video_url)}"></video></div></details>`
             : s === 'rendering' ? `<div class="callout" style="width:100%">The video is rendering. This takes a few minutes per video; this page updates when it is ready.</div>`
-            : s === 'unrendered' ? `<div class="callout warn" style="width:100%">The script is ready but the video has not been rendered yet. Render it so learners can watch this module.</div>`
+            : s === 'unrendered' ? `<div class="callout warn" style="width:100%">${b.render_error && /stopped/i.test(b.render_error) ? 'Rendering was stopped. The script is kept; render it again when you are ready.' : 'The script is ready but the video has not been rendered yet. Render it so learners can watch this module.'}</div>`
             : `<div class="callout bad" style="width:100%"><div>${b.render_status === 'Preview Failed' ? 'The video render failed.' : 'The video file is missing.'} Learners cannot watch this module until it is rendered again.${b.render_error ? `<div class="tiny mt-8" style="opacity:.85">${esc(b.render_error)}</div>` : ''}</div></div>`}
           <details style="width:100%"><summary class="small strong" style="cursor:pointer;color:var(--blue)">Script and notes</summary>
             <div class="mt-8 small">${b.learning_objective ? `<p><span class="strong">Objective:</span> ${esc(b.learning_objective)}</p>` : ''}
@@ -127,6 +127,7 @@ function openProduct(id, after) {
             ${b.full_script ? `<div class="mt-8" style="max-height:280px;overflow:auto;padding:12px;background:var(--sunken);border-radius:var(--r-control)">${md(b.full_script)}</div>` : ''}</div></details>
           <div class="row">
             ${v.status !== 'Approved' ? `<button class="btn btn-sm btn-primary" data-act="approve" data-v="${v.id}">${icon('check', 14)}Approve</button>` : ''}
+            ${s === 'rendering' ? `<button class="btn btn-sm btn-danger" data-act="stop" data-v="${v.id}">${icon('x', 14)}Stop render</button>` : ''}
             ${s === 'missing' || s === 'unrendered' ? `<button class="btn btn-sm" data-act="render" data-v="${v.id}">${icon('refresh', 14)}${s === 'unrendered' ? 'Render video' : 'Re-render'}</button>` : ''}
             <button class="btn btn-sm" data-act="assign-v" data-v="${v.id}">Assign this module</button>
             <button class="btn btn-sm btn-danger" data-act="del-v" data-v="${v.id}">Delete</button>
@@ -138,10 +139,12 @@ function openProduct(id, after) {
     foot: `<button class="btn" data-close>Close</button>${pending().length ? `<button class="btn btn-primary" data-act="approve-all">Approve all ${pending().length} modules</button>` : ''}`,
     onClose: after });
   const redraw = async () => { await loadData(); if (h.el.isConnected) h.el.querySelector('.drawer-body').innerHTML = draw(); };
-  // While one of its videos renders, refresh the drawer so the player appears when the render finishes
+  // While one of its videos renders, refresh the drawer so the player appears when the render finishes.
+  // A refresh replaces the drawer's HTML, so it waits while the admin has a preview open: it would close the player mid-play.
+  const previewOpen = () => !!h.el.querySelector('.drawer-body details[open] video');
   const watch = () => setTimeout(async () => {
     if (!h.el.isConnected) return;
-    if (videoPackages().some(v => v.policy_id === id && videoState(v) === 'rendering')) await redraw();
+    if (!previewOpen() && videoPackages().some(v => v.policy_id === id && videoState(v) === 'rendering')) await redraw();
     watch();
   }, 6000);
   watch();
@@ -149,6 +152,17 @@ function openProduct(id, after) {
     approve: async (b) => { await busy(b, () => api(`/assets/${b.dataset.v}/approve`, { method: 'POST' })); toast('Module approved', 'good'); await redraw(); },
     'approve-all': async (b) => { await busy(b, () => Promise.all(pending().map(v => api(`/assets/${v.id}/approve`, { method: 'POST' })))); toast('All modules approved', 'good'); b.remove(); await redraw(); },
     render: async (b) => { await busy(b, () => api(`/assets/${b.dataset.v}/render-video`, { method: 'POST' })); toast('Video render started. It takes a few minutes; the list updates when it is ready.', 'good'); await redraw(); },
+    stop: async (b) => {
+      if (!(await confirmBox({ title: 'Stop this render?', text: 'The script is kept. Render video starts it again from the beginning.', ok: 'Stop render', danger: true }))) return;
+      await busy(b, () => api(`/assets/${b.dataset.v}/stop-render`, { method: 'POST' })); toast('Render stopped', 'good'); await redraw();
+    },
+    'stop-all': async (b) => {
+      const ids = videoPackages().filter(v => v.policy_id === id && videoState(v) === 'rendering').map(v => v.id);
+      if (!(await confirmBox({ title: `Stop all ${ids.length} renders?`, text: 'The scripts are kept. Render video starts each one again from the beginning.', ok: 'Stop all', danger: true }))) return;
+      const done = await busy(b, () => Promise.allSettled(ids.map(v => api(`/assets/${v}/stop-render`, { method: 'POST' }))));
+      const ok = (done || []).filter(r => r.status === 'fulfilled').length;
+      toast(ok === ids.length ? `${ok} renders stopped` : `${ok} of ${ids.length} renders stopped; the others had already finished`, ok ? 'good' : 'warn'); await redraw();
+    },
     'del-v': async (b) => {
       if (!(await confirmBox({ title: 'Delete this module?', text: 'Learners lose access to it. This cannot be undone.', ok: 'Delete module', danger: true }))) return;
       await busy(b, () => api(`/assets/${b.dataset.v}`, { method: 'DELETE' })); toast('Module deleted', 'good'); await redraw();
