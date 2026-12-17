@@ -43,6 +43,10 @@ class Links:
             conn.execute("CREATE TABLE IF NOT EXISTS policy_documents (policy_id INTEGER PRIMARY KEY, document_id TEXT NOT NULL, linked_at TEXT NOT NULL)")
             conn.execute("CREATE TABLE IF NOT EXISTS render_writebacks (job_id TEXT PRIMARY KEY, asset_id INTEGER NOT NULL, synced INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)")
             conn.execute("CREATE TABLE IF NOT EXISTS generation_runs (policy_id INTEGER PRIMARY KEY, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)")
+            # remedial_lessons: one learner's personal revision lesson for one test attempt (assessment-engine
+            # attempt id): the lesson text (JSON) and the video-gen-service render job making its video.
+            conn.execute("CREATE TABLE IF NOT EXISTS remedial_lessons (attempt_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, "
+                         "job_id TEXT, output_name TEXT, lesson TEXT NOT NULL, created_at TEXT NOT NULL)")
 
     # policy -> pdf-service document
     def document_for(self, policy_id: int) -> Optional[str]:
@@ -100,3 +104,19 @@ class Links:
                 self.set_auto_run(policy_id, "failed", detail)
                 n += 1
         return n
+
+    # attempt -> personal remedial lesson
+    def remedial(self, attempt_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT attempt_id, user_id, job_id, output_name, lesson, created_at FROM remedial_lessons "
+                               "WHERE attempt_id = ?", (attempt_id,)).fetchone()
+        if not row:
+            return None
+        return {"attempt_id": row[0], "user_id": row[1], "job_id": row[2], "output_name": row[3],
+                "lesson": json.loads(row[4]), "created_at": row[5]}
+
+    def save_remedial(self, attempt_id: int, user_id: int, job_id: Optional[str], output_name: Optional[str],
+                      lesson: Dict[str, Any]) -> None:
+        with self._connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO remedial_lessons (attempt_id, user_id, job_id, output_name, lesson, created_at) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (attempt_id, user_id, job_id, output_name, json.dumps(lesson), _now()))

@@ -3,11 +3,11 @@ import { S, api, esc, icon, status, channels, allQuestions, actions, drawer, con
 
 const PAGE = 40;
 const STATUSES = [['Needs Review', 'Pending review'], ['Approved', 'Approved'], ['Rejected', 'Rejected'], ['All', 'All']];
-export const TYPE_LABEL = { MCQ: 'MCQ', TrueFalse: 'True/False', Scenario: 'Scenario' };
+export const TYPE_LABEL = { MCQ: 'MCQ', TrueFalse: 'True/False', FillBlank: 'Fill in the blank', Scenario: 'Scenario' };
 const f = window.__v2qb ||= { status: 'Needs Review', ch: 'All', policy: 'All', type: 'All', q: '', limit: PAGE, sel: new Set() };
 
 const statusOf = (q) => (q.review_status === 'Approved' || q.review_status === 'Rejected') ? q.review_status : 'Needs Review';
-const typeOf = (q) => q.format === 'TrueFalse' ? 'TrueFalse' : ((q.question_type || q.type) === 'MCQ' ? 'MCQ' : 'Scenario');
+const typeOf = (q) => { const t = q.question_type || q.type; return q.format === 'TrueFalse' ? 'TrueFalse' : t === 'MCQ' ? 'MCQ' : t === 'FillBlank' ? 'FillBlank' : 'Scenario'; };
 
 export function bankQuestions() {
   const pol = Object.fromEntries(S.data.policies.map(p => [p.id, p]));
@@ -88,10 +88,15 @@ export async function render(root, ctx) {
 
   function drawSel() {
     const n = f.sel.size;
+    // Only offer a status the selection does not already have: no "Reject all" on rejected questions
+    const statusBy = Object.fromEntries(bankQuestions().map(q => [q.qid, q._status]));
+    const toApprove = [...f.sel].filter(id => statusBy[id] !== 'Approved').length;
+    const toReject = [...f.sel].filter(id => statusBy[id] !== 'Rejected').length;
+    const label = (verb, k) => `${verb}${k === 1 ? '' : k === n ? ` all ${k}` : ` ${k}`}`;
     root.querySelector('#qb-sel').innerHTML = n ? `<div class="selbar" role="region" aria-label="Selected questions">
       <span class="small"><b>${n}</b> selected</span>
-      <button class="btn btn-sm btn-primary" data-act="bulk" data-s="Approved">${icon('check', 14)}Approve ${n === 1 ? '' : `all ${n}`}</button>
-      <button class="btn btn-sm" data-act="bulk" data-s="Rejected">${icon('x', 14)}Reject ${n === 1 ? '' : `all ${n}`}</button>
+      ${toApprove ? `<button class="btn btn-sm btn-primary" data-act="bulk" data-s="Approved">${icon('check', 14)}${label('Approve', toApprove)}</button>` : ''}
+      ${toReject ? `<button class="btn btn-sm" data-act="bulk" data-s="Rejected">${icon('x', 14)}${label('Reject', toReject)}</button>` : ''}
       <select class="select" id="qb-move" aria-label="Change channel"><option value="">Change channel…</option>${channels().map(c => `<option>${esc(c)}</option>`).join('')}</select>
       <button class="btn btn-sm btn-danger" data-act="bulk-del">${icon('trash', 14)}Delete</button>
       <button class="btn btn-sm btn-icon" data-act="clear" aria-label="Clear selection" title="Clear selection">${icon('x', 14)}</button></div>` : '';
@@ -113,7 +118,8 @@ export async function render(root, ctx) {
     more: () => { f.limit += PAGE; drawList(); },
     approve: (b) => review([b.dataset.q], 'Approved', b),
     reject: (b) => review([b.dataset.q], 'Rejected', b),
-    bulk: (b) => review([...f.sel], b.dataset.s, b),
+    bulk: (b) => { const statusBy = Object.fromEntries(bankQuestions().map(q => [q.qid, q._status]));
+      review([...f.sel].filter(id => statusBy[id] !== b.dataset.s), b.dataset.s, b); },
     clear: () => { f.sel.clear(); drawList(); },
     'bulk-del': async (b) => {
       const qids = [...f.sel];
@@ -130,7 +136,9 @@ function item(q) {
   const on = f.sel.has(q.qid);
   const correct = String(q.answer || q.correct_answer || '').trim().toLowerCase();
   const marks = q.marks || (q._type === 'Scenario' ? 2 : 1);
-  const body = q._type === 'Scenario'
+  const body = q._type === 'FillBlank'
+    ? `<p class="qwhy"><span class="strong" style="color:var(--ink-2)">Answer:</span> ${esc(q.answer || '')}</p>`
+    : q._type === 'Scenario'
     ? `${q.ideal_answer || q.answer ? `<p class="qwhy"><span class="strong" style="color:var(--ink-2)">Ideal answer:</span> ${esc(q.ideal_answer || q.answer)}</p>` : ''}
        ${(q.rubric || []).length ? `<div class="row mt-8" style="gap:4px">${q.rubric.map(r => `<span class="chip">${esc(r)}</span>`).join('')}</div>` : ''}`
     : `<ol class="qopts">${(q.options || []).map((o, i) => { const ok = String(o).trim().toLowerCase() === correct;
@@ -154,7 +162,7 @@ function item(q) {
 }
 
 function editQuestion(q, after) {
-  const choice = q._type !== 'Scenario';
+  const blank = q._type === 'FillBlank', choice = q._type !== 'Scenario' && !blank;
   const correct = String(q.answer || '').trim().toLowerCase();
   const h = drawer({
     title: 'Edit question', sub: `${TYPE_LABEL[q._type]} · ${esc(q._product)}`,
@@ -163,6 +171,7 @@ function editQuestion(q, after) {
       ${choice ? `<div class="field"><span class="label">Options</span><p class="small muted" style="margin:0 0 8px">Select the correct option.</p>
         ${(q.options || []).map((o, i) => `<label class="row" style="margin-bottom:6px"><input type="radio" name="qe-correct" value="${i}" ${String(o).trim().toLowerCase() === correct ? 'checked' : ''} aria-label="Option ${String.fromCharCode(65 + i)} is correct" style="accent-color:var(--green)">
           <input class="input qe-opt grow" value="${esc(o)}" ${q._type === 'TrueFalse' ? 'readonly' : ''} aria-label="Option ${String.fromCharCode(65 + i)}"></label>`).join('')}</div>`
+      : blank ? `<div class="field"><label for="qe-blank">Missing word or figure</label><input class="input" id="qe-blank" value="${esc(q.answer || '')}"><p class="small muted">The question must contain one blank written as _____.</p></div>`
       : `<div class="field"><label for="qe-ideal">Ideal answer</label><textarea class="textarea" id="qe-ideal" rows="3">${esc(q.ideal_answer || q.answer || '')}</textarea></div>
          <div class="field"><label for="qe-rubric">Keywords</label><input class="input" id="qe-rubric" value="${esc((q.rubric || []).join(', '))}"><p class="small muted">Separate keywords with commas.</p></div>`}
       <div class="field"><label for="qe-exp">Explanation</label><textarea class="textarea" id="qe-exp" rows="2">${esc(q.explanation || '')}</textarea></div>
@@ -184,6 +193,10 @@ function editQuestion(q, after) {
       if (!picked) { toast('Select the correct option.', 'warn'); return; }
       ch.options = opts.map(i => i.value.trim()).filter(Boolean);
       ch.answer = opts[Number(picked.value)].value.trim();
+    } else if (blank) {
+      ch.answer = $h('#qe-blank').value.trim();
+      if (!ch.answer) { toast('Enter the missing word or figure.', 'warn'); return; }
+      if ((ch.prompt.match(/_{3,}/g) || []).length !== 1) { toast('The question needs exactly one blank (_____).', 'warn'); return; }
     } else {
       ch.ideal_answer = $h('#qe-ideal').value.trim(); ch.answer = ch.ideal_answer;
       ch.rubric = $h('#qe-rubric').value.split(',').map(s => s.trim()).filter(Boolean);

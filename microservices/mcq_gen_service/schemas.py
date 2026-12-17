@@ -3,8 +3,8 @@ from pydantic import BaseModel, Field, field_validator
 
 # Vocabulary matches the monolith and frontend ("Needs Review", Easy/Medium/Hard)
 # so the API gateway can pass responses through unchanged.
-QuestionType = Literal["MCQ", "TrueFalse", "Scenario", "Short Answer"]
-GeneratableType = Literal["MCQ", "TrueFalse", "Scenario"]
+QuestionType = Literal["MCQ", "TrueFalse", "FillBlank", "Scenario", "Short Answer"]
+GeneratableType = Literal["MCQ", "TrueFalse", "FillBlank", "Scenario"]
 Status = Literal["Needs Review", "Approved", "Rejected"]
 Difficulty = Literal["Easy", "Medium", "Hard"]
 

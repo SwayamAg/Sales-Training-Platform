@@ -110,10 +110,54 @@ def seed(tmp: Path) -> dict:
             break
         time.sleep(1)
     mcqs = [q for q in bank if q.get("review_status") == "Approved" and q.get("type") == "MCQ" and q.get("options")][:3]
+    users["test_id"] = None
+    if not mcqs:  # a fresh install has no approved questions yet: the test pages are checked without a test
+        print("[seed] no approved MCQs in this training.db: skipping the assigned-test checks")
+        return users
     test = gw.post("/api/tests/compose", json={"title": "UI smoke test", "qids": [q["qid"] for q in mcqs],
                                                "assigned_users": [users["sales"]["id"]], "is_locked": 0}).json()
     users["test_id"] = test["id"]
     return users
+
+
+CALL_LINES = [
+    "Good afternoon, this is Rahul from Canara HSBC Life. Is this a good time to talk for two minutes?",
+    "Thank you, I understand you are busy. May I ask who depends on your income and what you are saving for?",
+    "That makes sense, and it is a real concern. This is a savings plan with life cover, and the minimum premium "
+    "is Rs. 24,000 a year with a premium payment term of 7, 10 or 12 years.",
+    "If something happens to you, your family receives the death benefit. You can also return the policy within the "
+    "free-look period of 30 days. Shall I send the brochure on WhatsApp and call you on Saturday?",
+]
+
+
+def live_call(page, where, problems, shots) -> None:
+    """The learner's practice call: End stays disabled until 100 words, then the grounded scorecard renders."""
+    where["page"] = "learner:live-call"
+    page.evaluate("startRandomRoleplay()")
+    page.wait_for_selector("#rp-end-btn", timeout=30000)
+    if not page.is_disabled("#rp-end-btn") or "0/100" not in page.inner_text("#rp-word-counter"):
+        problems.append("[learner:live-call] End call is not locked at 0/100 words")
+    for line in CALL_LINES:
+        page.wait_for_selector("#rp-text-input:not([disabled])", timeout=180000)
+        page.fill("#rp-text-input", line)
+        page.click("#rp-send-btn")
+    page.wait_for_selector("#rp-text-input:not([disabled])", timeout=180000)
+    words = sum(len(line.split()) for line in CALL_LINES)
+    if page.is_disabled("#rp-end-btn"):
+        problems.append(f"[learner:live-call] End call still disabled after {words} words")
+        return
+    page.screenshot(path=str(shots / "learner-live-call.png"))
+    page.click("#rp-end-btn")
+    try:
+        page.wait_for_selector(".sc-wrap", timeout=420000)
+    except Exception:
+        problems.append("[learner:live-call] the scorecard did not render")
+        return
+    text = page.inner_text("#main-content")
+    for needed in ("Persuasion", "Empathy", "Domain knowledge"):
+        if needed not in text:
+            problems.append(f"[learner:live-call] scorecard has no {needed}")
+    page.screenshot(path=str(shots / "learner-scorecard.png"), full_page=True)
 
 
 def run_browser(users: dict, shots: Path, headed: bool) -> list:
@@ -179,13 +223,15 @@ def run_browser(users: dict, shots: Path, headed: bool) -> list:
         login(users["sales"]["email"])
         for section in LEARNER_PAGES:
             text = visit("learner", section, "renderSales")
-            if section == "assessments" and "UI smoke test" not in text:
+            if section == "assessments" and users["test_id"] and "UI smoke test" not in text:
                 problems.append("[learner:assessments] the assigned test is not listed")
         # the learner's paper, as the test page loads it
-        where["page"] = "learner:paper"
-        paper = page.evaluate(f"api('/assessments/{users['test_id']}/questions?user_id={users['sales']['id']}')")
-        if not paper.get("questions") or any("answer" in q for q in paper["questions"]):
-            problems.append("[learner:paper] paper missing, or it contains answers")
+        if users["test_id"]:
+            where["page"] = "learner:paper"
+            paper = page.evaluate(f"api('/assessments/{users['test_id']}/questions?user_id={users['sales']['id']}')")
+            if not paper.get("questions") or any("answer" in q for q in paper["questions"]):
+                problems.append("[learner:paper] paper missing, or it contains answers")
+        live_call(page, where, problems, shots)
         browser.close()
     return problems
 
@@ -202,7 +248,8 @@ def main() -> int:
     finally:
         stop_stack(procs)
     print(f"Screenshots: {shots}")
-    print(f"Pages checked: {len(ADMIN_PAGES)} admin, {len(LEARNER_PAGES)} learner, plus a test paper")
+    print(f"Pages checked: {len(ADMIN_PAGES)} admin, {len(LEARNER_PAGES)} learner"
+          f"{', a test paper' if users['test_id'] else ' (no test paper: no approved questions)'}, and a live practice call")
     if problems:
         print("PROBLEMS:\n  " + "\n  ".join(problems))
         return 1

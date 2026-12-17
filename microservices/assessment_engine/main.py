@@ -5,7 +5,7 @@ the service never takes a learner's identity from a request body."""
 from contextlib import asynccontextmanager
 import json
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import text
@@ -17,7 +17,8 @@ from . import monolith
 from .config import settings
 from .feedback import written_answer_feedback
 from .grading import (
-    breakdown, is_answer_wrong, is_for_user, json_id_list, normalize_question, paper_for_user, row_dict, score_answers,
+    PASS_SHARE, breakdown, is_answer_wrong, is_for_user, is_objective, json_id_list, marks_of, normalize_question,
+    objective_correct, paper_for_user, row_dict, score_answers, written_score,
     to_utc_naive, utc_iso,
 )
 from .models import Assessment, Attempt, ProctorEvent, get_db, init_db
@@ -302,11 +303,12 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
             flags.append(("overtime", {"duration_seconds": duration, "limit_seconds": limit}))
     for flag, details in flags:
         _record(db, user_id, assessment.id, flag, details)
-    db.add(Attempt(user_id=user_id, assessment_id=assessment.id, attempt_type="assessment", score_percent=percent,
+    attempt = Attempt(user_id=user_id, assessment_id=assessment.id, attempt_type="assessment", score_percent=percent,
                    product_knowledge_score=percent, empathy_score=empathy, persuasion_score=persuasion,
                    max_marks=assessment.max_marks, earned_marks=earned, answers_json=json.dumps(payload.answers),
                    ai_feedback=stored_feedback, proctor_warnings=max(payload.proctor_warnings, server_violations) + len(flags),
-                   duration_seconds=duration, created_at=datetime.utcnow()))
+                   duration_seconds=duration, created_at=datetime.utcnow())
+    db.add(attempt)
     if percent >= pass_mark:  # unlock the next test in the sequence
         following = db.query(Assessment).filter(Assessment.policy_id == assessment.policy_id,
                                                 Assessment.path_position == (assessment.path_position or 0) + 1).first()
@@ -322,6 +324,8 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
               "type": q.get("question_type") or q.get("type") or "Text"}
              for i, q in enumerate(questions) if is_answer_wrong(q, payload.answers.get(str(i), ""))]
     return {
+        "attempt_id": attempt.id,
+        "question_results": _question_results(questions, payload.answers),
         "score_percent": percent, "earned_marks": earned, "max_marks": assessment.max_marks, "pass_percent": pass_mark,
         "status": "Pass" if percent >= pass_mark else "Fail",
         "questions_attempted": len([a for a in payload.answers.values() if a]),
@@ -330,6 +334,26 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
         "video_recommendations": _recommend(await monolith.videos_for_policy(assessment.policy_id), weak),
         "ai_feedback": feedback if isinstance(feedback, dict) else {},
     }
+
+
+def _question_results(questions: List[dict], answers: Dict[str, str]) -> List[dict]:
+    """The submitted paper, question by question, for the learner's result screen: their answer, the
+    brochure's answer and how it was marked. Only sent after the paper is handed in."""
+    out = []
+    for i, q in enumerate(questions):
+        given = str(answers.get(str(i), "") or "").strip()
+        marks = marks_of(q)
+        if is_objective(q):
+            share, note = (1.0 if objective_correct(q, given) else 0.0), ""
+        else:
+            share, note = written_score(q, given) if given else (0.0, "no answer")
+        out.append({"index": i + 1, "prompt": q.get("prompt", ""), "type": q.get("question_type") or q.get("type") or "Scenario",
+                    "options": q.get("options") or [], "selected_answer": given,
+                    "correct_answer": q.get("answer") or q.get("ideal_answer") or "",
+                    "is_correct": bool(given) and not is_answer_wrong(q, given),
+                    "partly_correct": 0 < share < PASS_SHARE, "marks": marks, "earned_marks": round(share * marks, 2),
+                    "topic": q.get("topic") or "", "explanation": q.get("explanation", ""), "grading_note": note})
+    return out
 
 
 def _recommend(videos: List[dict], topics: List[str]) -> List[dict]:
@@ -431,6 +455,36 @@ def export_scores(who: Caller = Depends(caller), db: Session = Depends(get_db)):
     """Everyone's test scores and nothing else: what the leaderboard shows every learner."""
     return [{"user_id": a.user_id, "assessment_id": a.assessment_id, "score_percent": a.score_percent}
             for a in db.query(Attempt).filter(Attempt.attempt_type == "assessment").all()]
+
+
+@app.get("/attempts/{attempt_id}/mistakes")
+def attempt_mistakes(attempt_id: int, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """What the learner got wrong or only partly right in one attempt, with the brochure passage each
+    question was written from: the input to their personal remedial lesson. Only their own, or an admin."""
+    att = db.query(Attempt).filter(Attempt.id == attempt_id, Attempt.attempt_type == "assessment").first()
+    if not att or (not who.is_admin and att.user_id != who.id):
+        raise HTTPException(status_code=404, detail="Attempt not found")
+    test = db.query(Assessment).filter(Assessment.id == att.assessment_id).first()
+    if not test:
+        raise HTTPException(status_code=404, detail="The test for this attempt no longer exists")
+    try:
+        answers = json.loads(att.answers_json or "{}")
+    except ValueError:
+        answers = {}
+    questions = paper_for_user(test.questions_json, test.id, att.user_id)
+    mistakes = []
+    for result, q in zip(_question_results(questions, answers if isinstance(answers, dict) else {}), questions):
+        if result["is_correct"]:
+            continue
+        figures = [t for t in (q.get("rubric") or []) if any(ch.isdigit() for ch in str(t))]
+        mistakes.append({**{k: result[k] for k in ("index", "prompt", "type", "options", "selected_answer", "correct_answer",
+                                                   "partly_correct", "marks", "earned_marks", "topic", "explanation",
+                                                   "grading_note")},
+                         "format": q.get("format") or "", "figure": figures[0] if figures else "",
+                         "brochure_sentence": q.get("citation_text") or "", "page_number": q.get("page_number")})
+    return {"attempt_id": att.id, "user_id": att.user_id, "assessment_id": test.id, "assessment_title": test.title,
+            "policy_id": test.policy_id, "score_percent": att.score_percent,
+            "passed": (att.score_percent or 0) >= (test.pass_percent or 70), "mistakes": mistakes}
 
 
 @app.get("/export/attempts")

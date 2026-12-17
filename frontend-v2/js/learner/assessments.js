@@ -1,4 +1,4 @@
-// Assessments (learner): assigned tests, proctored full-screen exam, AI-graded result with remedial video and review.
+// Assessments (learner): assigned tests, proctored full-screen exam, AI-graded result with question review and a personal remedial lesson.
 import { S, api, esc, icon, tag, fmtDate, passPercentFor, attemptPassed, myAssessments, myAttempts, assessmentState, parseJSON,
   markTestInProgress, clearTestInProgress, videoBody, loadData, drawer, confirmBox, toast, loading, empty, actions } from '../core.js';
 
@@ -15,7 +15,8 @@ export async function render(root, ctx) {
     const hist = mine.filter(x => x.assessment_id === a.id); const s = assessmentState(a, hist);
     const win = a.active_window_end ? `${a.active_window_start ? `Opens ${fmtDate(a.active_window_start)}. ` : ''}<span class="due-by">Due by ${fmtDate(a.active_window_end)}</span>`
       : a.active_window_start ? `Opens ${fmtDate(a.active_window_start)}, no due date` : 'Always open';
-    const rem = s.label === 'Not passed' ? remedialFor(parseJSON(s.best?.ai_feedback || '{}', {}), a) : null;
+    const last = [...hist].sort((x, y) => y.id - x.id)[0];
+    const lessonFor = last && !attemptPassed(last) ? last.id : null;  // the latest attempt, if it failed
     return `<div class="testrow">
       <div><div class="row" style="gap:10px"><span class="strong" style="font-size:16px">${esc(a.title)}</span>${tag(s.label, s.tone)}</div>
         <div class="small muted mt-8">${a.question_count || 0} questions, ${a.duration_minutes || 60} minutes, ${a.max_marks || 50} marks. Pass at ${passPercentFor(a)}%. ${win}. ${hist.length} attempt${hist.length === 1 ? '' : 's'}.</div>
@@ -23,7 +24,7 @@ export async function render(root, ctx) {
         <div class="row mt-12" style="gap:8px;flex-wrap:wrap">
           ${s.canStart ? `<button class="btn btn-primary" data-act="intro" data-id="${a.id}">${icon('play', 16)}${s.label === 'Ready to start' ? 'Start Assessment' : s.label === 'In progress' ? 'Restart Assessment' : 'Retake Assessment'}</button>`
             : `<button class="btn" disabled>${icon('lock', 16)}Not available</button>`}
-          ${rem ? `<button class="btn btn-dark" data-act="remedial" data-v="${rem.id}">${icon('video', 16)}Watch Remedial Video</button>` : ''}
+          ${lessonFor ? `<button class="btn btn-dark" data-act="lesson" data-at="${lessonFor}">${icon('video', 16)}My Remedial Lesson</button>` : ''}
           ${hist.length ? `<button class="btn btn-quiet" data-act="history" data-id="${a.id}">View History</button>` : ''}
         </div></div>
       ${s.best ? `<div><div class="best" style="color:${attemptPassed(s.best) ? 'var(--green)' : 'var(--red)'}">${Math.round(s.best.score_percent)}%</div><div class="small muted" style="text-align:right">best score</div></div>` : '<div></div>'}
@@ -33,31 +34,63 @@ export async function render(root, ctx) {
   actions(root, {
     intro: (b) => intro(byId(b)),
     history: (b) => history(byId(b)),
-    remedial: (b) => playRemedial(Number(b.dataset.v)),
+    lesson: (b) => openLesson(Number(b.dataset.at)),
   });
 }
 
+// ── Personal remedial lesson ────────────────────────────
+// Written from the learner's own mistakes in one attempt (gateway: /assessments/attempts/{id}/remedial):
+// where it went wrong, the rule again from the brochure, how to say it to a customer. Its video renders in
+// the background, so the text shows at once and the player appears when the video is ready.
+function lessonVideo(v) {
+  if (v.video_url) return `<div class="player"><video controls src="${esc(v.video_url)}"></video></div>`;
+  if (v.video_status === 'failed' || v.video_status === 'cancelled') return `<div class="callout warn">The video could not be made${v.error ? ` (${esc(String(v.error).slice(0, 140))})` : ''}. The lesson below has everything it would say. Close and reopen this lesson to try the video again.</div>`;
+  if (v.video_status === 'none') return '';
+  const p = v.progress || {}; const step = p.scenes_total ? ` ${p.stage || 'working'}, ${p.scenes_done || 0} of ${p.scenes_total} scenes` : '';
+  return `<div class="callout">${icon('video', 16)} Your video is being made (a few minutes).${esc(step)} You can read the lesson below meanwhile.</div>`;
+}
+function lessonBody(v) {
+  const L = v.lesson || {};
+  return `<div id="lesson-video">${lessonVideo(v)}</div>
+    ${(L.topics || []).map((t, k) => `<section class="mt-24">
+      <h3 class="strong" style="font-size:16px">${k + 1}. ${esc(t.topic)}${t.figure ? ` <span class="chip">${esc(t.figure)}</span>` : ''}</h3>
+      <div class="mt-8"><div class="small strong" style="color:var(--red)">Where it went wrong</div>
+        <ul class="small mt-8" style="padding-left:18px;display:grid;gap:6px">${(t.what_went_wrong || []).map(w => `<li>${esc(w.said)}</li>`).join('')}</ul></div>
+      ${(t.brochure || []).length ? `<div class="mt-12"><div class="small strong">The brochure says${t.pages?.length ? ` (page ${t.pages.join(', ')})` : ''}</div><blockquote class="small mt-8" style="margin:0;padding-left:12px;border-left:3px solid var(--line);color:var(--ink-2)">${t.brochure.map(esc).join('<br>')}</blockquote></div>` : ''}
+      <div class="mt-12"><div class="small strong">In plain words</div><p class="small mt-8" style="max-width:70ch">${esc(t.plain_words)}</p></div>
+      <div class="mt-12"><div class="small strong">Remember it</div><p class="small mt-8" style="max-width:70ch">${esc(t.memory_tip)}</p></div>
+      <div class="mt-12"><div class="small strong" style="color:var(--green)">With a customer</div><p class="small mt-8" style="max-width:70ch">${esc(t.with_a_customer)}</p></div>
+    </section>`).join('')}`;
+}
+async function openLesson(attemptId) {
+  const h = drawer({ title: 'Your remedial lesson', sub: 'Made from the questions you got wrong in this attempt', wide: true,
+    body: loading('Writing your lesson from your answers… this can take a minute.'), foot: `<button class="btn btn-primary" data-close>Close</button>` });
+  const body = h.el.querySelector('.drawer-body') || h.el;
+  let v;
+  try { v = await api(`/assessments/attempts/${attemptId}/remedial`, { method: 'POST' }); }
+  catch (err) { body.innerHTML = `<div class="callout warn">${esc(err.message)}</div>`; return; }
+  body.innerHTML = lessonBody(v);
+  while (h.el.isConnected && !v.video_url && !['failed', 'cancelled', 'none', 'unknown'].includes(v.video_status)) {
+    await new Promise(r => setTimeout(r, 8000));
+    if (!h.el.isConnected) break;
+    try { v = await api(`/assessments/attempts/${attemptId}/remedial`); } catch { break; }
+    const slot = h.el.querySelector('#lesson-video'); if (slot) slot.innerHTML = lessonVideo(v);
+  }
+}
+
 // ── Remedial video ──────────────────────────────────────
-function remedialFor(fb, a, recs = fb.recommended_revision_videos || [], weak = fb.weak_topics || []) {
+// A recommended course video, matched by id or title (no guessing: an unmatched one is listed without a link)
+function videoForRec(rec) {
   const assets = S.data.assets.filter(x => x.asset_type === 'video_package');
-  const rec = recs[0];
-  if (rec && typeof rec === 'object') { const m = assets.find(x => x.id === rec.id) || (rec.title && assets.find(x => (x.title || '').toLowerCase().includes(rec.title.toLowerCase()))); if (m) return m; }
-  else if (typeof rec === 'string' && rec.trim()) { const m = assets.find(x => (x.title || '').toLowerCase().includes(rec.trim().toLowerCase())); if (m) return m; }
-  const pid = a?.policy_id;
-  const remedial = assets.filter(x => (!pid || x.policy_id === pid) && (videoBody(x).video_type === 'remedial' || (x.title || '').toLowerCase().includes('remedial')));
-  for (const t of weak) { const k = String(t || '').toLowerCase(); const m = remedial.find(x => (x.title || '').toLowerCase().includes(k) || (x.chapter || '').toLowerCase().includes(k)); if (m) return m; }
-  return remedial[0] || (pid ? assets.find(x => x.policy_id === pid) : null) || null;
+  if (rec && typeof rec === 'object') return assets.find(x => x.id === rec.id) || (rec.title && assets.find(x => (x.title || '').toLowerCase().includes(rec.title.toLowerCase()))) || null;
+  const t = String(rec || '').trim().toLowerCase();
+  return t ? assets.find(x => (x.title || '').toLowerCase().includes(t)) || null : null;
 }
 function videoBlock(v) {
   const b = videoBody(v);
   return b.preview_video_url && !v.video_missing ? `<div class="player"><video controls autoplay src="${esc(b.preview_video_url)}"></video></div>`
     : `<div class="callout warn">This video has not been rendered yet.${b.chapter_summary ? ` In short: ${esc(b.chapter_summary)}` : ''}</div>`;
 }
-function playRemedial(id) {
-  const v = S.data.assets.find(x => x.id === id); if (!v) { location.hash = '#/videos'; return; }
-  drawer({ title: v.title, sub: 'Remedial video', wide: true, body: videoBlock(v), foot: `<a class="btn" href="#/videos" data-close>Open in Training Videos</a><button class="btn btn-primary" data-close>Close</button>` });
-}
-
 // ── History ─────────────────────────────────────────────
 function history(a) {
   const list = myAttempts().filter(x => x.assessment_id === a.id).sort((x, y) => y.id - x.id);
@@ -97,8 +130,9 @@ async function start(a) {
   exam.timer = setInterval(() => { exam.left--; const t = exam.el.querySelector('.timer'); if (t) { t.textContent = clock(exam.left); t.classList.toggle('low', exam.left <= 60); } if (exam.left <= 0) submit(true); }, 1000);
 }
 const clock = (s) => `${String(Math.floor(Math.max(0, s) / 60)).padStart(2, '0')}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
-const isScenario = (q) => (q.question_type || q.type || '') !== 'MCQ';
-function keepText() { const ta = exam?.el.querySelector('textarea'); if (ta) exam.ans[exam.i] = ta.value; }
+const isBlank = (q) => (q.question_type || q.type || '') === 'FillBlank';
+const isScenario = (q) => !isBlank(q) && (q.question_type || q.type || '') !== 'MCQ';
+function keepText() { const ta = exam?.el.querySelector('textarea, #ex-blank'); if (ta) exam.ans[exam.i] = ta.value; }
 
 function draw() {
   const { qs, i, ans } = exam; const q = qs[i]; const n = qs.length; const done = Object.values(ans).filter(Boolean).length;
@@ -110,7 +144,9 @@ function draw() {
       <div><div class="question">
           <div class="qn">Question ${i + 1} of ${n}, ${q.marks || (isScenario(q) ? 5 : 2)} marks</div>
           <h2>${esc(q.prompt || q.question || '')}</h2>
-          ${isScenario(q) ? `<label class="sr-only" for="ex-ta">Your answer</label><textarea class="textarea ta" id="ex-ta" placeholder="Write your answer here. Explain it as you would to a customer.">${esc(ans[i] || '')}</textarea>`
+          ${isBlank(q) ? `<label class="small muted" for="ex-blank" style="display:block;margin-bottom:6px">Type the missing word or figure</label><input class="input" id="ex-blank" autocomplete="off" style="max-width:320px" value="${esc(ans[i] || '')}">`
+            : isScenario(q) ? `<label class="sr-only" for="ex-ta">Your answer</label><textarea class="textarea ta" id="ex-ta" placeholder="Write your answer here. Explain it as you would to a customer.">${esc(ans[i] || '')}</textarea>
+            <p class="small muted mt-8">Answer in 2-3 full sentences. A figure on its own earns only part of the marks and gives nothing to score your empathy, persuasion or language on.</p>`
             : `<div class="answers" role="group" aria-label="Options">${(q.options || []).map((o, k) => `<button class="answer" data-opt="${k}" aria-pressed="${ans[i] === o}"><span class="k">${String.fromCharCode(65 + k)}</span><span>${esc(o)}</span></button>`).join('')}</div>`}
         </div>
         <div class="exam-nav">${i > 0 ? `<button class="btn" data-nav="-1">${icon('chevL', 16)}Previous</button>` : '<span></span>'}
@@ -118,7 +154,7 @@ function draw() {
     </div>`;
   const el = exam.el;
   el.querySelectorAll('[data-opt]').forEach(b => b.addEventListener('click', () => { exam.ans[exam.i] = q.options[Number(b.dataset.opt)]; el.querySelectorAll('[data-opt]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); el.querySelector(`[data-q="${exam.i}"]`).classList.add('answered'); }));
-  el.querySelector('textarea')?.addEventListener('input', (e) => { exam.ans[exam.i] = e.target.value; el.querySelector(`[data-q="${exam.i}"]`).classList.toggle('answered', !!e.target.value.trim()); });
+  el.querySelector('textarea, #ex-blank')?.addEventListener('input', (e) => { exam.ans[exam.i] = e.target.value; el.querySelector(`[data-q="${exam.i}"]`).classList.toggle('answered', !!e.target.value.trim()); });
   el.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => { keepText(); exam.i = Number(b.dataset.q); draw(); }));
   el.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { keepText(); exam.i += Number(b.dataset.nav); draw(); }));
   el.querySelector('[data-submit]')?.addEventListener('click', async () => {
@@ -128,7 +164,7 @@ function draw() {
     exam && (exam.confirming = false);
     if (ok) submit(false);
   });
-  el.querySelector('textarea, .answer')?.focus({ preventScroll: true });
+  el.querySelector('textarea, #ex-blank, .answer')?.focus({ preventScroll: true });
 }
 
 // ── Proctoring ──────────────────────────────────────────
@@ -192,19 +228,10 @@ async function result(r, title) {
   const fb = parseJSON(r.ai_feedback || '{}', {});
   const weak = (fb.weak_topics || r.weak_topics || []).slice(0, 5), strong = (fb.strong_topics || r.strong_topics || []).slice(0, 5);
   const recs = r.video_recommendations?.length ? r.video_recommendations : (fb.recommended_revision_videos || []);
-  const remedial = remedialFor(fb, a, recs, weak);
   root.innerHTML = loading('Preparing your result…');
 
-  let qr = r.question_results || [];
-  if (!qr.length && r.assessment_id) {
-    try {
-      const qs = (await api(`/assessments/${r.assessment_id}/questions?user_id=${r.user_id || S.user.id}`)).questions || [];
-      const given = parseJSON(r.answers_json || '{}', {});
-      qr = qs.map((q, k) => { const you = String(given[String(k)] || '').trim(), right = String(q.answer || '').trim(), t = q.question_type || q.type || 'MCQ';
-        return { index: k + 1, prompt: q.prompt || q.question || '', type: t, options: q.options || [], selected_answer: you, correct_answer: right,
-          is_correct: t === 'MCQ' ? you.toLowerCase() === right.toLowerCase() : you.length > 10, topic: q.topic || '', marks: q.marks || (t === 'MCQ' ? 1 : 3), explanation: q.explanation || '' }; });
-    } catch {}
-  }
+  // Sent with the submit response; the paper endpoint must not be re-opened here (it starts a new sitting)
+  const qr = r.question_results || [];
   const right = qr.filter(q => q.is_correct).length;
   const skills = [['Empathy', fb.empathy_score], ['Persuasion', fb.persuasion_score], ['Language', fb.language_score]].filter(([, v]) => v != null);
   const dialColor = pass ? 'var(--green)' : 'var(--red)';
@@ -217,7 +244,7 @@ async function result(r, title) {
         <p class="muted mt-8">${r.earned_marks != null ? `${r.earned_marks} of ${r.max_marks || 50} marks` : ''}${qr.length ? `. ${right} of ${qr.length} questions correct` : ''}. ${pass ? 'My Leads is now open to you.' : `You need ${passPercentFor(a)}% to pass.`}</p>
         <div class="row mt-16" style="gap:8px;flex-wrap:wrap">
           ${a ? `<button class="btn ${pass ? '' : 'btn-primary'}" data-act="retake">${icon('refresh', 16)}Retake Assessment</button>` : ''}
-          ${remedial ? `<button class="btn btn-dark" data-act="rem" data-v="${remedial.id}">${icon('video', 16)}Watch Remedial Video</button>` : ''}
+          ${r.attempt_id && qr.some(q => !q.is_correct) ? `<button class="btn btn-dark" data-act="lesson">${icon('video', 16)}Get My Remedial Lesson</button>` : ''}
           ${pass ? `<a class="btn btn-primary" href="#/my-leads">${icon('target', 16)}Go to My Leads</a>` : ''}
           <button class="btn btn-quiet" data-act="back">Back to Assessments</button>
         </div></div>
@@ -233,7 +260,7 @@ async function result(r, title) {
           ${strong.length ? `<div><h3 class="strong" style="font-size:14px;color:var(--green)">Strong areas</h3><ul class="small mt-8" style="padding-left:18px;display:grid;gap:4px">${strong.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}</div>` : ''}
       </div></section>
       <section class="section"><div class="section-head"><h2>Skill scores</h2></div><div class="section-body skills">${skills.length ? skills.map(([l, v]) => `<div class="skill"><div class="row"><span>${l}</span><b>${v}%</b></div><div class="meter ${v >= 70 ? 'good' : v < 40 ? 'bad' : ''}"><span style="width:${v}%"></span></div></div>`).join('') : '<p class="small muted">No skill scores for this attempt.</p>'}
-        ${recs.length ? `<h3 class="strong mt-16" style="font-size:14px">Videos to revise</h3><ul class="list mt-8" style="margin:0 -20px">${recs.map(v => { const t = typeof v === 'string' ? v : (v.title || 'Recommended topic'); const m = remedialFor({}, null, [v], []);
+        ${recs.length ? `<h3 class="strong mt-16" style="font-size:14px">Videos to revise</h3><ul class="list mt-8" style="margin:0 -20px">${recs.map(v => { const t = typeof v === 'string' ? v : (v.title || 'Recommended topic'); const m = videoForRec(v);
           return m ? `<li class="is-clickable" data-act="rem" data-v="${m.id}">${icon('video', 16)}<span class="grow small strong">${esc(t)}</span>${icon('play', 14)}</li>` : `<li class="small">${icon('video', 16)}<span>${esc(t)}</span></li>`; }).join('')}</ul>` : ''}
       </div></section></div>` : ''}
 
@@ -245,6 +272,7 @@ async function result(r, title) {
     root.querySelectorAll('.review-q').forEach(q => { q.hidden = b.dataset.rf !== 'all' && q.dataset.s !== b.dataset.rf; }); }));
   actions(root, {
     retake: () => intro(a),
+    lesson: () => openLesson(r.attempt_id),
     back: () => render(root, page.ctx),
     rem: (b) => { const v = S.data.assets.find(x => x.id === Number(b.dataset.v)); const host = root.querySelector('#rem-host'); if (!v) return;
       host.hidden = false; host.innerHTML = `<div class="row between" style="margin-bottom:10px"><div><div class="small muted">Remedial video</div><div class="strong">${esc(v.title)}</div></div><button class="btn btn-sm" data-act="rem-close">Close</button></div>${videoBlock(v)}`;
@@ -257,13 +285,14 @@ function reviewQ(q) {
   const you = (q.selected_answer || '').trim().toLowerCase(), right = (q.correct_answer || '').trim().toLowerCase();
   const mcq = (q.type || '').toUpperCase() === 'MCQ' || q.options?.length;
   return `<div class="review-q" data-s="${q.is_correct ? 'good' : 'bad'}">
-    <div class="row between"><span class="small muted">Question ${q.index}${q.topic ? `, ${esc(q.topic)}` : ''}, ${q.marks || 1} mark${(q.marks || 1) === 1 ? '' : 's'}</span>${tag(q.is_correct ? 'Correct' : 'Incorrect', q.is_correct ? 'good' : 'bad')}</div>
+    <div class="row between"><span class="small muted">Question ${q.index}${q.topic ? `, ${esc(q.topic)}` : ''}, ${q.earned_marks != null ? `${q.earned_marks} of ` : ''}${q.marks || 1} mark${(q.marks || 1) === 1 ? '' : 's'}</span>${tag(q.is_correct ? 'Correct' : q.partly_correct ? 'Partly correct' : 'Incorrect', q.is_correct ? 'good' : q.partly_correct ? 'warn' : 'bad')}</div>
     <div class="strong mt-8" style="max-width:76ch">${esc(q.prompt)}</div>
     <div class="mt-12">${mcq ? q.options.map((o, k) => { const ol = String(o).trim().toLowerCase(); const mine = ol === you, isRight = ol === right;
         const cls = mine ? (q.is_correct ? 'good' : 'bad') : isRight && !q.is_correct ? 'good' : '';
         const why = mine ? (q.is_correct ? 'Your answer, correct' : 'Your answer') : isRight && !q.is_correct ? 'Correct answer' : '';
         return `<div class="rv-opt ${cls}"><span><b class="muted">${String.fromCharCode(65 + k)}.</b> ${esc(o)}</span>${why ? `<span class="why">${why}</span>` : ''}</div>`; }).join('')
       : `<div class="rv-opt ${q.is_correct ? 'good' : 'bad'}" style="display:block"><div class="why">Your answer</div><div class="mt-8">${esc(q.selected_answer || '(no answer)')}</div></div>
-         ${q.correct_answer ? `<div class="rv-opt good" style="display:block"><div class="why">What a strong answer covers</div><div class="mt-8">${esc(q.correct_answer)}</div></div>` : ''}`}</div>
+         ${q.correct_answer ? `<div class="rv-opt good" style="display:block"><div class="why">${q.type === 'FillBlank' ? 'Correct answer' : 'What a strong answer covers'}</div><div class="mt-8">${esc(q.correct_answer)}</div></div>` : ''}
+         ${q.grading_note ? `<p class="small mt-8 muted" style="max-width:76ch"><span class="strong">How it was marked:</span> ${esc(q.grading_note)}</p>` : ''}`}</div>
     ${q.explanation ? `<p class="small mt-8" style="color:var(--ink-2);max-width:76ch"><span class="strong">Why:</span> ${esc(q.explanation)}</p>` : ''}</div>`;
 }

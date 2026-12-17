@@ -304,6 +304,8 @@ LEGACY_SHORT = {"prompt": "Explain this brochure point to a customer in simple l
     (LEGACY_SHORT, "A term plan offers life cover for a defined period. customer need condition", False),  # the question pasted back
     (Q_SCN, "cancel", False),                                       # a fragment
     (Q_SCN, "The concealed thing", False),                          # "cancel" is not inside "concealed" any more
+    (Q_SCN, "30 days", False),                                      # the figure alone: partly right (0.4)
+    (Q_SCN, "You have 300 days to cancel and get a refund", False), # wrong figure, "30" is not inside "300"
 ])
 def test_written_answers_need_an_explanation_not_keywords(question, answer, passes):
     score, note = written_score(question, answer)
@@ -319,8 +321,63 @@ def test_graded_export_explains_written_marks(ctx):
     c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
     res = c.post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"],
                                                             "answers": {"0": "15 days", "1": "30 days, cancel, refund"}})
-    assert res.json()["score_percent"] == 65.0  # MCQ right (1) + stuffed scenario (0.3), out of 2
+    # by marks: MCQ right (1 of 1) + stuffed scenario (figure 0.4 + 0.6 x keyword list 0.3 = 0.58 of 2 marks), out of 3
+    assert res.json()["score_percent"] == 72.0
+    results = res.json()["question_results"]
+    assert [q["earned_marks"] for q in results] == [1.0, 1.16] and results[1]["partly_correct"]
     exported = [a for a in c.get("/export/attempts", headers=ctx["admin"], params={"user_id": ctx["learner_id"]}).json()
                 if a["assessment_id"] == test["id"]][0]
     written = next(q for q in exported["questions"] if q["type"] != "MCQ")
     assert written["correct"] is False and "keywords" in written["grading_note"]
+
+
+def test_a_bare_figure_earns_part_of_the_marks():
+    assert written_score(Q_SCN, "30 days")[0] == 0.4
+    assert written_score(Q_SCN, "30 days")[1].startswith("figure correct")
+    assert written_score(Q_SCN, "40 days")[0] == 0.0
+
+
+def test_scores_are_weighted_by_marks():
+    # MCQ (1 mark) wrong, scenario (2 marks) fully right: 2 of 3 marks, not 1 of 2 questions
+    percent, _ = score_answers([Q_MCQ, Q_SCN], {"0": "30 days", "1": "You have 30 days to cancel and get a refund"})
+    assert percent == 66.67
+
+
+Q_BLANK = {"qid": "x3", "type": "FillBlank", "question_type": "FillBlank", "marks": 1, "topic": "Loyalty", "policy_id": 6,
+           "prompt": 'Fill in the blank: "Guaranteed Loyalty Addition is _____ of the Guaranteed Sum Assured."', "answer": "25%"}
+
+
+@pytest.mark.parametrize("given,right", [("25%", True), ("25 %", True), ("25 percent", True), ("250%", False),
+                                         ("", False), ("50%", False)])
+def test_fill_in_the_blank_is_marked_on_the_figure(given, right):
+    assert is_answer_wrong(Q_BLANK, given) is not right
+    assert score_answers([Q_BLANK], {"0": given})[0] == (100.0 if right else 0.0)
+
+
+def test_fill_in_the_blank_is_objective_not_a_scenario():
+    from microservices.assessment_engine.feedback import is_written
+    from microservices.assessment_engine.grading import is_objective
+    assert is_objective(Q_BLANK) and not is_written(Q_BLANK) and is_written(Q_SCN)
+
+
+def test_model_rubrics_written_as_one_phrase_are_split():
+    from microservices.assessment_engine.grading import rubric_parts
+    rubric = ["80% of Total Premiums Paid, suicide within 12 months, surrender value"]
+    assert rubric_parts(rubric) == (["80%", "12 months"], ["total premiums paid", "suicide within", "surrender value"])
+    q = {"prompt": "A nominee asks what the family receives.", "rubric": rubric}
+    right = ("For suicide within 12 months of the cover starting, the nominee gets the higher of 80% of total "
+             "premiums paid or the surrender value on the date of death.")
+    assert written_score(q, right)[0] == 1.0
+    padded = {"prompt": "He asks how much he can borrow.", "rubric": ["80% of prevailing Surrender Value, loan facility, contingent need"]}
+    assert written_score(padded, "You can borrow up to 80% of the prevailing surrender value as a loan.")[0] >= 0.8
+
+
+def test_attempt_mistakes_feed_the_remedial_lesson(ctx):
+    c = ctx["c"]
+    test = compose(ctx, title="Remedial check")
+    c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
+    res = c.post("/attempts", headers=ctx["learner"], json={"assessment_id": test["id"], "answers": {"0": "30 days", "1": ""}}).json()
+    mistakes = c.get(f"/attempts/{res['attempt_id']}/mistakes", headers=ctx["learner"]).json()
+    assert [m["topic"] for m in mistakes["mistakes"]] == ["Grace Period", "Free-look"]
+    assert mistakes["mistakes"][1]["figure"] == "30 days"
+    assert c.get(f"/attempts/{res['attempt_id']}/mistakes", headers=ctx["admin"]).status_code == 200
