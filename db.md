@@ -42,11 +42,9 @@ Paths are from the project root. Each file is created on the service's first sta
 | `roleplay.db` | `microservices/roleplay_service/data/roleplay.db` | roleplay-service (8006) | leads, lead_calls, assignment_rules | `ROLEPLAY_DATABASE_URL` |
 | `gateway.db` | `microservices/gateway/data/gateway.db` | gateway (8000) | policy_documents, render_writebacks, generation_runs | `GATEWAY_DB_PATH` |
 
-Things that look like databases but are not in use:
+Old data that is no longer used:
 
 - **`training.db` also holds old copies** of `leads`, `attempts`, `assessments` and `test_progress` from before the split. Each service copies its rows out once, on its first start (`microservices/common/legacy.py`), and from then on uses only its own database. training.db is opened read-only for this and left as it is.
-- **`gateway.db` in the project root** is an empty, unused file left from an early run. The gateway's database is the one under `microservices/gateway/data/`.
-- **`backups/cleanup-20261014-111527/`** holds copies of the databases from the October clean-up, under the same relative paths.
 
 Files: uploads in `uploads/`; rendered videos, scripts and the voice cache in `OUTPUT/` and `generated/`.
 
@@ -544,7 +542,7 @@ to that rule's learner holding the fewest leads.
 
 ## gateway.db (gateway, 8000)
 
-Path: `microservices/gateway/data/gateway.db` (the empty `gateway.db` in the project root is unused).
+Path: `microservices/gateway/data/gateway.db`.
 
 ### policy_documents: product → pdf-service document
 

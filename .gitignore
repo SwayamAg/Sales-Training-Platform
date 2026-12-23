@@ -99,9 +99,6 @@ seed_credentials.txt
 # Backups made by scripts/drop_legacy_tables.py and before live-data changes
 *.db.bak-*
 
-# Local data backups (cleanup scripts)
-backups/
-
 # Local tool binaries (Rhubarb Lip Sync, unzipped from its GitHub release)
 tools/
 
