@@ -1,35 +1,8 @@
-# Video_Gen: new video engine plan
+# Video_Gen: the video engine
 
 **Status:** PDF input **built** (8 Oct 2026). Script engine **built** (8 Oct 2026; see "Script engine: built"). It generates with models only (local Ollama or an API); the template writer is for tests and demos. **Narrated preview** built (10 Oct 2026): `vector-anim-engine/` draws each script, ElevenLabs narrates it (free edge-tts when no key is set) and a lip-synced 2D presenter sits bottom-right, all in one MP4 (see "Interim preview: vector-anim-engine" and "Narration and presenter"). The video generation API and the final review gates are for the later pipeline.
 
 **Current scope:** the engine's output is **scripts, not videos**: a video spec (`video.json`, as in `Sample_video.json`) and a narration script without timestamps (`audio.json`, as in `Sample_audio.json`) for each video. Rendering, TTS and timestamp enforcement belong to a separate pipeline built later. See "Current scope" below.
-
-## Progress: done vs left
-
-| Part | Status |
-|---|---|
-| PDF input: parsing (tables, section-aware chunks, outline, images, per-page OCR, metadata from the document) | **Done** 8 Oct |
-| PDF input: hybrid retrieval (BM25 + Qwen3-Embedding-0.6B, reranked by bge-reranker-v2-m3), plus the `/structure`, `/images` and `/admin/reindex` routes | **Done** 8 Oct |
-| mcq_gen ranks its passages with the new search | **Done** 8 Oct |
-| Old index (2 documents) and the 6 videos generated from it (assets 78–92) deleted | **Done** 8 Oct (backup: `backups/2026-10-08-pdf-index-cleanup/`) |
-| Install Poppler + Tesseract so the per-page OCR runs (BUG-10) | Left |
-| Decisions: final LLM per role (local `qwen2.5:7b` for now), learner load, existing videos; video API and budget for the later pipeline (see "To decide") | Left |
-| Presenter avatar with lip-sync ("To decide" item 9): free POC built, see "Narration and presenter" below. Final artwork, voice choice and pacing are left | **POC done** 10 Oct |
-| ElevenLabs key rotation (BUG-11): new key in `.env`; revoke the old one and scrub git history | Partly done |
-| Step 1: planner agent (PDF → modules → videos → keywords) | **Done** 8 Oct |
-| Step 2: script agent (scene plan → both files, timeline fixed by the engine) and step 3: grounding check | **Done** 8 Oct |
-| Output contracts: `VideoSpec` and `AudioScript` models + JSON Schemas, matching the two samples | **Done** 8 Oct |
-| Step 3b: validator (schemas, cross-file sync rules, asset/element catalogue, number agreement, pace) | **Done** 8 Oct |
-| Step 7: reviewer agent, script gate (7A) and course check (7D), re-triggering the planner or script agent | **Done** 8 Oct |
-| Delivery: store both files with the asset ("Script Ready"), write them to `OUTPUT/scripts/`, serve `GET /scripts/...` | **Done** 8 Oct |
-| Gateway wiring (upload → plan → one asset per finished script) | **Done** 8 Oct |
-| Tests for the script engine (contracts, validator, numbers, offline course, fake-model review loop) | **Done** 8 Oct |
-| Models only: courses default to `engine: llm`; a model that gives no usable answer costs a review round, then fails that video (no template text) | **Done** 8 Oct |
-| Interim preview: `vector-anim-engine` draws each finished script into a silent MP4 (narration as captions); the gateway queues it and `sync_renders` shows it as "Preview Ready" | **Done** 8 Oct |
-| A real run with a local model (`qwen2.5:7b`) on the Promise4Future brochure, rendered, checked by hand | **Done** 8 Oct: 4 videos, all "needs_review", 4 MP4s (`uploads/video_scripts_local_llm/`). The narration reads well, but the judge found wrong figures in the case-study video, and the visuals are sparse. A stronger or different reviewer model is the next step |
-| Swap in the rendering team's catalogue ("To decide" 10) | Left |
-| Steps 4 (ElevenLabs narrator) and 6 (compose), plus the presenter, for script renders | **Done** 10 Oct (POC) |
-| Step 5 (video API), gates 7B/7C | **Not in this engine**: the other pipeline, later |
 
 ## Workflow diagram
 
@@ -128,93 +101,6 @@ How to read the review loop:
 - **The offline template writer** (tests and demos only, `engine: template`) stops after one round, because it would produce the same script again.
 - **A plan-level problem stops the video's loop.** The course check deals with it instead.
 
-## Why
-
-Today `video_gen_service` makes slide videos. An LLM or a template writes the scenes, edge-tts reads them, PIL draws bullet slides and ffmpeg joins them. The gateway picks the PDF's top 3 topics by fact count. The PDF's real structure is ignored, and every video looks the same.
-
-In the new engine, an agent reads the whole PDF and splits it into **modules**, and each module into **videos**. Each video runs 30 s – 2 min and covers its own keywords. Its visuals come from a **video generation API**, and **ElevenLabs** narrates it. The script, visuals, narration and on-screen text all follow one timeline that the agent decides first.
-
-## Ideation
-
-### The idea
-
-From a PDF uploaded by an admin:
-
-1. **An agent reads and understands the whole PDF and splits it into modules.**
-2. **For each module, the agent decides how many videos are needed.** For example, a PDF might need 4 modules of 3 videos each. The count comes from the content; it is not fixed.
-3. **Each video is 30 s – 2 min** and is made with **a video generation engine (API)** and **a narrator (TTS API)**, both based on what the video covers.
-4. **The script is written for both:** what to show, and what the narrator says, in sync with the video's elements.
-5. **Each video covers the keywords of its own segment**, so together the videos cover the document's topics, and nothing more.
-
-### Ideas added while planning (8 Oct 2026)
-
-| # | Idea | Where it lives in this plan |
-|---|---|---|
-| 1 | **A better PDF engine first.** Every model (video, questions, role-play) depends on how well the PDF is read and searched. Tables, real sections, clean text and embedding-based search come before the video engine. | "PDF input". Built 8 Oct. |
-| 2 | **A reviewer agent** validates the script, the narration content and the final video. It can **re-trigger the engine** (the right stage, only the affected shots) when the output isn't up to the mark. | Step 7 |
-| 3 | **One timeline, decided by the agent first.** The script, the video elements and the TTS narration all keep to it, so voice, pictures and on-screen text stay in sync. | "Timeline: the sync contract" |
-| 4 | **A presenter avatar with lip-sync**, maybe later. The plan leaves room for it, but whether to add it is still open. | "To decide" item 9 |
-| 5 | **Scripts, not videos, for now.** The engine's final output is a video spec (`Sample_video.json` format) and a narration script without timestamps (`Sample_audio.json` format). A separate pipeline renders the video, records the voice and enforces the timestamps later. | "Current scope" |
-
-### Design principles
-
-- **Grounded or nothing.** Every fact, figure and keyword comes from the uploaded document. Numbers on screen are drawn by our code, never by the video model.
-- **Cheap checks before expensive steps.** Validate the plan, script and narration before paying for video clips.
-- **The timeline is the contract.** Nothing later in the engine sets its own timing.
-- **Fix the cause, not the symptom.** A problem goes back to the stage that caused it, and only the affected shots are redone.
-- **Every provider behind an adapter.** The LLM, the video API, the embedder, the reranker and a future avatar can each be swapped without touching the engine.
-- **No frontend changes.** The gateway and the services adapt to what the UI already shows.
-- **Bounded cost.** A budget per PDF, a reserve for review re-runs, caching, and a fixed number of rounds.
-
-### How the plan changed
-
-| Earlier | Now | Why |
-|---|---|---|
-| The gateway picks the top 3 topics by fact count, and each becomes one slide video | The planner splits the whole PDF into modules and videos | Follows the document's real structure; no fixed count |
-| Still slides (PIL) with edge-tts or SAPI | Video API clips with ElevenLabs narration | Real video; a better voice |
-| Fall back to slides when the video API fails | Fail the video ("Preview Failed") | Owner's decision: no half-quality videos |
-| Narration first: the audio length decides each shot's length | Timeline first: the agent decides the timing, and the narration, clips and overlays are fitted to it | Sync is planned, not left to chance |
-| A one-off figure check on the script | A reviewer agent at three gates plus a course check, with targeted re-runs | Quality is checked end to end, and fixed automatically within limits |
-| Keyword-only (TF-IDF) search over page-split chunks | Section-aware chunks, tables, and hybrid search (BM25 + embeddings + reranker) | Recall@5 went from 7/14 to 13/14 on real questions |
-| No presenter | Room left for a lip-synced avatar | Decide after seeing the first videos |
-| The engine produces finished MP4s (video API + TTS + compose) | The engine produces `video.json` + `audio.json` per video; rendering is a separate, later pipeline | Owner's decision: get the content and timing right first, and render separately |
-
-### Options considered
-
-| Choice | Options looked at | Status |
-|---|---|---|
-| Video generation API | Prices in Oct 2026 per third-party comparisons (check the vendor's own page): **Runway Gen-4 Turbo** about $0.05/s (self-serve API, silent clips); **Veo 3.1 Lite/Fast** about $0.05–0.12/s; **Kling 3.0** about $0.08–0.17/s; **Veo 3.1 Standard** about $0.40/s. **Sora**: its API is being retired, so avoid it. | Open ("To decide" 1) |
-| Narrator (TTS) | **ElevenLabs** (best voices, Indian English, word timestamps); edge-tts (free, no service guarantee); Google or Azure TTS | **ElevenLabs** chosen |
-| Agent LLMs | A hosted API (Claude, OpenAI, Gemini) for long context and reliable JSON; a bigger local Ollama model (free, weaker, needs a GPU). The current `qwen2.5:0.5b` can't write JSON. | Open; keys will be supplied per model ("To decide" 2) |
-| PDF tables | **pdfplumber** (MIT), Docling (MIT, heavier), PyMuPDF (rejected: AGPL) | **pdfplumber**, built |
-| Embeddings and reranker | **Qwen3-Embedding-0.6B** + **bge-reranker-v2-m3** (local, Apache-2.0); BGE-M3 as a fallback; hosted embedding APIs later | Local models, built |
-| On failure | Fall back to slides; fail the video; remove the old engine entirely | **Fail the video**; the old slide engine is removed once the new one is live |
-| Presenter avatar | Hosted avatar APIs (HeyGen, D-ID, Synthesia); an open lip-sync model on the GPU; none | Later ("To decide" 9) |
-
-### A worked example
-
-A 12-page brochure is planned as 4 modules × 3 videos = 12 videos of about 75 s each, roughly 900 s of video:
-
-1. The planner reads `/structure` and names modules such as "Plan at a glance", "Benefits", "If premiums stop" and "Terms and conditions". Each video gets 3–6 keywords, e.g. "paid-up", "revival", "grace period".
-2. For one video ("If premiums stop", 75 s), the script agent fixes a timeline of 9 shots.
-   - Shot 4 runs from 28.0 to 36.0 s. Its narration has 18 words, and its picture is "a calendar page turning; then a policy folder marked inactive". A "Paid-up" overlay is cued on the word "paid-up".
-3. ElevenLabs reads shot 4 in 7.7 s, and "paid-up" is spoken at 31.4 s against a plan of 31.2 s, well within tolerance. The video API returns a 10 s clip, which is trimmed to 8.0 s. Compose shows "Paid-up" at 31.4 s.
-4. The reviewer finds that shot 6 says "within 30 days", but the brochure says "within 15 days". That is a blocker, so the script is re-run for shot 6 only. That shot's narration and clip are redone; the other 8 come from the cache.
-5. At the end, the course check confirms every keyword is covered exactly once. The video arrives in Training Videos as "Needs Review".
-
-## Decisions so far
-
-| Topic | Decision |
-|---|---|
-| Engine output (for now) | **Scripts only:** `video.json` (scenes, elements, animations, timed narration) and `audio.json` (narration text, no timestamps) per video. No video API, TTS or rendering in this engine. |
-| Narrator | **ElevenLabs**, for the later pipeline. Keep the key only in the git-ignored `.env` (`TRAINING_ELEVENLABS_API_KEY`), and rotate any key that was ever committed. |
-| Video generation API | **To be decided**, for the later pipeline. Built behind an adapter. |
-| Agent LLM(s) | **To be decided.** Keys supplied per model when the build starts. Built behind an adapter. |
-| Video API failure or budget exhausted | **Fail the video** ("Preview Failed"). No slide fallback. |
-| Sync | **Timeline-first.** The script agent fixes one timeline (shots, narration, visual beats, overlay cues) before anything is produced. The narration, clips and overlays are all fitted to it. |
-| Quality control | **A reviewer agent** checks the script, the narration and the final video, and re-runs the stage that caused a problem (step 7). |
-| Frontend | **No changes.** The gateway and services adapt. |
-
 ## Current scope: the engine delivers scripts, not videos
 
 **For now, the engine's final output is two script files per video, not a generated video.** It does not call a video generation API or a TTS engine, and it does not render anything. A separate pipeline, built later by another team, takes these files, renders the video, records the narration and enforces the real timestamps.
@@ -274,7 +160,7 @@ The validator checks both files against JSON Schemas (`VideoSpec` and `AudioScri
   - The segment durations differ slightly (e.g. `n2` is 9 s in the video spec but 9.5 s in the audio script).
   - Three audio segments are too fast for a `moderate` pace: `n2` (3.2 words/s), `n4` (3.1) and `n6` (3.6).
   - Scene 5 shows ₹1 crore, but its narration never says it.
-- `visual_cues` in the sample are free tags (`home_loan`, `education`), while the scene's element ids are `expense_home`, `expense_education`. The engine maps each cue to an element id, so the renderer can tell which element a cue means ("To decide" 10).
+- `visual_cues` in the sample are free tags (`home_loan`, `education`), while the scene's element ids are `expense_home`, `expense_education`. The engine maps each cue to an element id, so the renderer can tell which element a cue means.
 - The sample's figures (₹10 lakh income, ₹1 crore requirement, ₹80 lakh gap) are an illustrative example, not policy facts. The engine allows such examples only when the narration frames them as one ("Let's take a simple example…"). Figures about the product itself must come from the PDF.
 
 ### Where the outputs go
@@ -331,7 +217,7 @@ Files are also written to `OUTPUT/scripts/{policy_id}/{course_id}/m{module}-v{vi
 | `GATEWAY_COURSE_ENGINE`, `GATEWAY_RENDER_SCRIPTS` | `llm`, `true` | The engine the gateway asks for; whether each finished script is drawn into a preview |
 | `VIDEO_REVIEW_ROUNDS` / `VIDEO_REPLAN_ROUNDS` | 3 / 1 | Script attempts per video; course re-plans |
 | `VIDEO_WORDS_PER_SECOND`, `VIDEO_MAX_VIDEOS`, `VIDEO_MAX_MODULES`, `VIDEO_MAX_VIDEOS_PER_MODULE` | 2.5, 20, 8, 4 | Pacing and course caps |
-| `VIDEO_ALLOW_ILLUSTRATIVE_FIGURES` | `true` | Made-up example amounts allowed only when framed as an example ("To decide" 13) |
+| `VIDEO_ALLOW_ILLUSTRATIVE_FIGURES` | `true` | Made-up example amounts allowed only when framed as an example |
 | `VIDEO_CATALOGUE_PATH` | `catalogue.json` | Swap in the rendering team's catalogue |
 
 **Verified:**
@@ -341,7 +227,7 @@ Files are also written to `OUTPUT/scripts/{policy_id}/{course_id}/m{module}-v{vi
 
 **Known limits:**
 - `qwen2.5:0.5b` is too small: it times out, returns non-JSON, and its reviewer verdicts contradict themselves. Use `qwen2.5:7b` or larger, or an API model.
-- The same local model writes and reviews. Its judge flagged nitpicks as blockers ("Missing 'Individual'…"), so when the reviewer is the writer's own model, its blockers count as major: only the automatic checks can fail a video then. A different reviewer model is still recommended ("To decide" 7).
+- The same local model writes and reviews. Its judge flagged nitpicks as blockers ("Missing 'Individual'…"), so when the reviewer is the writer's own model, its blockers count as major: only the automatic checks can fail a video then. A different reviewer model is still recommended.
 - The 7b model put metrics on screen with numbers the narration never says. The engine now leaves such a metric out, and notes it, so it can't reach the screen or trip the grounding check.
 - If the gateway restarts during a course, scripts finished after the restart are not turned into assets automatically. They remain in video-gen-service (`GET /scripts?policy_id=`).
 
@@ -521,7 +407,7 @@ timeline: {video_id, total_seconds (= the plan's target_seconds), style_preamble
             visual_prompt, visual_beats[]: {at, description},   # what is on screen, and when it changes inside the shot
             cues[]: {at, word, overlay: {text, kind: keyword|figure|title}, hold_seconds},  # overlay shows when `word` is spoken
             transition: {type: cut|fade, seconds},
-            presenter: none}}                          # reserved for a lip-synced avatar later ("To decide" item 9)
+            presenter: none}}                          # the lip-synced presenter is added at render time
 ```
 
 **Rules set when the timeline is made:**
@@ -691,83 +577,10 @@ review: {gate, round, passed, scores{accuracy, clarity, engagement, visual_fit, 
 - **Cost now:** only LLM tokens for the planner, script agent and reviewer; there is no video or TTS spend in this engine. The video cost below applies to the later pipeline.
 - **Catalogue drift.** If the renderer's assets, element types or animation actions change, scripts written earlier may no longer render. The catalogue is versioned, and each `video.json` records the version it was written against.
 - **Cost (later pipeline).** 12 videos at about 75 s each is about 900 s of generated video per PDF. Third-party comparisons in Oct 2026 put the cheapest tiers around $0.05/s (about $45 per PDF) and premium tiers around $0.40/s (about $360 per PDF), before retries. Check the chosen vendor's own price page before budgeting.
-- **Fixed clip lengths.** Video APIs offer only a few lengths (e.g. 5 or 10 s), so slots are planned around them and clips are trimmed, never stretched far. Ask for the allowed lengths in "To decide" item 1.
+- **Fixed clip lengths.** Video APIs offer only a few lengths (e.g. 5 or 10 s), so slots are planned around them and clips are trimmed, never stretched far.
 - **Clip consistency.** Joining many short clips can drift in look. The style preamble or reference image is there to limit this.
 - **Accuracy.** This is an insurance product. On-screen figures and terms come only from our overlays, never from the video model.
 - **Speed.** About 100+ clip jobs per PDF, at minutes each. Renders run in the background, with rate limits.
 - **Review loops cost money.** Re-generated clips are paid for again. The round limits, the 20% review reserve and shot-level re-runs keep this bounded.
 - **A reviewer that judges its own model's work** tends to pass it. Use a different model or prompt for the judge, and keep the automatic checks as the first gate.
 - **Sora's API is being retired.** Don't build on it.
-
-## To decide
-
-Open decisions, to be settled before (or, for 9, after) the first build. Items 1, 7 (the vision part) and 9 matter only to the later rendering pipeline; items 10–13 are new with the scripts-only scope.
-
-1. Video API provider: price per second, allowed and maximum clip lengths (these shape the timeline's shots), image-to-video support and rate limits.
-2. LLM(s) for the planner and script agents. The planner needs long context and reliable JSON. `qwen2.5:0.5b` is not enough; local `qwen2.5:7b` is in use for now (8 Oct), with API models as the option for better quality.
-3. Budget: the cap per PDF and per video, and whether "plan only → approve → render" is the default flow.
-4. Learner load: 12 or more required videos per policy, against about 3–6 today. Is that acceptable for course completion?
-5. Existing videos: re-run policies 4, 5 and 6 through the new engine after BUG-17, or keep the current ones.
-6. Embedding model: keep the local Qwen3-Embedding-0.6B + bge-reranker-v2-m3, or switch to a hosted embedding API once keys are supplied.
-7. Reviewer model: it needs vision for the video gate, and should differ from the generator model. Also: ElevenLabs Scribe (paid) or local faster-whisper (free, on the GPU) for the narration check.
-8. Reviewer thresholds: pass marks per score, round limits, and the size of the review reserve. Also: after the limits, should only blockers fail the video (proposed), or every unresolved issue?
-9. **Presenter avatar with lip-sync (decide later; not in the first build).** Today's plan has topic visuals from the video API and ElevenLabs narration fitted to the timeline, with no on-screen presenter. To be decided:
-   - **Whether to have one at all.** A presenter can make videos feel like a trainer is teaching, but it adds cost, render time and another thing that can look wrong.
-   - **How it appears:**
-     - a corner presenter (picture-in-picture) over the topic visuals;
-     - full-frame presenter shots for intros, summaries or key points, alternating with topic shots;
-     - or both.
-   - **How it's made:**
-     - a hosted avatar API, e.g. HeyGen, D-ID or Synthesia, which takes our ElevenLabs audio and returns a lip-synced presenter clip;
-     - or an open lip-sync model on our GPU, at no API cost but with more setup. Check licences: some well-known lip-sync models are for non-commercial use only.
-   - **Who the avatar is:**
-     - a stock synthetic presenter;
-     - or a real Canara HSBC trainer, which needs written consent and brand or compliance approval.
-     - Whether videos must say the presenter is AI-generated.
-   - **Cost and time:** one more paid render per shot that shows the presenter. It also counts against the same per-PDF budget.
-
-   **Already prepared for it, so adding it later needs no redesign:**
-   - The timeline will carry a `presenter: none | corner | full` field on each shot. It defaults to `none`, and the first build ignores it.
-   - Each shot's narration is stored as its own audio file with word timestamps, which is exactly what a lip-sync engine needs.
-   - Compose will draw layers in a fixed order (clip, then optional presenter, then overlays), so a presenter layer slots in.
-
-   **If chosen, it adds:**
-   - an `Avatar` adapter, `render(audio, presenter_id, seconds) → clip`, called between steps 4 and 6 for shots with a presenter;
-   - a reviewer check at 7C that lips match the audio (offset within ±0.1 s, with no visible drift over the shot), and that the face shows no artefacts;
-   - a re-trigger rule: bad lip-sync re-renders that shot's avatar only.
-10. **The catalogue from the rendering team:** the asset ids (`family_01`, `shield_01`, …), element types, positions, styles, themes and animation actions the renderer supports, and its version. The engine may only use what is in it. Also: must `visual_cues` be element ids (proposed), or are free tags fine?
-11. **Narration text in `video.json`:** the same as `audio.json` (proposed, so the files can't disagree), or a shorter on-screen version as in the sample?
-12. **Hand-off:** the other pipeline pulls through `GET /scripts/...` (proposed), files in a shared folder, or a push or webhook to them. Also: how does a rendered MP4 come back (`POST /videos/{id}/rendered`)?
-13. **Illustrative figures:** may scripts use worked examples with made-up amounts (like the sample's ₹10 lakh income), if they're clearly framed as examples? Or only the PDF's own figures?
-
-## Verification (once built)
-
-**For the current scope (scripts only):**
-- **Contract tests:**
-  - The two sample files, unwrapped from their code fences, load into the `VideoSpec` and `AudioScript` models.
-  - The validator then flags exactly the samples' known disagreements: `n2`'s text and duration, and `n2`'s pace.
-- **Validator tests:** gaps or overlaps in the timeline, scene durations that don't add up, an animation outside its scene, an unknown asset or action, a counter that doesn't match its metric, a narration number that disagrees with the metric, and too many words for a segment's time.
-- **Engine tests** with fake LLMs:
-  - PDF → plan → two valid files per video.
-  - A validator failure goes back to the script agent with the broken rule.
-  - The reviewer's verdicts re-trigger the planner or the script agent within the round limits.
-  - Files are stored with the asset as "Script Ready" and served by `GET /scripts/...`.
-- **One real run** on a small PDF: read the generated `video.json` and `audio.json` for a few videos and check them against the PDF. Ideally, the rendering team also loads them into their renderer.
-
-**For the later pipeline (reference):**
-
-- **PDF input:** the tests listed under "Tests for this part", in `microservices/pdf_service/test_service.py`.
-- **Unit tests** in `microservices/video_gen_service/test_service.py`, with fake adapters for the LLM, ElevenLabs and the video API. They cover plan validation, keyword coverage, grounding rejection, the budget stop, a clip-cache hit, and failure leading to "Preview Failed". **Timeline tests** cover:
-  - The validator rejects gaps, overlaps, over-long shots and over-budget narration.
-  - The narrator adjusts its speed and pads audio to fit each slot.
-  - A shot that cannot fit goes back to the script agent.
-  - Compose places clips, audio, transitions and overlays at their timeline times, and the output matches `total_seconds`.
-- **Reviewer tests** (fake reviewer verdicts):
-  - Each re-trigger rule re-runs the right stage and only the affected shots, and cached shots are not paid for twice.
-  - Feedback reaches the re-run prompt.
-  - The round limits and the budget reserve stop the loop.
-  - An unresolved blocker gives "Preview Failed", and minor issues give "Needs Review" with notes.
-  - The automatic checks catch a planted defect: black frames, silence, a wrong figure, a late overlay.
-- **Gateway test:** upload → plan → N assets and N jobs → sync (extend `microservices/gateway/test_gateway.py`).
-- **One real run** on a small PDF with low caps. Compare the MP4 with its timeline: shot boundaries, cue words and overlays at their planned times, and the visual beats on screen when they are spoken. Read the review report. Plant one wrong figure in a script to confirm the reviewer catches it and re-runs the script.
-- **Existing suites** listed in [docs/setup.md](docs/setup.md#tests), and `scripts/ui_smoke.py`, still pass.

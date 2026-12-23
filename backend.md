@@ -9,7 +9,7 @@ The backend is a FastAPI monolith (`backend/`) partway through being split into 
 ```text
 Browser
   └─ v2 UI on :8011  (frontend-v2/serve.py: serves the page, forwards /api, /generated, /uploads, /static)
-       └─ API gateway on :8000  (also serves the old UI as a fallback)
+       └─ API gateway on :8000  (the API only; it serves no pages)
             ├─ core-auth-service   :8001  users, teams, channels, login and tokens
             ├─ pdf-service         :8002  parsing, chunks, hybrid search
             ├─ mcq-gen-service     :8003  question generation and the question bank
@@ -20,7 +20,7 @@ Browser
             └─ monolith            :8010  policies, documents, learning assets, scenario roleplay
 ```
 
-`python start.py` starts all of them and the v2 UI; `run_v2.bat` / `run_v2.sh` start the v2 UI alone.
+`python start.py` starts all of them and the v2 UI; `python frontend-v2/serve.py` starts the v2 UI alone. The v2 UI is the only UI.
 
 These rules hold across every service:
 
@@ -37,7 +37,7 @@ This is the single entry point on :8000. It verifies the caller, sends each rout
 
 | File | Role |
 |---|---|
-| `main.py` | Builds the app: CORS, the routers below, `/gateway/health` (pings every upstream), serves the old frontend at `/` and media at `/generated/`, and falls back to `proxy.py` for everything else. |
+| `main.py` | Builds the app: CORS, the routers below, `/gateway/health` (pings every upstream), and falls back to `proxy.py` (the monolith) for everything else. It serves no pages: the v2 UI on :8011 does. |
 | `config.py` | Settings (`GATEWAY_*`): port, each upstream's URL, timeouts, the auth secret, identity cache time. |
 | `context.py` | Process-wide state (upstream clients, link store), set up when the app starts. |
 | `upstreams.py` | One HTTP client per service. Turns upstream errors into clear messages (`detail_of`). |
@@ -222,15 +222,12 @@ The monolith still owns policies, documents, learning assets (videos, question-b
 
 | File | Role |
 |---|---|
-| `start.py` / `start.bat` | Starts every service, the gateway and the v2 UI, then opens :8011. Falls back to the old UI on :8000 if the v2 UI cannot start, and restarts the gateway or UI if they stop. Ctrl+C stops all. |
-| `run.bat`, `dev.bat`, `run.sh` | The same, each service in its own window (`dev.bat` adds auto-reload). |
-| `run_v2.bat`, `run_v2.sh` | Start only the v2 UI on :8011, for when the backend is already running. They warn if the gateway on :8000 is not answering. |
-| `frontend-v2/serve.py` | Serves the v2 UI on :8011 and forwards API and media calls to the gateway, so the backend needs no CORS change. |
+| `start.py` | Starts every service, the gateway and the v2 UI, then opens :8011. Restarts the gateway or UI if they stop. Ctrl+C stops all. |
+| `frontend-v2/serve.py` | Serves the v2 UI on :8011 and forwards API and media calls to the gateway, so the browser stays on one origin and the backend needs no CORS. Run it alone when the backend is already running. |
 | `scripts/render_scripts.py` | Renders `video.json` files to narrated MP4s with the presenter. |
 | `scripts/generate_sample_video.py` | Runs the full video pipeline on the sample script. |
 | `scripts/reindex_pdf_documents.py` | Re-parses stored documents and builds their search index. |
 | `scripts/drop_legacy_tables.py` | Drops tables `training.db` no longer owns, once the services hold the data. |
-| `scripts/ui_smoke.py` | Browser smoke test of the old UI against temporary copies of the data. |
 | `backend/tests/`, `microservices/*/test_*.py` | One suite per service plus the monolith's regression suites. They run offline on temporary copies; see [docs/setup.md](docs/setup.md#tests). |
 
 ## Where data lives
@@ -263,7 +260,7 @@ The monolith still owns policies, documents, learning assets (videos, question-b
 | video-gen-service / gateway / pdf-service | tables `jobs` / `render_jobs`, `auto_runs` / `structures` | `render_jobs` / `render_writebacks`, `generation_runs` / `document_structures` |
 | `assessments` (assessment-engine) | `assigned_to_users` | `user_ids` |
 
-The API still returns each old name next to the new one, and `/api/content/module` and `/api/questions/generate-batch` still accept `source_document_id`, so the old UI on :8000 keeps working. Sheets follow the same names: the lead CSV template (`GET /api/admin/leads/template`) has the `leads` column names as its headers.
+The API still returns each old name next to the new one, and `/api/content/module` and `/api/questions/generate-batch` still accept `source_document_id`, so older callers keep working. Sheets follow the same names: the lead CSV template (`GET /api/admin/leads/template`) has the `leads` column names as its headers.
 
 **Lead wealth fields.** `leads` has `annual_income`, `gst_value` (yearly GST turnover), `vehicle_value` and `liabilities` (loans), all in rupees. The segment comes from the assessed income: income + 10% GST + 20% vehicle − 15% liabilities. The Rural HNI line is ₹20 L.
 

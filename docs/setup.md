@@ -11,9 +11,9 @@ cd vector-anim-engine/vector-anim-engine && npm install && cd ../..   # the anim
 
 For narrated videos with the presenter, unzip **Rhubarb Lip Sync** (`Rhubarb-Lip-Sync-1.14.0-Windows.zip` or `-Linux.zip` from https://github.com/DanielSWolf/rhubarb-lip-sync/releases) into `tools/`. See [presenter/README.md](../microservices/video_gen_service/presenter/README.md).
 
-Simplest: **`python start.py`** (or double-click `start.bat`). It starts every service and the v2 UI in the background and opens the v2 UI; Ctrl+C stops them all. Alternatively, on Windows **`run.bat`** starts each service in its own window (`dev.bat` adds auto-reload), and on macOS / Linux use `./run.sh`; all of them start the v2 UI too. Open **http://127.0.0.1:8011** (the v2 UI, the default) and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). The old UI is still served by the gateway at http://127.0.0.1:8000: use it as the fallback when the v2 UI is not running.
+Simplest: **`python start.py`**. It starts every service and the v2 UI in the background and opens the v2 UI; Ctrl+C stops them all. Open **http://127.0.0.1:8011** and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). The v2 UI is the only UI: the gateway on :8000 serves the API, not pages.
 
-If the backend is already running and only the v2 UI is down (or you closed its window), start the UI on its own with **`run_v2.bat`** on Windows or **`./run_v2.sh`** on macOS / Linux. Both serve http://127.0.0.1:8011, warn you if the gateway on :8000 is not answering, and stop with Ctrl+C.
+If the backend is already running and only the v2 UI is down (or you closed its window), start the UI on its own with **`python frontend-v2/serve.py`** (or `frontend-v2\serve.bat` on Windows). It serves http://127.0.0.1:8011 and stops with Ctrl+C.
 
 To start them by hand, run each in its own terminal:
 
@@ -46,7 +46,7 @@ Optional settings go in a `.env` file at the project root. Shared ones use the `
 | `VIDEO_{PLANNER,SCRIPT,REVIEWER}_{PROVIDER,MODEL,API_KEY}` | the model for each video agent role |
 | `TRAINING_AUTH_SECRET` | token signing key (auto-generated into `.auth_secret` if unset) |
 
-The v2 UI can run on its own with `run_v2.bat` / `./run_v2.sh` (or `frontend-v2\serve.bat`, or `python frontend-v2/serve.py`): it serves http://127.0.0.1:8011 and passes `/api`, `/generated`, `/uploads` and `/static` to the gateway on :8000, so the backend needs no CORS change. To host the old frontend separately, run `frontend\serve.bat` and open http://127.0.0.1:5500; it calls the API on port 8000 (change `frontend/config.js` if yours differs).
+The v2 UI (`python frontend-v2/serve.py`) serves http://127.0.0.1:8011 and passes `/api`, `/generated`, `/uploads` and `/static` to the gateway on :8000, so the browser stays on one origin and the gateway allows no cross-origin calls by default (`GATEWAY_CORS_ORIGINS` adds a host).
 
 ## Tests
 
@@ -63,13 +63,7 @@ python -m pytest microservices/roleplay_service/test_service.py
 python -m pytest microservices/analytics_service/test_service.py
 ```
 
-All run offline on temporary storage, never modify `training.db` and never call ElevenLabs. `test_gateway.py` also checks that every API call in `frontend/*.js` (the old UI) still reaches a working handler; it does not scan `frontend-v2/` yet. Check the v2 UI in a browser at http://127.0.0.1:8011.
-
-Browser check of the real UI (starts the whole stack on copies of the data, logs in as an admin and a learner, opens every page):
-
-```bash
-python scripts/ui_smoke.py
-```
+All run offline on temporary storage, never modify `training.db` and never call ElevenLabs. `test_gateway.py` also checks that every API call in `frontend-v2/js/` still reaches a working handler. Check the UI itself in a browser at http://127.0.0.1:8011.
 
 Run the files one per command: the backend reads its settings once per process.
 

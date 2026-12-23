@@ -1,9 +1,9 @@
 # Database reference: every table and column
 
 One line for every column in the platform's 8 SQLite databases, checked against the live files.
-For how the databases fit together (ids shared between services, renames, naming problems still open) read
-[docs/database.md](docs/database.md); for where each file lives and how to move it, see section 13 of
-[PROJECT_BREAKDOWN.md](PROJECT_BREAKDOWN.md).
+For how the databases fit together (on-screen words vs table names, ids shared between services, renames,
+naming problems still open) read [docs/database.md](docs/database.md). Where each file lives and how to move
+it: [Where the files are](#where-the-files-are).
 
 Conventions used everywhere:
 
@@ -24,6 +24,31 @@ Conventions used everywhere:
 | [assessment.db](#assessmentdb-assessment-engine-8005) | assessment-engine (8005) | assessments, attempts, proctor_events, service_meta |
 | [roleplay.db](#roleplaydb-roleplay-service-8006) | roleplay-service (8006) | leads, lead_calls, assignment_rules, policy_documents, service_meta |
 | [gateway.db](#gatewaydb-gateway-8000) | gateway (8000) | policy_documents, render_writebacks, generation_runs |
+
+---
+
+## Where the files are
+
+Paths are from the project root. Each file is created on the service's first start, and every `*.db` is git-ignored.
+
+| Database | Path | Owner (port) | Main tables | Move it with (`.env`) |
+|---|---|---|---|---|
+| `training.db` | `training.db` | monolith (8010) | policies, uploaded_files, learning_assets, user_progress, roleplay_scenarios / sessions / messages / evaluations / assignments | `TRAINING_DATABASE_URL` |
+| `auth.db` | `microservices/core_auth_service/data/auth.db` | core-auth-service (8001) | users, teams, team_members, sales_channels | `AUTH_DATABASE_URL` |
+| `pdf_service.db` | `microservices/pdf_service/data/pdf_service.db` | pdf-service (8002) | documents, chunks, chunk_vectors, document_structures | `DATA_DIR` (the folder) |
+| `mcq_service.db` | `microservices/mcq_gen_service/data/mcq_service.db` | mcq-gen-service (8003) | questions | `MCQ_DB_PATH` |
+| `video_service.db` | `microservices/video_gen_service/data/video_service.db` | video-gen-service (8004) | courses, video_scripts, render_jobs | `VIDEO_DB_PATH` |
+| `assessment.db` | `microservices/assessment_engine/data/assessment.db` | assessment-engine (8005) | assessments, attempts, proctor_events | `ASSESSMENT_DATABASE_URL` |
+| `roleplay.db` | `microservices/roleplay_service/data/roleplay.db` | roleplay-service (8006) | leads, lead_calls, assignment_rules | `ROLEPLAY_DATABASE_URL` |
+| `gateway.db` | `microservices/gateway/data/gateway.db` | gateway (8000) | policy_documents, render_writebacks, generation_runs | `GATEWAY_DB_PATH` |
+
+Things that look like databases but are not in use:
+
+- **`training.db` also holds old copies** of `leads`, `attempts`, `assessments` and `test_progress` from before the split. Each service copies its rows out once, on its first start (`microservices/common/legacy.py`), and from then on uses only its own database. training.db is opened read-only for this and left as it is.
+- **`gateway.db` in the project root** is an empty, unused file left from an early run. The gateway's database is the one under `microservices/gateway/data/`.
+- **`backups/cleanup-20261014-111527/`** holds copies of the databases from the October clean-up, under the same relative paths.
+
+Files: uploads in `uploads/`; rendered videos, scripts and the voice cache in `OUTPUT/` and `generated/`.
 
 ---
 
