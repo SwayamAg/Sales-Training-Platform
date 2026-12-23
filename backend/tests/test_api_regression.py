@@ -51,6 +51,7 @@ if str(TMP.as_posix()) not in get_settings().database_url:
 
 @pytest.fixture(scope="module")
 def ctx():
+    """Start the monolith and core-auth on temporary databases, with an admin and a learner signed in."""
     use_temp_databases(TMP, TMP / "training.db")
     monolith_llm_off()  # the AI routes are checked for their offline behaviour
     # runs startup (migrations, seeding, qid backfill)
@@ -71,6 +72,7 @@ def ctx():
 
 # ── Auth & access control ────────────────────────────────────────────────────
 def test_health_is_public(ctx):
+    """The health check needs no login."""
     assert ctx["client"].get("/api/health").status_code == 200
 
 
@@ -85,6 +87,7 @@ def test_routes_need_the_service_token(ctx):
 
 
 def test_learner_cannot_call_admin_routes(ctx):
+    """Learners get 403 on admin routes."""
     c, h = ctx["client"], ctx["learner"]
     assert c.get("/api/question-bank", headers=h).status_code == 403
     assert c.post("/api/admin/assets/assign", json={"asset_id": 40, "user_ids": [ctx["learner_id"]]},
@@ -93,6 +96,7 @@ def test_learner_cannot_call_admin_routes(ctx):
 
 
 def test_bootstrap_for_both_roles(ctx):
+    """Bootstrap works for admins and learners."""
     for role in ("admin", "learner"):
         res = ctx["client"].get("/api/bootstrap", headers=ctx[role])
         assert res.status_code == 200, res.text
@@ -121,6 +125,7 @@ def test_policy_pdfs_resolve(ctx):
 
 
 def test_policy_update(ctx):
+    """An admin can update a policy."""
     c = ctx["client"]
     db = SessionLocal()
     try:
@@ -133,6 +138,7 @@ def test_policy_update(ctx):
 
 
 def test_upload_txt_document_without_autogeneration(ctx):
+    """A .txt document can be uploaded without generating assets."""
     text = ("Regression Plan brochure. The grace period is 30 days for annual mode. "
             "Minimum entry age is 18 years and maximum entry age is 60 years. ") * 10
     res = ctx["client"].post(
@@ -158,12 +164,14 @@ def test_upload_txt_document_without_autogeneration(ctx):
 
 # ── Question bank ────────────────────────────────────────────────────────────
 def _bank(ctx) -> list:
+    """Return the question bank as an admin sees it."""
     res = ctx["client"].get("/api/question-bank", headers=ctx["admin"])
     assert res.status_code == 200, res.text
     return res.json()["questions"]
 
 
 def test_question_bank_lifecycle(ctx):
+    """Questions can be added, edited, reviewed and deleted."""
     c, h = ctx["client"], ctx["admin"]
     before = len(_bank(ctx))
     assert before > 0
@@ -199,6 +207,7 @@ def test_ai_question_generation_without_llm(ctx):
 
 # ── Gateway support routes ───────────────────────────────────────────────────
 def test_internal_routes(ctx):
+    """Internal routes need the service token; user headers are refused."""
     c = ctx["client"]
     assert c.get("/api/internal/policies/6", headers=as_user((ctx["admin_id"], "HSBC"), "admin")).status_code == 401
     info = c.get("/api/internal/policies/6", headers={"X-Internal-Token": INTERNAL_TOKEN})

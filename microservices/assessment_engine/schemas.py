@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class ComposeRequest(BaseModel):
+    """Request body for creating a test (the gateway fills in the questions)."""
     policy_id: Optional[int] = None
     title: str = Field(min_length=1)
     channel: Optional[str] = None
@@ -40,6 +41,7 @@ class WindowUpdate(BaseModel):
 
 
 class AssignRequest(BaseModel):
+    """Who to assign a test to; replace drops the earlier assignees."""
     channel: Optional[str] = None
     team_id: Optional[int] = None
     user_ids: List[int] = []
@@ -47,10 +49,12 @@ class AssignRequest(BaseModel):
 
 
 class BulkApprove(BaseModel):
+    """Ids of tests to approve (empty means all)."""
     ids: List[int] = []
 
 
 class SubmitRequest(BaseModel):
+    """A learner's answers to a test."""
     user_id: Optional[int] = None  # only honoured for admins; learners always submit as themselves
     assessment_id: int
     answers: Dict[str, str]
@@ -59,16 +63,19 @@ class SubmitRequest(BaseModel):
 
 
 class ProctorEventIn(BaseModel):
+    """A proctoring event reported by the browser."""
     event_type: str = Field("violation", max_length=60)
     assessment_id: Optional[int] = None
     details: Dict[str, Any] = {}
 
 
 class QuestionReviewItem(BaseModel):
+    """One question in a test and the review status to give it."""
     assessment_id: int
     question_index: int
     review_status: str = "Approved"
 
 
 class QuestionReview(BaseModel):
+    """Request body for reviewing several test questions."""
     items: List[QuestionReviewItem]

@@ -83,6 +83,7 @@ def test_rating_clamping():
 # ─── 2. TRANSCRIPT QUOTE VERIFICATION TESTS ───────────────────────────────────
 
 def test_verify_quote_in_transcript():
+    """Quotes are matched to the trainee's transcript, exactly or nearly."""
     agent_transcript = [
         "Good morning Priya, I am calling from Canara HSBC Life Insurance.",
         "May I ask what existing cover you currently have in place for your 3 year old daughter?",
@@ -102,6 +103,7 @@ def test_verify_quote_in_transcript():
 # ─── 3. LOCAL RAG VECTOR SEARCH & CLAIM VERIFICATION TESTS ────────────────────
 
 def test_local_rag_search_and_retrieval():
+    """Searching the document index returns chunks with their document and page."""
     rag = get_rag_service()
     assert len(rag.chunks) > 0
 
@@ -115,6 +117,7 @@ def test_local_rag_search_and_retrieval():
 
 
 def test_claim_verification_supported_and_contradicted():
+    """A true claim is supported and a false one is contradicted by the documents."""
     rag = get_rag_service()
 
     # Trainee statements: one correct tax claim, one demonstrably false suicide claim
@@ -135,6 +138,7 @@ def test_claim_verification_supported_and_contradicted():
 
 
 def test_claim_verification_unverified_claims():
+    """A claim the documents say nothing about is marked unverified."""
     rag = get_rag_service()
     trainee_statements = [
         "Our plan covers alien abduction and spaceship collisions with 5 crore bonus.",
@@ -148,6 +152,7 @@ def test_claim_verification_unverified_claims():
 
 def test_parse_and_repair_json():
     # Valid JSON
+    """Model output is parsed as JSON even inside code fences or with small errors."""
     raw_valid = '{"score": 85, "feedback": "Good job"}'
     assert parse_and_repair_json(raw_valid) == {"score": 85, "feedback": "Good job"}
 
@@ -169,6 +174,7 @@ def test_parse_and_repair_json():
 # ─── 5. LLM PROVIDER ABSTRACTION TESTS ────────────────────────────────────────
 
 def test_cloud_provider_disabled_in_mvp():
+    """The cloud provider is switched off and raises LLMError."""
     cloud = CloudLLMProvider("gemini")
     assert cloud.provider_name == "gemini"
     assert cloud.active_model == "none"
@@ -182,6 +188,7 @@ def test_cloud_provider_disabled_in_mvp():
 # ─── 6. END-TO-END API ROLEPLAY SESSION TESTS ─────────────────────────────────
 
 def test_api_roleplay_endpoints():
+    """The roleplay API runs a full session: start, messages, end and report."""
     ensure_database()
     user = type("MockUser", (), {"id": 1, "role": "sales"})()
     token = create_token(user)

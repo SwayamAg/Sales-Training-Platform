@@ -10,6 +10,10 @@ transport = None
 
 
 def resolve_learners(channel, team_id, user_ids) -> list[int]:
+    """Ask core-auth-service which active learners match a channel, team and/or user list.
+
+    Answers 502 when the service is unreachable or fails.
+    """
     try:
         with httpx.Client(base_url=get_settings().core_auth_url, timeout=10, transport=transport) as client:
             response = client.post("/internal/users/resolve", headers={"X-Internal-Token": INTERNAL_TOKEN},

@@ -1,3 +1,4 @@
+"""Admin routes for assigning learning assets and policies to learners."""
 import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -10,6 +11,7 @@ router = APIRouter()
 
 @router.post("/api/admin/assets/assign")
 def assign_assets(req: AssetAssignRequest, db: Session = Depends(get_db)):
+    """Assign a learning asset to the learners matched by channel, team or user ids (adds to existing ones)."""
     asset = db.get(LearningAsset, req.asset_id) if req.asset_id else None
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -24,6 +26,7 @@ def assign_assets(req: AssetAssignRequest, db: Session = Depends(get_db)):
 
 @router.put("/api/admin/policies/{policy_id}/assign")
 def assign_policy(policy_id: int, payload: AssetAssignRequest, db: Session = Depends(get_db)):
+    """Assign a policy to the learners matched by channel, team or user ids (adds to existing ones)."""
     policy = db.get(Policy, policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")

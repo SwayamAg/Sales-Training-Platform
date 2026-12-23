@@ -11,8 +11,10 @@ from fastapi import HTTPException
 
 
 class MonolithClient:
+    """HTTP client for another service's internal routes, signed with the shared service token."""
     def __init__(self, base_url: str, timeout: float, auth_secret: str, project_root: Path,
                  transport: Optional[httpx.AsyncBaseTransport] = None):
+        """Store where the service is and how to sign requests to it."""
         self.base_url = base_url
         self.timeout = timeout
         self.auth_secret = auth_secret
@@ -20,6 +22,7 @@ class MonolithClient:
         self.transport = transport
 
     def headers(self) -> Dict[str, str]:
+        """Return the X-Internal-Token header, derived from the shared auth secret (503 if there is none)."""
         secret = self.auth_secret
         secret_file = self.project_root / ".auth_secret"
         if not secret and secret_file.exists():

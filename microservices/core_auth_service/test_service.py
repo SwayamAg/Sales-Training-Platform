@@ -36,6 +36,7 @@ SERVICE = {"X-Internal-Token": tokens.internal_token()}
 
 @pytest.fixture(scope="module")
 def ctx():
+    """Start core-auth-service on a temporary database, with an admin and two learners."""
     use_temp_databases(TMP, TMP / "training.db")
     with TestClient(app) as client:
         admin, learners = people(2)
@@ -48,12 +49,14 @@ def ctx():
 
 @pytest.fixture(autouse=True)
 def fresh_limits():
+    """Clear the login limits before and after each test."""
     limiter.reset()
     yield
     limiter.reset()
 
 
 def make_user(ctx, email: str, password: str = "Secret-123", **extra) -> int:
+    """Create a user as the admin and return their id."""
     res = ctx["c"].post("/users", headers=ctx["admin"], json={"name": "Test Rep", "email": email, "password": password,
                                                              "channel": "HSBC", **extra})
     assert res.status_code == 200, res.text
@@ -61,15 +64,18 @@ def make_user(ctx, email: str, password: str = "Secret-123", **extra) -> int:
 
 
 def login(ctx, email: str, password: str, **extra):
+    """Try to sign in and return the response."""
     return ctx["c"].post("/auth/login", json={"email": email, "password": password, **extra})
 
 
 def verify(ctx, token: str):
+    """Verify a token as the gateway does and return the response."""
     return ctx["c"].post("/auth/verify", headers=SERVICE, json={"token": token})
 
 
 # ── Data ─────────────────────────────────────────────────────────────────────
 def test_users_teams_and_channels_were_imported(ctx):
+    """Users, teams, members and channels are copied from training.db on first start."""
     legacy = sqlite3.connect(TMP / "training.db")
     try:
         users = legacy.execute("SELECT id, email, password_hash FROM users").fetchall()
@@ -109,6 +115,7 @@ def test_a_new_install_seeds_random_passwords(tmp_path, monkeypatch):
 
 # ── Passwords (SEC-03) ───────────────────────────────────────────────────────
 def test_password_hashes_are_salted_scrypt():
+    """Passwords are hashed with salted scrypt, and bad input never verifies."""
     first, second = hash_password("same", 2 ** 10, 8, 1), hash_password("same", 2 ** 10, 8, 1)
     assert first != second and first.startswith("scrypt$1024$8$1$")
     assert verify_password("same", first) == (True, False)
@@ -119,6 +126,7 @@ def test_password_hashes_are_salted_scrypt():
 
 
 def test_monolith_hash_is_upgraded_at_login(ctx):
+    """An old SHA-256 hash still works once and is replaced with scrypt."""
     user_id = make_user(ctx, "legacy.hash@example.com")
     db = auth_db()
     try:  # as the monolith stored it: unsalted SHA-256
@@ -138,6 +146,7 @@ def test_monolith_hash_is_upgraded_at_login(ctx):
 
 # ── Sign-in ──────────────────────────────────────────────────────────────────
 def test_login_returns_a_token_and_the_user(ctx):
+    """Login returns a token that verifies, and the user without secrets."""
     make_user(ctx, "login.rep@example.com", enrollment_id="EMP7001")
     res = login(ctx, "Login.Rep@Example.com", "Secret-123")
     assert res.status_code == 200, res.text
@@ -166,6 +175,7 @@ def test_login_always_needs_the_password(ctx):
 
 
 def test_failures_look_the_same(ctx):
+    """Unknown email and wrong password get the same answer."""
     make_user(ctx, "same.message@example.com")
     unknown = login(ctx, "nobody.here@example.com", "Secret-123")
     wrong = login(ctx, "same.message@example.com", "nope")
@@ -173,6 +183,7 @@ def test_failures_look_the_same(ctx):
 
 
 def test_inactive_users_cannot_sign_in(ctx):
+    """Deactivated users cannot sign in until reactivated."""
     user_id = make_user(ctx, "inactive.rep@example.com")
     assert ctx["c"].delete(f"/users/{user_id}", headers=ctx["admin"]).status_code == 200
     assert login(ctx, "inactive.rep@example.com", "Secret-123").status_code == 401
@@ -182,6 +193,7 @@ def test_inactive_users_cannot_sign_in(ctx):
 
 # ── Rate limits (SEC-09) ─────────────────────────────────────────────────────
 def test_repeated_failures_lock_the_email(ctx):
+    """Too many failures lock that email for a while, not other accounts."""
     make_user(ctx, "locked.rep@example.com")
     for _ in range(settings.login_email_failures):
         assert login(ctx, "locked.rep@example.com", "guess").status_code == 401
@@ -191,6 +203,7 @@ def test_repeated_failures_lock_the_email(ctx):
 
 
 def test_a_success_clears_the_failures(ctx):
+    """A successful login resets the failure count."""
     make_user(ctx, "clears.rep@example.com")
     for _ in range(settings.login_email_failures - 1):
         login(ctx, "clears.rep@example.com", "guess")
@@ -199,6 +212,7 @@ def test_a_success_clears_the_failures(ctx):
 
 
 def test_one_address_cannot_spray_many_accounts(ctx):
+    """One IP trying many accounts gets limited; other IPs do not."""
     c = ctx["c"]
     statuses = [c.post("/auth/login", headers={"X-Forwarded-For": "203.0.113.9"},
                        json={"email": f"spray{i}@example.com", "password": "x"}).status_code
@@ -211,6 +225,7 @@ def test_one_address_cannot_spray_many_accounts(ctx):
 
 # ── Tokens (SEC-04) ──────────────────────────────────────────────────────────
 def test_verify_rejects_bad_tokens(ctx):
+    """Tampered, malformed and old-format tokens are refused."""
     token = login(ctx, "login.rep@example.com", "Secret-123").json()["token"]
     assert verify(ctx, token[:-2] + ("A" if token[-2] != "A" else "B") + token[-1]).status_code == 401
     assert verify(ctx, "not-a-token").status_code == 401
@@ -220,6 +235,7 @@ def test_verify_rejects_bad_tokens(ctx):
 
 
 def test_tokens_expire(ctx, monkeypatch):
+    """Expired tokens are refused."""
     db = auth_db()
     try:
         user = db.get(User, ctx["learner_id"])
@@ -231,10 +247,12 @@ def test_tokens_expire(ctx, monkeypatch):
 
 
 def test_changes_revoke_issued_tokens(ctx):
+    """Changing a user's role, channel, email or password, or deactivating them, revokes their tokens."""
     c, h = ctx["c"], ctx["admin"]
     user_id = make_user(ctx, "revoke.rep@example.com")
 
     def fresh():
+        """Sign in again and return a token that verifies."""
         token = login(ctx, "revoke.rep@example.com", "Secret-123").json()["token"]
         assert verify(ctx, token).status_code == 200
         return token
@@ -258,6 +276,7 @@ def test_changes_revoke_issued_tokens(ctx):
 
 # ── Who may call ─────────────────────────────────────────────────────────────
 def test_routes_need_the_service_token_and_an_admin(ctx):
+    """Routes need the gateway's service token, and admin routes need an admin."""
     c = ctx["c"]
     assert c.get("/health").status_code == 200
     me = as_user((ctx["admin_id"], "HSBC"), "admin")
@@ -274,6 +293,7 @@ def test_routes_need_the_service_token_and_an_admin(ctx):
 
 # ── Users, teams and channels ────────────────────────────────────────────────
 def test_user_management(ctx):
+    """Users can be listed, created, updated and deactivated."""
     c, h = ctx["c"], ctx["admin"]
     user_id = make_user(ctx, "managed.rep@example.com", branch="Delhi")
     assert c.post("/users", headers=h, json={"name": "Dup", "email": "MANAGED.rep@example.com"}).status_code == 400
@@ -288,6 +308,7 @@ def test_user_management(ctx):
 
 
 def test_team_lifecycle_and_learner_resolution(ctx):
+    """Teams can be managed, and learner lookup skips inactive users."""
     c, h = ctx["c"], ctx["admin"]
     res = c.post("/teams", json={"name": "Auth Test Team", "channel": "HSBC"}, headers=h)
     assert res.status_code == 200, res.text
@@ -300,6 +321,7 @@ def test_team_lifecycle_and_learner_resolution(ctx):
     c.delete(f"/users/{inactive}", headers=h)
 
     def resolve(**query):
+        """Return the user ids that match the query."""
         return c.post("/internal/users/resolve", headers=SERVICE, json=query).json()["user_ids"]
 
     assert resolve(team_id=team_id) == [ctx["learner_id"]]  # inactive members are left out
@@ -312,6 +334,7 @@ def test_team_lifecycle_and_learner_resolution(ctx):
 
 
 def test_channels(ctx):
+    """Channels can be added (idempotently), listed and deleted."""
     c, h = ctx["c"], ctx["admin"]
     assert c.post("/channels", json={"name": "Auth Test Channel"}, headers=h).status_code == 200
     assert c.post("/channels", json={"name": "Auth Test Channel"}, headers=h).status_code == 200  # idempotent
@@ -332,6 +355,7 @@ def test_bootstrap_part_shows_learners_only_themselves(ctx):
 
 
 def test_counters_other_services_update(ctx):
+    """Other services can update skill scores and violation counts."""
     c, uid = ctx["c"], ctx["other_id"]
     assert c.put(f"/internal/users/{uid}/skills", headers=SERVICE, json={"empathy_score": 7.5}).status_code == 200
     before = c.get(f"/internal/users/{uid}", headers=SERVICE).json()

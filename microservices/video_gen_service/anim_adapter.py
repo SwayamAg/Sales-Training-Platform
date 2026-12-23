@@ -99,11 +99,13 @@ def _fit(text: str, limit: int) -> str:
 
 
 def _position(value: Any) -> str:
+    """Map a script position to one the engine supports ('center' if unknown)."""
     pos = POSITIONS.get(value, value) if isinstance(value, str) else "center"
     return pos if pos in ENGINE_POSITIONS else "center"
 
 
 def _element(e: Dict[str, Any], assets: Dict[str, str], used: Dict[str, Dict[str, str]]) -> Optional[Dict[str, Any]]:
+    """Translate one script element into the engine's element format. None if it cannot be drawn."""
     kind = e.get("type")
     out: Dict[str, Any] = {"id": e["id"], "position": _position(e.get("position", "center")), "layer": LAYERS.get(kind, 3)}
     if kind == "illustration":
@@ -217,14 +219,17 @@ def to_engine_project(video: Dict[str, Any], captions: bool = True, align_transi
 
 
 class RenderFailed(Exception):
+    """Raised when the animation engine fails to render a video."""
     pass
 
 
 def engine_dir() -> Path:
+    """The folder of the vector animation engine."""
     return Path(settings.anim_engine_dir)
 
 
 def _find_npx() -> Optional[str]:
+    """Find npx on PATH or in the usual Node.js install folders. None if Node.js is missing."""
     on_path = shutil.which("npx")
     if on_path:
         return on_path
@@ -241,7 +246,7 @@ def available() -> bool:
         and _find_npx() is not None
 
 
-def render(video: Dict[str, Any], out_mp4: Path, keep_project: Optional[Path] = None, timeout: float = 1800,
+def render(video: Dict[str, Any], out_mp4: Path, keep_project: Optional[Path] = None, timeout: float = 1800, #SAM
            align_transitions: bool = False, keep_clear: str = "", captions: bool = True,
            lift_bottom: bool = False) -> Path:
     """Render a video.json to an MP4 with the engine. Writes the engine project next to the MP4 when asked."""

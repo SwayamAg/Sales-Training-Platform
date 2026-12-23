@@ -28,6 +28,7 @@ transport: Optional[httpx.AsyncBaseTransport] = None
 
 
 class DocumentsUnavailable(Exception):
+    """Raised when the policy brochure cannot be fetched from pdf-service."""
     pass
 
 
@@ -43,15 +44,18 @@ class Grounding:
 
     @property
     def available(self) -> bool:
+        """True when a brochure was found for the call."""
         return bool(self.document_id)
 
 
 def _client(timeout: float = 30.0) -> httpx.AsyncClient:
+    """An HTTP client for pdf-service that sends the service token."""
     return httpx.AsyncClient(base_url=settings.pdf_service_url, timeout=timeout, transport=transport,
                              headers=internal_headers())
 
 
 async def policies() -> List[Dict[str, Any]]:
+    """Every policy from the monolith ([] if it cannot be reached)."""
     try:
         return (await monolith.client().call("GET", "/api/internal/policies")).json()
     except Exception as exc:  # HTTPException from the client, or anything below it
@@ -60,6 +64,7 @@ async def policies() -> List[Dict[str, Any]]:
 
 
 def _recommended_title(lead: Lead) -> Optional[str]:
+    """The first product recommended in a lead's cached guidance, or None."""
     try:
         guidance = json.loads(lead.ai_guidance or "null")
         recs = (guidance or {}).get("recommended_policies") or []
@@ -69,6 +74,7 @@ def _recommended_title(lead: Lead) -> Optional[str]:
 
 
 async def policy_for(lead: Lead) -> Optional[Dict[str, Any]]:
+    """The policy a lead's call is about: the lead's own policy, else the one its guidance recommends."""
     live = await policies()
     by_id = {p["id"]: p for p in live}
     if lead.policy_id and lead.policy_id in by_id:
@@ -81,6 +87,7 @@ async def policy_for(lead: Lead) -> Optional[Dict[str, Any]]:
 
 
 def _norm(title: str) -> str:
+    """Lower-case a title and collapse its spaces, for comparing titles."""
     return re.sub(r"\s+", " ", (title or "").strip().lower())
 
 
@@ -117,6 +124,7 @@ _chunk_cache: Dict[str, List[Dict[str, Any]]] = {}
 
 
 async def _chunks(document_id: str) -> List[Dict[str, Any]]:
+    """A document's chunks from pdf-service, without duplicates, cached in memory."""
     if document_id not in _chunk_cache:
         async with _client() as client:
             found = await client.get(f"/documents/{document_id}/chunks", params={"limit": 500})
@@ -132,6 +140,7 @@ async def _chunks(document_id: str) -> List[Dict[str, Any]]:
 
 
 def forget_documents() -> None:
+    """Clear the cached document chunks."""
     _chunk_cache.clear()
 
 
@@ -153,6 +162,7 @@ async def policy_for_scenario(policy_id: Optional[int]) -> Optional[Dict[str, An
 
 
 async def grounding_for_scenario(db: Session, policy_id: Optional[int]) -> Grounding:
+    """The brochure grounding for a monolith roleplay scenario's policy."""
     policy = await policy_for_scenario(policy_id)
     if not policy:
         return Grounding(reason="No policy brochure has been uploaded yet, so product claims could not be checked "
@@ -161,6 +171,10 @@ async def grounding_for_scenario(db: Session, policy_id: Optional[int]) -> Groun
 
 
 async def grounding_for_policy(db: Session, policy: Dict[str, Any]) -> Grounding:
+    """The brochure grounding for a policy: its document, chunks and facts.
+
+    If the brochure cannot be fetched, the result says why instead.
+    """
     try:
         document_id = await document_for(db, policy)
         chunks = await _chunks(document_id)

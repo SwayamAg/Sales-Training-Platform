@@ -22,6 +22,7 @@ DIFFICULTIES = {"Easy", "Medium", "Hard", "Mixed"}
 
 
 class ModuleCreateRequest(BaseModel):
+    """Request body for creating a video module from a policy or document."""
     policy_id: Optional[int] = None
     document_id: Optional[int] = None
     source_document_id: Optional[int] = None  # old name of document_id, still accepted
@@ -33,6 +34,7 @@ class ModuleCreateRequest(BaseModel):
 
 
 class QuestionBatchRequest(BaseModel):
+    """Request body for generating a batch of questions."""
     policy_id: Optional[int] = 0
     document_id: Optional[int] = None
     source_document_id: Optional[int] = None  # old name of document_id, still accepted
@@ -44,6 +46,7 @@ class QuestionBatchRequest(BaseModel):
 
 
 class QuestionUpdateRequest(BaseModel):
+    """Fields of a question to change; fields left out stay as they are."""
     prompt: Optional[str] = None
     options: Optional[list[str]] = None
     answer: Optional[str] = None
@@ -56,18 +59,21 @@ class QuestionUpdateRequest(BaseModel):
 
 
 class QuestionBulkUpdateRequest(BaseModel):
+    """Request body for changing the channel or review status of several questions."""
     qids: list[str]
     channel: Optional[str] = None
     review_status: Optional[str] = None
 
 
 def _policy_context(db: Session, policy: Policy, limit: int = 6000) -> str:
+    """Return a policy's summary, target customer and the start of its document text, for prompts."""
     doc = db.get(UploadedFile, policy.file_id) if policy.file_id else None
     text = (doc.extracted_text if doc else "") or ""
     return f"Summary: {policy.summary}\nTarget customer: {policy.target_customer}\n\n{text[:limit]}"
 
 
 def _string_list(value) -> list[str]:
+    """Turn a list, or text split by newlines or semicolons, into a clean list of strings."""
     if isinstance(value, list):
         return [str(v).strip() for v in value if str(v).strip()]
     if isinstance(value, str) and value.strip():
@@ -180,6 +186,7 @@ async def create_module(payload: ModuleCreateRequest, background_tasks: Backgrou
 
 # ── Question authoring ───────────────────────────────────────────────────────
 def _bank_for(db: Session, policy: Policy | None, channel: str) -> LearningAsset:
+    """Return the question bank for a policy and channel, creating it if there is none."""
     query = db.query(LearningAsset).filter(LearningAsset.asset_type == "question_bank",
                                            LearningAsset.policy_id == (policy.id if policy else None))
     bank = query.filter(LearningAsset.title.like(f"%{channel}%")).first() or query.first()
@@ -193,6 +200,7 @@ def _bank_for(db: Session, policy: Policy | None, channel: str) -> LearningAsset
 
 
 def _normalize_generated(raw: dict, wanted_type: str, difficulty: str) -> dict | None:
+    """Turn a question written by the model into the bank's format. None if it has no prompt."""
     prompt = str(raw.get("prompt") or raw.get("question") or "").strip()
     if not prompt:
         return None
@@ -289,6 +297,7 @@ async def generate_question_batch(payload: QuestionBatchRequest, db: Session = D
 
 @router.put("/api/questions/{qid}")
 def update_question(qid: str, payload: QuestionUpdateRequest, db: Session = Depends(get_db)) -> dict:
+    """Change a question in the bank (404 if not found)."""
     found = questions_by_qid(db, [qid])
     if qid not in found:
         raise HTTPException(status_code=404, detail="Question not found")
@@ -308,6 +317,7 @@ def update_question(qid: str, payload: QuestionUpdateRequest, db: Session = Depe
 
 @router.post("/api/question-bank/bulk-update")
 def bulk_update_questions(payload: QuestionBulkUpdateRequest, db: Session = Depends(get_db)) -> dict:
+    """Change the channel and/or review status of several questions."""
     if not (payload.channel or payload.review_status):
         raise HTTPException(status_code=400, detail="Nothing to update")
     found = questions_by_qid(db, payload.qids)

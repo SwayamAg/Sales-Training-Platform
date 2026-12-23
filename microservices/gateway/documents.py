@@ -12,6 +12,7 @@ from .upstreams import call
 
 
 async def policy_info(policy_id: int) -> Dict[str, Any]:
+    """Fetch a policy document's details from the monolith."""
     response = await call(ctx.ups.monolith, "GET", f"/api/internal/policies/{policy_id}", headers=ctx.ups.internal_headers())
     return response.json()
 

@@ -14,7 +14,9 @@ policy plan""".split())
 
 
 class UpstreamError(Exception):
+    """An error from pdf-service, with the status code to pass on."""
     def __init__(self, status_code: int, detail: str):
+        """Keep the status code and message."""
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
@@ -26,11 +28,13 @@ class PdfServiceClient:
     `transport` lets tests run pdf-service in-process (httpx.ASGITransport)."""
 
     def __init__(self, base_url: str, timeout: float = 10.0, transport: Optional[httpx.AsyncBaseTransport] = None):
+        """Set where pdf-service is and how long to wait for it."""
         self.base_url = base_url
         self.timeout = timeout
         self.transport = transport
 
     def _client(self) -> httpx.AsyncClient:
+        """An HTTP client for pdf-service that sends the service token."""
         return httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout, transport=self.transport,
                                  headers=internal_headers())  # pdf-service needs the service token (SEC-13)
 
@@ -95,6 +99,7 @@ class PdfServiceClient:
         return select_passages(chunks, query, fallback_order, max_passages, passage_chars)
 
     async def healthy(self) -> bool:
+        """True when pdf-service answers its health check within 2 seconds."""
         try:
             async with self._client() as client:
                 return (await client.get("/health", timeout=2.0)).status_code == 200
@@ -103,6 +108,7 @@ class PdfServiceClient:
 
 
 def tokenize(text: str) -> List[str]:
+    """The lower-case words of a text, without short words and stopwords."""
     return [t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) > 2 and t not in STOPWORDS]
 
 

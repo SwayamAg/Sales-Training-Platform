@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def main() -> int:
+    """Report the documents to re-index; with --apply, back up and re-index them."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true", help="re-index (after a backup); without it, only report")
     parser.add_argument("--no-embed", action="store_true", help="parse again but do not load the embedding model")

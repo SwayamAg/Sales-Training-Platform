@@ -24,6 +24,7 @@ from .ratelimit import LoginLimiter
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    """Run startup when the app starts."""
     startup()
     yield
 
@@ -35,6 +36,7 @@ _DUMMY_HASH = None  # spends the same time on unknown emails as on known ones
 
 
 def startup() -> None:
+    """Create the database and prepare a dummy hash, so a login for an unknown email takes as long as a real one."""
     global _DUMMY_HASH
     init_db()
     _DUMMY_HASH = hash_password("dummy-password", settings.scrypt_n, settings.scrypt_r, settings.scrypt_p)
@@ -42,15 +44,18 @@ def startup() -> None:
 
 # ── Who may call ─────────────────────────────────────────────────────────────
 def internal(x_internal_token: Optional[str] = Header(None)) -> None:
+    """FastAPI dependency: the request must carry the service token (403 otherwise)."""
     if not x_internal_token or not hmac.compare_digest(x_internal_token, tokens.internal_token()):
         raise HTTPException(status_code=403, detail="Service route")
 
 
 def via_gateway(_: None = Depends(internal), who: Caller = Depends(caller)) -> Caller:
+    """FastAPI dependency: a request from the gateway, with the caller it verified."""
     return who
 
 
 def gateway_admin(who: Caller = Depends(via_gateway)) -> Caller:
+    """FastAPI dependency: a request from the gateway on behalf of an admin (403 otherwise)."""
     if not who.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
     return who
@@ -65,29 +70,35 @@ INTERNAL_FIELDS = ("id", "name", "email", "role", "channel", "branch", "enrollme
 
 
 def _iso(value):
+    """Format datetimes as ISO strings ending in Z; other values pass through."""
     return value.isoformat() + "Z" if isinstance(value, datetime) else value
 
 
 def user_row(user: User) -> Dict[str, Any]:
+    """A user as a dict with every column except secrets, plus their team ids."""
     data = {c.name: _iso(getattr(user, c.name)) for c in User.__table__.columns if c.name not in HIDDEN}
     data["team_ids"] = [t.id for t in user.teams]
     return data
 
 
 def user_out(user: User) -> Dict[str, Any]:
+    """A user as the API returns it (the public fields only)."""
     row = user_row(user)
     return {k: row[k] for k in USER_OUT}
 
 
 def team_out(team: Team) -> Dict[str, Any]:
+    """A team as the API returns it."""
     return {"id": team.id, "name": team.name, "channel": team.channel, "description": team.description or ""}
 
 
 def team_row(team: Team) -> Dict[str, Any]:
+    """A team as a dict with every column."""
     return {c.name: _iso(getattr(team, c.name)) for c in Team.__table__.columns}
 
 
 def _user(db: Session, user_id: int) -> User:
+    """Return a user by id (404 if not found)."""
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -95,16 +106,19 @@ def _user(db: Session, user_id: int) -> User:
 
 
 def _hash(password: str) -> str:
+    """Hash a password with the configured scrypt cost."""
     return hash_password(password, settings.scrypt_n, settings.scrypt_r, settings.scrypt_p)
 
 
 @app.get("/health")
 def health():
+    """Health check."""
     return {"service": settings.service_name, "status": "healthy"}
 
 
 # ── Login (the only open route) ──────────────────────────────────────────────
 class LoginRequest(BaseModel):
+    """Request body for signing in."""
     email: EmailStr
     password: str = ""
     enrollment_id: str = ""
@@ -114,6 +128,11 @@ class LoginRequest(BaseModel):
 # single sign-on (OpenID Connect / SAML, e.g. Microsoft Entra ID), which also handles leavers.
 @app.post("/auth/login")
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    """Sign in with email and password and return a token and the user.
+
+    Failed attempts are rate-limited per IP and per email, and unknown emails and wrong
+    passwords get the same answer. Old monolith hashes are upgraded to scrypt on success.
+    """
     ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0].strip()
     email = payload.email.lower().strip()
     wait = limiter.retry_after(ip, email)
@@ -137,6 +156,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 # ── For the gateway and the services ─────────────────────────────────────────
 class TokenIn(BaseModel):
+    """A login token to verify."""
     token: str
 
 
@@ -153,16 +173,19 @@ def verify(payload: TokenIn, db: Session = Depends(get_db)):
 
 @app.get("/internal/users", dependencies=[Depends(internal)])
 def internal_users(db: Session = Depends(get_db)) -> List[dict]:
+    """Every user's internal fields, for other services."""
     return [{f: getattr(u, f) for f in INTERNAL_FIELDS} for u in db.query(User).all()]
 
 
 @app.get("/internal/users/{user_id}", dependencies=[Depends(internal)])
 def internal_user(user_id: int, db: Session = Depends(get_db)) -> dict:
+    """One user's internal fields, for other services."""
     user = _user(db, user_id)
     return {f: getattr(user, f) for f in INTERNAL_FIELDS}
 
 
 class LearnerQuery(BaseModel):
+    """Which learners to find: by channel, team and/or user ids."""
     channel: Optional[str] = None
     team_id: Optional[int] = None
     user_ids: List[int] = []
@@ -183,6 +206,7 @@ def resolve(payload: LearnerQuery, db: Session = Depends(get_db)) -> dict:
 
 
 class SkillScores(BaseModel):
+    """A user's average skill scores; fields left out stay as they are."""
     product_knowledge_score: Optional[float] = None
     empathy_score: Optional[float] = None
     persuasion_score: Optional[float] = None
@@ -200,6 +224,7 @@ def store_skills(user_id: int, payload: SkillScores, db: Session = Depends(get_d
 
 @app.post("/internal/users/{user_id}/violation", dependencies=[Depends(internal)])
 def add_violation(user_id: int, db: Session = Depends(get_db)) -> dict:
+    """Add one proctoring violation to a user and return their new total."""
     user = _user(db, user_id)
     user.cheat_count = (user.cheat_count or 0) + 1
     db.commit()
@@ -219,6 +244,7 @@ def export_bootstrap(who: Caller = Depends(via_gateway), db: Session = Depends(g
 
 # ── User management (admin, through the gateway) ─────────────────────────────
 class UserCreate(BaseModel):
+    """Request body for creating a user."""
     name: str
     email: EmailStr
     password: str = "training123"
@@ -230,11 +256,13 @@ class UserCreate(BaseModel):
 
 @app.get("/users")
 def list_users(who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)) -> List[dict]:
+    """List all users, newest first (admins only)."""
     return [user_out(u) for u in db.query(User).order_by(User.id.desc()).all()]
 
 
 @app.post("/users")
 def create_user(payload: UserCreate, who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)) -> dict:
+    """Create a user (admins only). Emails must be unique, ignoring case."""
     if db.query(User).filter(func.lower(User.email) == payload.email.lower()).first():
         raise HTTPException(status_code=400, detail="Email already exists")
     data = payload.model_dump()
@@ -247,6 +275,10 @@ def create_user(payload: UserCreate, who: Caller = Depends(gateway_admin), db: S
 @app.put("/users/{user_id}")
 def update_user(user_id: int, payload: Dict[str, Any] = Body(...), who: Caller = Depends(gateway_admin),
                 db: Session = Depends(get_db)) -> dict:
+    """Update a user (admins only).
+
+    Changing their role, channel, email or password signs them out everywhere.
+    """
     user = _user(db, user_id)
     revoke = False
     for field in ("name", "branch", "role", "channel", "enrollment_id"):
@@ -268,6 +300,7 @@ def update_user(user_id: int, payload: Dict[str, Any] = Body(...), who: Caller =
 
 @app.delete("/users/{user_id}")
 def deactivate_user(user_id: int, who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)) -> dict:
+    """Deactivate a user and sign them out everywhere (admins only)."""
     user = _user(db, user_id)
     user.active = 0
     user.token_version = (user.token_version or 0) + 1
@@ -277,6 +310,7 @@ def deactivate_user(user_id: int, who: Caller = Depends(gateway_admin), db: Sess
 
 @app.post("/users/{user_id}/activate")
 def activate_user(user_id: int, who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)) -> dict:
+    """Reactivate a user (admins only)."""
     _user(db, user_id).active = 1
     db.commit()
     return {"ok": True}
@@ -284,6 +318,7 @@ def activate_user(user_id: int, who: Caller = Depends(gateway_admin), db: Sessio
 
 # ── Teams and channels ───────────────────────────────────────────────────────
 class TeamCreate(BaseModel):
+    """Request body for creating a team."""
     name: str
     channel: str = "HSBC"
     description: str = ""
@@ -291,11 +326,13 @@ class TeamCreate(BaseModel):
 
 @app.get("/teams")
 def list_teams(who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)) -> List[dict]:
+    """List all teams (admins only)."""
     return [team_out(t) for t in db.query(Team).all()]
 
 
 @app.post("/teams")
 def create_team(payload: TeamCreate, who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)) -> dict:
+    """Create a team with a unique name (admins only)."""
     if db.query(Team).filter(Team.name == payload.name).first():
         raise HTTPException(status_code=400, detail="A team with this name already exists")
     team = Team(**payload.model_dump())
@@ -306,6 +343,7 @@ def create_team(payload: TeamCreate, who: Caller = Depends(gateway_admin), db: S
 
 @app.delete("/teams/{team_id}")
 def delete_team(team_id: int, who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)) -> dict:
+    """Delete a team; its members stay (admins only)."""
     team = db.get(Team, team_id)
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
@@ -318,6 +356,7 @@ def delete_team(team_id: int, who: Caller = Depends(gateway_admin), db: Session 
 @app.put("/teams/{team_id}/members")
 def set_members(team_id: int, user_ids: List[int] = Body(...), who: Caller = Depends(gateway_admin),
                 db: Session = Depends(get_db)) -> dict:
+    """Replace a team's members with the given users (admins only)."""
     team = db.get(Team, team_id)
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
@@ -328,11 +367,13 @@ def set_members(team_id: int, user_ids: List[int] = Body(...), who: Caller = Dep
 
 @app.get("/channels")
 def list_channels(who: Caller = Depends(via_gateway), db: Session = Depends(get_db)) -> dict:
+    """List the sales channel names."""
     return {"channels": [c.name for c in db.query(SalesChannel).all()]}
 
 
 @app.post("/channels")
 def add_channel(payload: Dict[str, Any] = Body(...), who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)):
+    """Add a sales channel if it does not exist yet (admins only)."""
     name = str(payload.get("name", "")).strip()
     if name and not db.query(SalesChannel).filter(SalesChannel.name == name).first():
         db.add(SalesChannel(name=name))
@@ -342,6 +383,7 @@ def add_channel(payload: Dict[str, Any] = Body(...), who: Caller = Depends(gatew
 
 @app.delete("/channels/{name}")
 def delete_channel(name: str, who: Caller = Depends(gateway_admin), db: Session = Depends(get_db)):
+    """Delete a sales channel by name (admins only)."""
     channel = db.query(SalesChannel).filter(SalesChannel.name == name).first()
     if channel:
         db.delete(channel)

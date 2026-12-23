@@ -53,6 +53,7 @@ MCQ = [{"qid": f"q{i}", "type": "MCQ", "question_type": "MCQ", "prompt": f"Quest
 
 @pytest.fixture(scope="module")
 def ctx():
+    """Start analytics with every service it reads from, on temporary databases, with two learners' results."""
     settings.llm_enabled = engine_settings.llm_enabled = roleplay_settings.llm_enabled = False
     (TMP / "generated" / "asset-40-preview.mp4").write_bytes(b"x")  # one playable video
     use_temp_databases(TMP, TMP / "training.db")
@@ -91,6 +92,7 @@ def ctx():
 
 
 def test_access_rules(ctx):
+    """Reports need an admin; learners can only see their own phases."""
     c, h, p = ctx["c"], ctx["h"], ctx["people"]
     assert c.get("/reports/executive").status_code == 401
     assert c.get("/reports/executive", headers=h["a"]).status_code == 403
@@ -101,6 +103,7 @@ def test_access_rules(ctx):
 
 
 def test_executive_report(ctx):
+    """The executive report counts attempts, passes and the hardest questions."""
     report = ctx["c"].get("/reports/executive", headers=ctx["h"]["admin"]).json()
     assert report["totals"]["attempts"] == 2 and report["totals"]["roleplay_calls"] == 1
     assert report["totals"]["passed"] == 1  # a scored 50% on a 50% test; b scored 25%
@@ -113,6 +116,7 @@ def test_executive_report(ctx):
 
 
 def test_learner_report_uses_the_engines_grading(ctx):
+    """The learner report uses assessment-engine's grading per question."""
     a = ctx["people"]["a"][0]
     report = ctx["c"].get(f"/reports/learner/{a}", headers=ctx["h"]["admin"]).json()
     [test] = report["tests"]
@@ -125,6 +129,7 @@ def test_learner_report_uses_the_engines_grading(ctx):
 
 
 def test_phases_and_progress(ctx):
+    """Phases and progress reflect the learner's videos, tests and calls, without answer keys."""
     a = ctx["people"]["a"][0]
     phases = ctx["c"].get(f"/users/{a}/phases", headers=ctx["h"]["a"]).json()
     assert phases["phase2"]["complete"] and phases["phase3"]["unlocked"] and phases["phase1"]["watched"] == 1
@@ -135,6 +140,7 @@ def test_phases_and_progress(ctx):
 
 
 def test_leaderboard_uses_each_tests_pass_mark(ctx):
+    """The leaderboard uses each test's own pass mark, not a fixed 70%."""
     rows = {r["user_id"]: r for r in ctx["c"].get("/reports/leaderboard", headers=ctx["h"]["b"]).json()["leaderboard"]}
     a, b = ctx["people"]["a"][0], ctx["people"]["b"][0]
     assert rows[a]["best_score"] == 50.0 and rows[a]["passed"], "50% on a 50% test is a pass (the monolith assumed 70%)"
@@ -165,6 +171,7 @@ def test_skill_averages_span_tests_and_calls(ctx):
 
 
 def test_no_released_videos_is_not_counted_as_watched():
+    """With no videos released, phase 1 is not complete but tests are still open."""
     from microservices.analytics_service import reports
     none = reports.phases({"playable_video_ids": [], "watched_asset_ids": [], "channel": "HSBC"}, [], [])
     assert none["phase1"]["no_videos"] and not none["phase1"]["complete"] and none["phase1"]["watched"] == 0
@@ -176,9 +183,11 @@ def test_no_released_videos_is_not_counted_as_watched():
 
 
 def test_team_skill_averages_filter_by_channel_and_sales_campaign():
+    """Team skill averages count only active learners in the chosen channel."""
     from microservices.analytics_service.reports import team_skills
 
     def user(i, channel, pk, role="sales", active=1):
+        """A user row for the test."""
         return {"id": i, "role": role, "active": active, "channel": channel,
                 "product_knowledge_score": pk, "persuasion_score": 0, "empathy_score": 0}
     users = [user(1, "HSBC", 80), user(2, "HSBC", 60), user(3, "Agency", 40), user(4, "Agency", 0),

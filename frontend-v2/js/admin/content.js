@@ -94,13 +94,13 @@ export async function render(root, ctx) {
         <section class="section">
           <div class="section-head"><div><h2>Document library</h2><p>${docs.length} uploaded source${docs.length === 1 ? '' : 's'}.</p></div></div>
           <ul class="list">${docs.map(d => {
-            const p = policyOf(d.id);
-            const cur = String(d.id) === String(st.docId);
-            return `<li class="${cur ? '' : 'is-clickable'}" data-doc="${d.id}">${icon('doc')}
+    const p = policyOf(d.id);
+    const cur = String(d.id) === String(st.docId);
+    return `<li class="${cur ? '' : 'is-clickable'}" data-doc="${d.id}">${icon('doc')}
               <div class="grow"><div class="title ellipsis" title="${esc(d.filename)}">${esc(d.filename)}</div>
               <div class="meta">${p ? esc(p.title) + ' · ' : ''}${fmtDate(d.created_at, false)} · ${Math.round((d.extracted_text || '').length / 1024 * 10) / 10} KB text</div></div>
               ${cur ? tag('Source', 'info') : status(d.status || 'Processed')}</li>`;
-          }).join('') || '<li class="muted">No documents yet.</li>'}</ul>
+  }).join('') || '<li class="muted">No documents yet.</li>'}</ul>
         </section>
       </div>
     </div>`;
@@ -192,7 +192,7 @@ async function poll(policyId, root, ctx) {
   st.runPolicy = policyId;
   const tick = async () => {
     try {
-      st.run = await api(`/admin/auto-generation/${policyId}`);
+      st.run = await api(`/admin/auto-generation/${policyId}`); /* SAM*/
     } catch { st.poll = setTimeout(tick, 3500); return; }
     const box = document.getElementById('progress-box');
     if (box) box.innerHTML = progressHtml();
@@ -228,10 +228,11 @@ async function upload(btn, ctx) {
   await loadData();
   const root = document.getElementById('page-body');
   await render(root, ctx);
-  if (auto && res.policy_id) { st.run = { status: 'queued', detail: {} }; poll(res.policy_id, root, ctx); }
+  if (auto && res.policy_id) { st.run = { status: 'queued', detail: {} }; poll(res.policy_id, root, ctx); } /*SAM*/
 }
 
 async function generate(btn, root, ctx, doc, linked) {
+  //  SAM
   const wantV = $('#want-video').checked, wantQ = $('#want-q').checked;
   if (!wantV && !wantQ) { toast('Choose videos, questions or both.', 'warn'); return; }
   // Check everything before starting anything, so a form mistake never leaves half a generation running
@@ -252,18 +253,22 @@ async function generate(btn, root, ctx, doc, linked) {
     const channel = vChans.join(', ');
     const pol = S.data.policies.find(p => p.id === policyId);
     const same = (a, b) => a.split(',').map(x => x.trim()).filter(Boolean).sort().join() === b.split(',').map(x => x.trim()).filter(Boolean).sort().join();
-    const body = { modules: 6, channel, topic: $('#v-topic').value.trim(), instructions: $('#v-notes').value.trim(),
-      voice: $('#v-voice').value, render_video: $('#v-render').checked };
+    const body = {
+      modules: 6, channel, topic: $('#v-topic').value.trim(), instructions: $('#v-notes').value.trim(),
+      voice: $('#v-voice').value, render_video: $('#v-render').checked
+    };
     tasks.push((pol && !same(pol.channel || '', channel) ? api(`/policies/${policyId}`, { method: 'PUT', body: { channel } }) : Promise.resolve())
       .then(() => api(`/admin/policies/${policyId}/regenerate-modules`, { method: 'POST', body }))
       .then(() => { toast('Video course generation started', 'good'); st.run = { status: 'queued', detail: {} }; poll(policyId, root, ctx); })
       .catch(e => { st.vError = e.message; }));
   }
   if (wantQ) {
-    tasks.push(api('/questions/generate-batch', { method: 'POST', body: {
-      policy_id: parseInt($('#q-policy').value, 10), document_id: doc.id, channels: qChans,
-      count: Math.max(1, Math.min(30, parseInt($('#q-count').value, 10) || 10)), types, difficulty: $('#q-diff').value, instructions: $('#q-notes').value.trim(),
-    } }).then(r => { st.qResult = r; toast(qChans.length > 1 ? `${r.added} questions generated for ${qChans.length} channels` : `${r.added} questions generated`, 'good'); }).catch(e => { st.qError = e.message; }));
+    tasks.push(api('/questions/generate-batch', {
+      method: 'POST', body: {
+        policy_id: parseInt($('#q-policy').value, 10), document_id: doc.id, channels: qChans,
+        count: Math.max(1, Math.min(30, parseInt($('#q-count').value, 10) || 10)), types, difficulty: $('#q-diff').value, instructions: $('#q-notes').value.trim(),
+      }
+    }).then(r => { st.qResult = r; toast(qChans.length > 1 ? `${r.added} questions generated for ${qChans.length} channels` : `${r.added} questions generated`, 'good'); }).catch(e => { st.qError = e.message; }));
   }
   await busy(btn, () => Promise.all(tasks));
   await loadData();

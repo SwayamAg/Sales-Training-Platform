@@ -34,29 +34,35 @@ BACKDROP_RING = (255, 255, 255, 255)
 
 
 def _xy(points):
+    """Scale points to the supersampled canvas."""
     return [(x * S, y * S) for x, y in points]
 
 
 def _box(x0, y0, x1, y1):
+    """Scale a box to the supersampled canvas."""
     return [x0 * S, y0 * S, x1 * S, y1 * S]
 
 
 def canvas():
+    """A new transparent supersampled image and its drawing context."""
     image = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
     return image, ImageDraw.Draw(image)
 
 
 def save(image, name):
+    """Shrink an image to the final size and save it as name.png."""
     image.resize((W, H), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
 
 
 def backdrop():
+    """Draw the round backdrop behind the presenter."""
     image, d = canvas()
     d.ellipse(_box(30, 80, 570, 620), fill=BACKDROP, outline=BACKDROP_RING, width=6 * S)
     save(image, "backdrop")
 
 
 def body():
+    """Draw the neck, shoulders, blazer and blouse."""
     image, d = canvas()
     d.rectangle(_box(266, 380, 334, 500), fill=SKIN, outline=LINE, width=3 * S)  # neck
     d.ellipse(_box(262, 372, 338, 420), fill=SKIN_SHADE)  # shadow under the chin
@@ -71,6 +77,7 @@ def body():
 
 
 def head():
+    """Draw the head: hair, ears, face, eyebrows and nose."""
     image, d = canvas()
     d.rounded_rectangle(_box(186, 150, 414, 420), radius=70 * S, fill=HAIR, outline=LINE, width=3 * S)  # hair at the back
     for x0 in (180, 386):  # ears
@@ -92,6 +99,7 @@ def head():
 
 
 def _eye(d, cx, cy, state):
+    """Draw one eye in the given state (open, half or closed)."""
     if state == "closed":
         d.arc(_box(cx - 17, cy - 10, cx + 17, cy + 8), 20, 160, fill=LINE, width=4 * S)
         return
@@ -107,6 +115,7 @@ def _eye(d, cx, cy, state):
 
 
 def eyes():
+    """Draw the eye images for each state."""
     for state in ("open", "half", "closed"):
         image, d = canvas()
         for cx in (258, 342):
@@ -116,6 +125,7 @@ def eyes():
 
 # Rhubarb's mouth shapes (https://github.com/DanielSWolf/rhubarb-lip-sync#mouth-shapes), drawn around (300, 370)
 def _open_mouth(d, box, teeth=True, tongue=True, tongue_up=False):
+    """Draw an open mouth, with teeth and tongue as asked."""
     x0, y0, x1, y1 = box
     d.ellipse(_box(*box), fill=MOUTH, outline=LIP, width=4 * S)
     if teeth:
@@ -126,6 +136,7 @@ def _open_mouth(d, box, teeth=True, tongue=True, tongue_up=False):
 
 
 def mouths():
+    """Draw one mouth image per lip-sync shape."""
     shapes = {
         # X: at rest, a relaxed smile
         "X": lambda d: d.arc(_box(276, 352, 324, 380), 25, 155, fill=LIP, width=5 * S),
@@ -172,6 +183,7 @@ def _hand(d, wrist, side):
 
 
 def hands():
+    """Draw the waving and explaining hand images."""
     for name, wrist, side in (("hand_wave", (486, 470), 1), ("hand_explain", (128, 500), -1)):
         image, d = canvas()
         _hand(d, wrist, side)
@@ -195,6 +207,7 @@ MANIFEST = {
 
 
 def main():
+    """Draw every presenter image into the assets folder."""
     OUT.mkdir(parents=True, exist_ok=True)
     backdrop()
     body()

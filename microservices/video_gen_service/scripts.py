@@ -34,6 +34,7 @@ GENERIC_TOPIC_WORDS = {"overview", "module", "training", "introduction", "basics
 
 
 def _matches(topic: str, text: str) -> bool:
+    """True when the text is about the topic (shares all, or most, of its words)."""
     wanted = set(tokenize(topic))
     if not wanted:
         return False
@@ -55,6 +56,7 @@ def _topic_sentences(topic: str, chunks: List[Dict[str, Any]], facts: List[Fact]
 
     def add(sentence: str, chunk: Dict[str, Any]) -> None:
         # facts cut from long sentences carry "…" marks; narration should read as a whole sentence
+        """Add a sentence as a whole, capitalised sentence, once."""
         sentence = sentence.strip(" …").rstrip(",;")
         sentence = sentence[0].upper() + sentence[1:] if sentence else sentence
         if sentence and sentence[-1] not in ".!?":
@@ -101,6 +103,10 @@ def _topic_sentences(topic: str, chunks: List[Dict[str, Any]], facts: List[Fact]
 
 
 def template_module(req: ScriptRequest, doc_title: str, chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Build a video module about the topic from the document's own sentences, without the model.
+
+    Raises NotGrounded if the document has nothing on the topic.
+    """
     facts = extract_facts(chunks)
     sentences = _topic_sentences(req.topic, chunks, facts)
     if not sentences:
@@ -128,12 +134,14 @@ def template_module(req: ScriptRequest, doc_title: str, chunks: List[Dict[str, A
 
 # ── LLM engine ───────────────────────────────────────────────────────────────
 def _as_list(value: Any) -> List[str]:
+    """Turn a list, or text split by newlines or semicolons, into a clean list of strings."""
     if isinstance(value, str):
         value = re.split(r"\n|;", value)
     return [re.sub(r"\s+", " ", str(v)).strip(" -•\t") for v in value or [] if str(v).strip(" -•\t")] if isinstance(value, list) else []
 
 
 async def llm_module(req: ScriptRequest, doc_title: str, chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Have the model write a video module about the topic from the matching passages."""
     passages = select_passages(chunks, f"{req.topic} {req.instructions}", chunks, settings.max_passages, settings.passage_chars)
     labelled = {f"P{i + 1}": p for i, p in enumerate(passages)}
     context = "\n\n".join(f'<passage id="{k}" page="{p["page_number"]}">\n{p["content"]}\n</passage>' for k, p in labelled.items())
@@ -197,6 +205,7 @@ def draft_problem(topic: str, script: str, source_text: str) -> str:
 
 # ── Package & trainer script ─────────────────────────────────────────────────
 def _chunks_of(sentences: List[str], words_per_scene: int = 80) -> List[str]:
+    """Group sentences into scenes of about words_per_scene words."""
     scenes, current = [], []
     for sentence in sentences:
         if current and len(" ".join(current + [sentence]).split()) > words_per_scene:

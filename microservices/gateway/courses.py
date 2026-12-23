@@ -21,6 +21,7 @@ UNREACHABLE_GRACE_SECONDS = 90
 
 
 def _package(course: Dict[str, Any], video: Dict[str, Any], script: Dict[str, Any], policy_title: str) -> Dict[str, Any]:
+    """Build the video package the monolith stores for one video of a course."""
     spec, audio = script["video_json"], script["audio_json"]
     narration = [s["text"] for s in audio["narration"]["segments"]]
     seconds = spec["project"]["duration"]
@@ -54,6 +55,7 @@ def _package(course: Dict[str, Any], video: Dict[str, Any], script: Dict[str, An
 
 
 def _trainer_script(video: Dict[str, Any], script: Dict[str, Any]) -> str:
+    """Write a Markdown trainer script: the narration and what is on screen, scene by scene."""
     spec, audio = script["video_json"], script["audio_json"]
     lines = [f"# {spec['project']['title']}", "", f"**Keywords:** {', '.join(video['keywords'])}",
              f"**Length:** {spec['project']['duration']:g} s", "", "## Narration and screen, scene by scene"]
@@ -65,6 +67,7 @@ def _trainer_script(video: Dict[str, Any], script: Dict[str, Any]) -> str:
 
 async def _store_video(policy_id: int, policy_title: str, course: Dict[str, Any], video: Dict[str, Any],
                        voice: Optional[str] = None) -> int:
+    """Save one course video as a learning asset in the monolith and return the asset id."""
     script = (await call(ctx.ups.video, "GET", f"/scripts/{video['video_id']}")).json()
     title = f"{script['plan_entry'].get('module_title') or 'Module'} · Video {video['video_index']}: {video['title']}"
     notes = {"key_features": video["keywords"], "objections": [], "quick_pitch": "", "course_id": course["id"],

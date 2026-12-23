@@ -23,11 +23,13 @@ def is_written(question: dict) -> bool:
 
 
 def is_real_answer(answer: str) -> bool:
+    """True when a written answer is long enough and is not a filler like 'idk' or 'no idea'."""
     text = " ".join(str(answer or "").split())
     return text.lower().strip(" .!?") not in NON_ANSWERS and len(text.split()) >= MIN_WORDS
 
 
 def _clamp(value: Any) -> Optional[float]:
+    """Turn a model score into a number from 0 to 100, or None if it is not a number."""
     try:
         return max(0.0, min(100.0, float(value)))
     except (TypeError, ValueError):

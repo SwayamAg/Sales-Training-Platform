@@ -45,9 +45,11 @@ AXES = ["lapse", "death", "grace"]
 
 
 class FakeEmbedder:
+    """A tiny stand-in for the embedding model: one axis per concept word."""
     name, dim, device = "fake-embedder", 8, "cpu"
 
     def _vector(self, text: str) -> np.ndarray:
+        """Vector for a text, counting its concept words."""
         v = np.full(self.dim, 0.01, dtype=np.float32)
         for word in re.findall(r"[a-z]+", text.lower()):
             if word in CONCEPTS:
@@ -55,17 +57,21 @@ class FakeEmbedder:
         return v / np.linalg.norm(v)
 
     def embed_documents(self, texts):
+        """Vectors for several texts."""
         return np.stack([self._vector(t) for t in texts])
 
     def embed_query(self, text):
+        """Vector for a query."""
         return self._vector(text)
 
 
 class FakeReranker:
+    """A stand-in reranker that counts calls and scores shared concepts."""
     name, device = "fake-reranker", "cpu"
     calls = 0
 
     def score(self, query, passages):
+        """Score passages by how many of the query's concepts they mention."""
         FakeReranker.calls += 1
         wanted = {CONCEPTS[w] for w in re.findall(r"[a-z]+", query.lower()) if w in CONCEPTS}
         return [float(sum(CONCEPTS.get(w) in wanted for w in re.findall(r"[a-z]+", p.lower()))) for p in passages]
@@ -79,6 +85,7 @@ POLICY_TEXT = (b"GRACE PERIOD\nA grace period of 30 days is allowed for annual p
 @pytest.fixture(scope="module")
 def ctx():
     # a non-default upload folder on purpose: BUG-19 broke serving files from one
+    """Start pdf-service on temporary storage with the fake models, and upload sample documents."""
     settings.upload_dir = TMP / "elsewhere" / "pdf_uploads"
     settings.upload_dir.mkdir(parents=True)
     storage.DB_FILE = TMP / "pdf_service.db"
@@ -100,16 +107,19 @@ def ctx():
 
 
 def test_health(ctx):
+    """The health check answers."""
     assert ctx["c"].get("/health").status_code == 200
 
 
 def test_upload_is_extracted_and_chunked(ctx):
+    """An upload is extracted into pages and chunks and saved in the upload folder."""
     doc = ctx["doc"]
     assert doc["page_count"] > 0 and doc["chunk_count"] > 0
     assert list(settings.upload_dir.iterdir()), "the upload lands in the configured folder"
 
 
 def test_listing_and_metadata(ctx):
+    """Documents are listed and their metadata returned; unknown ids get 404."""
     c, doc_id = ctx["c"], ctx["doc"]["document_id"]
     assert any(d["document_id"] == doc_id for d in c.get("/documents").json())
     meta = c.get(f"/documents/{doc_id}")
@@ -130,6 +140,7 @@ def test_file_is_served_from_a_non_default_upload_dir(ctx):
 
 
 def test_records_with_either_separator_resolve(ctx):
+    r"""Stored paths with / or \ both find the file."""
     name = next(settings.upload_dir.iterdir()).name
     assert storage.resolve_file(f"uploads/{name}") == settings.upload_dir / name
     assert storage.resolve_file(f"uploads\\{name}") == settings.upload_dir / name
@@ -137,6 +148,7 @@ def test_records_with_either_separator_resolve(ctx):
 
 
 def test_chunks_and_search(ctx):
+    """Chunks can be read and searched."""
     c, doc_id = ctx["c"], ctx["doc"]["document_id"]
     chunks = c.get(f"/documents/{doc_id}/chunks", params={"limit": 5}).json()
     assert chunks and all(ch["content"] and ch["page_number"] for ch in chunks)
@@ -146,6 +158,7 @@ def test_chunks_and_search(ctx):
 
 # ── Parsing: tables, sections, outline, clean text, honest metadata ──────────
 def test_tables_are_chunks_of_their_own(ctx):
+    """Each table becomes its own Markdown chunk."""
     c, doc_id = ctx["c"], ctx["doc"]["document_id"]
     chunks = c.get(f"/documents/{doc_id}/chunks", params={"limit": 500}).json()
     tables = [ch for ch in chunks if ch["kind"] == "table"]
@@ -157,6 +170,7 @@ def test_tables_are_chunks_of_their_own(ctx):
 
 
 def test_chunks_follow_the_documents_sections(ctx):
+    """Chunks carry their section path and never span two sections."""
     c, doc_id = ctx["c"], ctx["doc"]["document_id"]
     chunks = c.get(f"/documents/{doc_id}/chunks", params={"limit": 500}).json()
     epic3 = [ch for ch in chunks if ch["section_path"] and ch["section_path"][0].startswith("EPIC 3")]
@@ -169,6 +183,7 @@ def test_chunks_follow_the_documents_sections(ctx):
 
 
 def test_structure_has_every_page_in_order(ctx):
+    """The structure lists every page in order, and its images are served."""
     c, doc = ctx["c"], ctx["doc"]
     structure = c.get(f"/documents/{doc['document_id']}/structure").json()
     assert [p["page_number"] for p in structure["pages"]] == list(range(1, doc["page_count"] + 1))
@@ -181,6 +196,7 @@ def test_structure_has_every_page_in_order(ctx):
 
 
 def test_pdf_bookmarks_become_the_outline(ctx):
+    """PDF bookmarks are used as the outline when present."""
     writer = PdfWriter()
     for page in PdfReader(str(SAMPLE)).pages[:5]:
         writer.add_page(page)
@@ -203,6 +219,7 @@ def test_pdf_bookmarks_become_the_outline(ctx):
 
 
 def test_text_cleanup_and_heading_noise():
+    """Broken glyphs are fixed and codes or brand lines are not taken as headings."""
     assert clean_extracted_text("bene/f_its and With-Pro/f_it") == "benefits and With-Profit"
     assert clean_extracted_text("/one.numeratorBonus are not guaranteed") == "Bonus are not guaranteed"
     assert clean_extracted_text(" Life cover\niconhere") == "• Life cover\nicon here"
@@ -214,6 +231,7 @@ def test_text_cleanup_and_heading_noise():
 
 
 def test_title_and_metadata_come_from_the_document(ctx):
+    """The title comes from the document, and nothing else is made up."""
     pages = [{"page_number": 1, "text": "COVER\nCanara HSBC Life Insurance Promise4Future is a savings plan for families."}]
     assert document_title("brochure.pdf", pages) == "Canara HSBC Life Insurance Promise4Future"
     assert document_title("brochure.pdf", pages, custom_name="Admin Name") == "Admin Name"
@@ -225,11 +243,13 @@ def test_title_and_metadata_come_from_the_document(ctx):
 
 # ── Retrieval: hybrid search, keyword fallback, re-indexing ──────────────────
 def test_upload_builds_the_embedding_index(ctx):
+    """Uploading builds the document's embedding index."""
     meta = ctx["c"].get(f"/documents/{ctx['policy']}").json()
     assert meta["index_status"] == "ready" and meta["index_model"] == "fake-embedder"
 
 
 def test_hybrid_search_finds_what_keywords_miss(ctx):
+    """Hybrid search finds a passage that shares no words with the question."""
     c, doc_id = ctx["c"], ctx["policy"]
     question = "what if the customer discontinues"
     keyword = c.get(f"/documents/{doc_id}/search", params={"q": question, "mode": "keyword"}).json()
@@ -244,6 +264,7 @@ def test_hybrid_search_finds_what_keywords_miss(ctx):
 
 
 def test_search_falls_back_to_keywords_without_an_embedder(ctx):
+    """Without an embedder, search and reindex still work by keyword."""
     c, doc_id = ctx["c"], ctx["policy"]
     retriever.backends.set(None, None)
     try:
@@ -258,6 +279,7 @@ def test_search_falls_back_to_keywords_without_an_embedder(ctx):
 
 
 def test_reindex_parses_again_and_embeds(ctx):
+    """Reindexing parses the file again and rebuilds the vectors."""
     c, doc_id = ctx["c"], ctx["policy"]
     done = c.post("/admin/reindex", json={"document_ids": [doc_id]}).json()
     assert done["reindexed"] == [{"document_id": doc_id, "status": "ready", "chunks": 3, "model": "fake-embedder"}]
@@ -267,6 +289,7 @@ def test_reindex_parses_again_and_embeds(ctx):
 
 
 def test_delete_removes_vectors_and_structure(ctx):
+    """Deleting a document removes its vectors and structure."""
     c = ctx["c"]
     up = c.post("/documents/upload", files={"file": ("gone.txt", b"SHORT NOTE\nThe nominee is paid on death.\n" * 3, "text/plain")})
     doc_id = up.json()["document_id"]
@@ -302,6 +325,7 @@ EVAL = {
 
 @pytest.mark.skipif(os.environ.get("PDF_REAL_MODELS") != "1", reason="set PDF_REAL_MODELS=1 to load the real models")
 def test_real_models_beat_the_old_keyword_ranking(ctx):
+    """With the real models, search finds more right answers than the old keyword ranking."""
     c = ctx["c"]
     retriever.backends.reset()
     settings.embedding_model, settings.reranker_model = "Qwen/Qwen3-Embedding-0.6B", "BAAI/bge-reranker-v2-m3"

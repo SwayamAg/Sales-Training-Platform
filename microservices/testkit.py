@@ -20,9 +20,11 @@ class ClientTransport(httpx.BaseTransport):
     """Lets sync httpx clients reach an app inside a TestClient."""
 
     def __init__(self, client: TestClient):
+        """Keep the TestClient to send requests to."""
         self.client = client
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
+        """Send the request through the TestClient and return its response."""
         response = _through(self.client, request, request.read())
         return httpx.Response(response.status_code, headers=list(response.headers.multi_items()),
                               stream=httpx.ByteStream(response.content))
@@ -32,9 +34,11 @@ class ThreadedTransport(httpx.AsyncBaseTransport):
     """Lets async clients reach an app inside a TestClient (so its startup / lifespan has run)."""
 
     def __init__(self, client: TestClient):
+        """Keep the TestClient to send requests to."""
         self.client = client
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        """Send the request through the TestClient in a thread and return its response."""
         body = await request.aread()
         response = await asyncio.to_thread(_through, self.client, request, body)
         # an unread stream, as from the network (content= would be pre-read and break streaming proxies)
@@ -109,9 +113,11 @@ class SkillRefreshRecorder(httpx.AsyncBaseTransport):
     """Stands in for analytics-service's skill refresh; records which users were refreshed."""
 
     def __init__(self):
+        """Start with no users recorded."""
         self.users = []
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        """Record the user id from the refresh path and answer OK."""
         self.users.append(int(request.url.path.split("/")[2]))
         return httpx.Response(200, json={"ok": True})
 
@@ -140,9 +146,11 @@ def lead_results(*eligible_user_ids: int) -> dict:
     results = {"attempts": [], "calls": []}
 
     async def attempts():
+        """The fake test attempts."""
         return list(results["attempts"])
 
     async def calls():
+        """The fake scored calls."""
         return list(results["calls"])
     matching.assessment_attempts, matching.scenario_calls = attempts, calls
     for uid in eligible_user_ids:
@@ -153,6 +161,7 @@ def lead_results(*eligible_user_ids: int) -> dict:
 
 def passed_attempt(user_id: int, assessment_id: int = 1, mcq: float = 1.0, true_false: float = 1.0,
                    scenario: float = 1.0, passed: bool = True, at: str = "2026-01-01T00:00:00Z", **extra) -> dict:
+    """A test attempt as assessment-engine exports it, for lead-matching tests."""
     return {"id": 1, "user_id": user_id, "assessment_id": assessment_id, "passed": passed, "created_at": at,
             "empathy_score": None, "persuasion_score": None,
             "questions": [{"type": "MCQ", "earned": mcq}, {"type": "TrueFalse", "earned": true_false},
@@ -161,5 +170,6 @@ def passed_attempt(user_id: int, assessment_id: int = 1, mcq: float = 1.0, true_
 
 def scored_call(user_id: int, persuasion: float = 6, empathy: float = 6, domain_knowledge: float = 6,
                 flags=(), at: str = "2026-01-02T00:00:00") -> dict:
+    """A scored call as roleplay-service exports it, for lead-matching tests."""
     return {"user_id": user_id, "source": "roleplay", "at": at, "persuasion": persuasion, "empathy": empathy,
             "domain_knowledge": domain_knowledge, "flags": list(flags)}

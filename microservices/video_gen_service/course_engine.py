@@ -33,7 +33,9 @@ def _rank(verdict: Dict[str, Any]):
 
 
 class CourseEngine:
+    """Turns a document into a course in the background: plan the modules, write each video's script, review it."""
     def __init__(self, store: CourseStore, pdf: Callable[[], PdfServiceClient]):
+        """Keep the store and pdf-service client; limit how many scripts are written at once."""
         self.store = store
         self.pdf = pdf
         self.tasks: Set[asyncio.Task] = set()
@@ -41,6 +43,7 @@ class CourseEngine:
 
     # ── task plumbing ─────────────────────────────────────────────────────────
     def spawn(self, coro) -> None:
+        """Run a coroutine in the background, keeping a reference until it ends."""
         task = asyncio.create_task(coro)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
@@ -53,12 +56,14 @@ class CourseEngine:
         return len(unfinished)
 
     async def stop(self) -> None:
+        """Cancel every background task and wait for them to end."""
         for task in list(self.tasks):
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
 
     # ── the course ────────────────────────────────────────────────────────────
     async def _document(self, document_id: str):
+        """Fetch a document's metadata, chunks and structure from pdf-service."""
         meta, chunks = await self.pdf().fetch_document(document_id)
         try:
             structure = await self.pdf().fetch_structure(document_id)
@@ -68,7 +73,8 @@ class CourseEngine:
             structure = {"pages": [], "sections": meta.get("sections") or [], "outline": []}
         return meta, chunks, structure
 
-    async def run(self, course_id: str, resume: bool = False) -> None:
+    async def run(self, course_id: str, resume: bool = False) -> None: #SAM
+        """Plan a course and write its scripts; with resume, carry on from where it stopped."""
         course = self.store.course(course_id)
         request = course["request"] or {}
         try:
@@ -106,7 +112,8 @@ class CourseEngine:
             log.exception("Course %s failed", course_id)
             self.store.update_course(course_id, status="failed", error=str(getattr(exc, "detail", exc))[:1000])
 
-    async def script_all(self, course_id: str, meta, chunks, structure) -> None:
+    async def script_all(self, course_id: str, meta, chunks, structure) -> None: #SAM
+        """Write every pending video script of a course, then mark the course done or failed."""
         self.store.update_course(course_id, status="scripting")
         await self._script_videos(course_id, [v for v in self.store.videos(course_id) if v["status"] in ("pending", "running")],
                                   chunks, structure)
@@ -138,10 +145,12 @@ class CourseEngine:
                                  error=None if usable else "No video got a usable script.")
 
     async def _script_videos(self, course_id: str, videos: List[Dict[str, Any]], chunks, structure) -> None:
+        """Write the given video scripts, several at once."""
         source_text = "\n".join(p.get("text", "") for p in structure.get("pages") or []) or "\n".join(c["content"] for c in chunks)
         await asyncio.gather(*(self._guarded(course_id, v["id"], chunks, source_text) for v in videos))
 
     async def _guarded(self, course_id: str, video_id: str, chunks, source_text: str) -> None:
+        """Write one video script within the concurrency limit, recording a failure instead of raising."""
         async with self.slots:
             try:
                 await self.script_video(course_id, video_id, chunks, source_text)
@@ -153,6 +162,7 @@ class CourseEngine:
 
     # ── one video ─────────────────────────────────────────────────────────────
     async def _passages(self, document_id: str, entry: Dict[str, Any], chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """The passages for a video: the chunks the plan named, plus the best search hits."""
         by_id = {c["chunk_id"]: c for c in chunks}
         picked = [by_id[c] for c in entry.get("source_chunk_ids") or [] if c in by_id][:PASSAGES // 2]
         try:
@@ -167,6 +177,7 @@ class CourseEngine:
         return [{**c, "content": c["content"][:PASSAGE_CHARS]} for c in picked] or chunks[:PASSAGES]
 
     async def script_video(self, course_id: str, video_id: str, chunks, source_text: str) -> Dict[str, Any]:
+        """Write, check and review one video's script, and save it."""
         course = self.store.course(course_id)
         row = self.store.video(video_id)
         entry = row["plan_entry"]
@@ -229,7 +240,8 @@ class CourseEngine:
             self._write_files(course, row, video_json, audio_json)
         return self.store.video(video_id)
 
-    def _write_files(self, course: Dict[str, Any], row: Dict[str, Any], video_json, audio_json) -> None:
+    def _write_files(self, course: Dict[str, Any], row: Dict[str, Any], video_json, audio_json) -> None: #SAM
+        """Save a video's video.json and audio.json in the scripts folder."""
         folder = Path(settings.scripts_dir) / str(course.get("policy_id") or course["document_id"]) / course["id"]
         folder.mkdir(parents=True, exist_ok=True)
         vtype = row.get("video_type") or (row.get("plan_entry") or {}).get("video_type", "regular")

@@ -1,3 +1,4 @@
+"""Request and response models for mcq-gen-service."""
 from typing import Optional, List, Literal
 from pydantic import BaseModel, Field, field_validator
 
@@ -11,10 +12,12 @@ Difficulty = Literal["Easy", "Medium", "Hard"]
 
 def _normalize_status(value):
     # The PostgreSQL DDL in TO-Debug.md uses 'Pending'; accept it as an alias.
+    """Accept 'Pending' as another name for 'Needs Review'."""
     return "Needs Review" if isinstance(value, str) and value.strip().lower() in ("pending", "needs review") else value
 
 
 class Question(BaseModel):
+    """A question in the bank."""
     id: str
     legacy_qid: Optional[str] = None
     document_id: Optional[str] = None
@@ -43,6 +46,7 @@ class Question(BaseModel):
 
 
 class QuestionCreate(BaseModel):
+    """Request body for adding a question by hand."""
     question_type: QuestionType
     prompt: str = Field(min_length=5)
     options: List[str] = []
@@ -63,6 +67,7 @@ class QuestionCreate(BaseModel):
 
 
 class QuestionUpdate(BaseModel):
+    """Fields of a question to change; fields left out stay as they are."""
     prompt: Optional[str] = Field(None, min_length=5)
     options: Optional[List[str]] = None
     answer: Optional[str] = None
@@ -79,12 +84,14 @@ class QuestionUpdate(BaseModel):
 
 
 class StatusUpdate(BaseModel):
+    """A new review status for a question."""
     status: Status
 
     _status = field_validator("status", mode="before")(_normalize_status)
 
 
 class BulkUpdateRequest(BaseModel):
+    """Request body for changing the status and/or channel of several questions."""
     ids: List[str] = Field(min_length=1)
     status: Optional[Status] = None
     channel: Optional[str] = None
@@ -93,6 +100,7 @@ class BulkUpdateRequest(BaseModel):
 
 
 class BulkDeleteRequest(BaseModel):
+    """Ids of questions to delete."""
     ids: List[str] = Field(min_length=1)
 
 
@@ -103,11 +111,13 @@ class CopyRequest(BaseModel):
 
 
 class QuestionLookupRequest(BaseModel):
+    """Ids of questions to fetch, and the format to return them in."""
     ids: List[str] = Field(min_length=1, max_length=500)
     format: Literal["native", "legacy"] = "native"
 
 
 class QuestionListResponse(BaseModel):
+    """One page of questions."""
     total: int
     limit: int
     offset: int
@@ -115,6 +125,7 @@ class QuestionListResponse(BaseModel):
 
 
 class GenerateRequest(BaseModel):
+    """Request body for generating questions from a document."""
     document_id: str
     channel: str = "All"
     count: int = Field(5, ge=1, le=30)
@@ -129,6 +140,7 @@ class GenerateRequest(BaseModel):
 
 
 class GenerateResponse(BaseModel):
+    """The result of a generation: questions added, duplicates skipped and warnings."""
     document_id: str
     engine_used: str
     added: int
@@ -138,6 +150,7 @@ class GenerateResponse(BaseModel):
 
 
 class TopicsResponse(BaseModel):
+    """The concepts and sections found in a document."""
     document_id: str
     title: str
     concepts: List[dict]
@@ -145,12 +158,14 @@ class TopicsResponse(BaseModel):
 
 
 class LegacyImportRequest(BaseModel):
+    """Options for importing the monolith's old question banks."""
     db_path: Optional[str] = None
     skip_placeholders: bool = True
     dry_run: bool = False
 
 
 class LegacyImportResponse(BaseModel):
+    """Counts from a legacy import."""
     source: str
     scanned: int
     imported: int
@@ -161,6 +176,7 @@ class LegacyImportResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
+    """Health check: pdf-service reachability, AI settings and question count."""
     service: str
     status: str
     pdf_service_reachable: bool

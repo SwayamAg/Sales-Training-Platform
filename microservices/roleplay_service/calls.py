@@ -39,6 +39,7 @@ def wealth_facts(lead) -> str:
 
 
 def persona_prompt(lead: Lead) -> str:
+    """Build the system prompt that makes the model play this lead as a customer."""
     traits = []
     if lead.age and lead.age > 50:
         traits.append("You are experienced, cautious, and don't trust easily. You've seen many sales pitches before.")
@@ -137,12 +138,15 @@ async def customer_reply(lead: Lead, history: List[Dict[str, str]],
 
 
 def fallback_pushback(challenge: Dict[str, str]) -> str:
+    """The customer's pushback on a wrong claim, used when the model is unavailable."""
     return (f"Wait, that's not what I understood. You said \"{challenge['quote'][:80]}\" — but from what I read, "
             "that isn't how it works. Can you show me where the brochure says that?")
 
 
 class CallTooShort(Exception):
+    """Raised when the learner said too few words for the call to be scored."""
     def __init__(self, words: int):
+        """Keep the number of words said."""
         super().__init__(f"{words} words")
         self.words = words
 
@@ -181,6 +185,10 @@ async def score_call(lead: Lead, history: List[Dict[str, str]], grounding: Groun
 
 
 async def sales_guidance(lead: Lead, policy_titles: List[str]) -> Dict[str, Any]:
+    """Pre-call guidance for a lead from the model: analysis, how to talk to them and what to recommend.
+
+    A template version is used if the model fails.
+    """
     titles = policy_titles or ["Canara HSBC Life Insurance iSelect Smart Term Plan"]
     fallback = {
         "lead_analysis": (f"The customer is {lead.name}, a {lead.age}-year-old residing in {lead.location}. "
@@ -223,6 +231,7 @@ async def sales_guidance(lead: Lead, policy_titles: List[str]) -> Dict[str, Any]
 
 
 def guidance_from_cache(lead: Lead) -> Optional[Dict[str, Any]]:
+    """The guidance cached on a lead, or None."""
     try:
         return json.loads(lead.ai_guidance) if lead.ai_guidance else None
     except ValueError:

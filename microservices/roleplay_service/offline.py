@@ -20,14 +20,17 @@ CLOSING_CUES = ["proceed", "sign", "documents", "send you", "whatsapp", "meet", 
 
 
 def _count(text: str, cues: list[str]) -> int:
+    """How many of the cue phrases appear in the text."""
     return sum(1 for cue in cues if cue in text)
 
 
 def _first_name(lead: Lead) -> str:
+    """The lead's first name ('Customer' if none)."""
     return (lead.name or "Customer").split()[0]
 
 
 def _lakhs(amount: int | None) -> str:
+    """Rupees as a whole number of lakh, e.g. '18 lakh'."""
     return f"{round((amount or 0) / 100000)} lakh"
 
 
@@ -44,6 +47,7 @@ def fallback_customer_reply(lead: Lead, history: list[dict]) -> str:
     price_sensitive = (lead.annual_income or 0) < 500000 or (lead.cibil_score or 700) < 650
 
     def pick(options: list[str]) -> str:
+        """Pick a line the customer has not said yet, if there is one."""
         fresh = [o for o in options if o not in customer_lines]
         return rng.choice(fresh or options)
 

@@ -38,6 +38,7 @@ CALL = [
 
 
 def _model_reachable() -> bool:
+    """True when the configured AI model answers."""
     try:
         asyncio.run(llm.complete(settings, "Reply with exactly OK.", "Health check"))
         return True
@@ -46,6 +47,7 @@ def _model_reachable() -> bool:
 
 
 def test_customer_replies_come_from_the_model_and_follow_the_persona_rules():
+    """With a real model, the customer replies come from it and stay in character."""
     if not _model_reachable():
         pytest.skip(f"model {settings.ollama_model} ({settings.ollama_mode}) is unreachable")
     history = []

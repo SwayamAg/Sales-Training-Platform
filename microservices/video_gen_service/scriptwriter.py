@@ -81,10 +81,12 @@ CONTENT_KEYS = ("text", "title", "label", "items", "lines", "data", "question", 
 
 
 def slug(text: str) -> str:
+    """Turn text into a short lower-case id ('item' if nothing is left)."""
     return re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:60] or "item"
 
 
 def _logical(asset_id: str) -> str:
+    """An asset id without its numeric suffix."""
     return re.sub(r"_\d+$", "", asset_id)
 
 
@@ -262,6 +264,7 @@ def build_outputs(video_id: str, title: str, scenes: List[Dict[str, Any]], cat: 
 
 # ── LLM script agent ─────────────────────────────────────────────────────────
 def catalogue_brief(cat: Dict[str, Any]) -> str:
+    """A short description of the engine's assets, element types and actions, for prompts."""
     assets = "; ".join(f"{a} ({', '.join(i.get('tags', [])[:6])})" for a, i in cat.get("assets", {}).items())
     actions = "; ".join(f"{name}" + (f" (needs {', '.join(params)})" if params else "") for name, params in cat.get("actions", {}).items())
     return (f"Assets: {assets}\nElement types: {', '.join(cat.get('element_types', []))}\n"
@@ -356,6 +359,10 @@ EXAMPLE_NARRATION = re.findall(r'"narration": "(.*?)",\n', ONE_SHOT)
 
 
 async def llm_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat: Dict[str, Any], feedback: str = "") -> List[Dict[str, Any]]:
+    """Have the model write a video's scenes, lecture style, from its passages.
+
+    feedback carries the reviewer's notes when a script is being rewritten.
+    """
     words = int(video["target_seconds"] * settings.words_per_second)
     least = int(settings.min_video_seconds * settings.words_per_second)  # under this the video is shorter than the minimum
     # Lecture pacing: each scene teaches one idea in three or four sentences (about 35-45 words), so
@@ -454,6 +461,7 @@ async def llm_scenes(video: Dict[str, Any], passages: List[Dict[str, Any]], cat:
 
 # ── Template script agent (offline) ──────────────────────────────────────────
 def _clean_point(text: str) -> str:
+    """Tidy a key point into one clean sentence."""
     text = re.sub(r"\s+", " ", (text or "").replace("…", " ")).strip(" .;,-•")
     text = re.sub(r"^(?:[A-Z0-9&'’/-]{2,}\s+)+(?=[A-Z][a-z])", "", text)  # banner words run into the sentence
     text = text[:1].upper() + text[1:]
@@ -495,6 +503,7 @@ _WHY = ["Why does this matter? Because it is one of the first things a client wi
 
 
 def _lesson_line(i: int, total: int, keyword: str, point: str, has_figure: bool) -> str:
+    """Narration for one template scene: an opener, the point, and why it matters."""
     opener = _OPENERS[0] if i == 1 else _OPENERS[-1] if i == total and total > 2 else _OPENERS[1 + (i - 2) % 3]
     why = (_WHY_FIGURE if has_figure else _WHY)[(i - 1) % (2 if has_figure else 4)]
     return f"{opener.format(k=keyword.lower())} {point} {why}"

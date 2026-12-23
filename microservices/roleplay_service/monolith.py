@@ -13,14 +13,17 @@ auth_transport: Optional[httpx.AsyncBaseTransport] = None
 
 
 def client() -> MonolithClient:
+    """A client for the monolith's internal routes."""
     return MonolithClient(settings.monolith_url, settings.monolith_timeout, settings.auth_secret,
                           settings.project_root, transport)
 
 
 async def policy_titles() -> List[str]:
+    """The titles of every policy in the monolith."""
     return [p["title"] for p in (await client().call("GET", "/api/internal/policies")).json()]
 
 
 def auth() -> AuthClient:
+    """A client for core-auth-service's internal routes."""
     return AuthClient(settings.auth_url, settings.monolith_timeout, settings.auth_secret, settings.project_root,
                       auth_transport)

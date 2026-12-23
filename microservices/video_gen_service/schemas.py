@@ -1,3 +1,4 @@
+"""Request and response models for video-gen-service."""
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -5,6 +6,7 @@ OUTPUT_NAME = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.mp4$"
 
 
 class Scene(BaseModel):
+    """One scene of a simple video package."""
     model_config = ConfigDict(extra="allow")
     title: str = ""
     voiceover: str = Field("", max_length=4000)
@@ -21,6 +23,7 @@ class VideoPackage(BaseModel):
 
 
 class RenderRequest(BaseModel):
+    """Request body for rendering a video package."""
     package: VideoPackage
     # With an asset id and no name, the file is asset-{id}-preview.mp4: the URL the monolith already stores
     asset_id: Optional[int] = None
@@ -36,6 +39,7 @@ class RenderScriptRequest(BaseModel):
 
 
 class RenderAccepted(BaseModel):
+    """The answer to a render request: the job and where to watch for it."""
     job_id: str
     status: str
     status_url: str
@@ -45,6 +49,7 @@ class RenderAccepted(BaseModel):
 
 
 class Job(BaseModel):
+    """A render job and its progress or result."""
     id: str
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     asset_id: Optional[int] = None
@@ -59,6 +64,7 @@ class Job(BaseModel):
 
 
 class ScriptRequest(BaseModel):
+    """Request body for writing a video script about a topic from a document."""
     document_id: str
     topic: str = Field(min_length=3, max_length=200)
     instructions: str = Field("", max_length=1000)
@@ -72,6 +78,7 @@ class ScriptRequest(BaseModel):
 
 
 class ScriptResponse(BaseModel):
+    """A written video script, with the engine used and any warnings."""
     document_id: str
     engine_used: str
     warnings: List[str]
@@ -82,12 +89,14 @@ class ScriptResponse(BaseModel):
 
 
 class LegacyRerenderRequest(BaseModel):
+    """Which old monolith videos to render again."""
     asset_ids: List[int] = []
     only_missing: bool = True
     dry_run: bool = False
 
 
 class LegacyRerenderResponse(BaseModel):
+    """What a legacy re-render queued and skipped."""
     source: str
     scanned: int
     queued: List[Dict[str, Any]]
@@ -97,6 +106,7 @@ class LegacyRerenderResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
+    """Health check: ffmpeg, voices, the worker and the job counts."""
     service: str
     status: str
     ffmpeg_available: bool

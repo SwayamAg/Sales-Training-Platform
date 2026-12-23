@@ -28,6 +28,7 @@ def load_spec(path: Path) -> dict:
 
 
 def main() -> int:
+    """Render one video.json, or a folder of them, into MP4s."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("path", type=Path, help="a folder of *.video.json, or one video.json file")
     parser.add_argument("--out", type=Path, help="output MP4 (one file only)")

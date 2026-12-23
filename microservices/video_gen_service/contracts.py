@@ -21,11 +21,13 @@ SCHEMA_DIR = SERVICE_DIR / "contract_schemas"
 
 
 class _Strict(BaseModel):
+    """Base model that refuses unknown fields, so a script with a typo fails validation."""
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
 # ── video.json ───────────────────────────────────────────────────────────────
 class Project(_Strict):
+    """The video's id, title, size, frame rate and length."""
     id: str
     title: str
     width: int = 1920
@@ -35,10 +37,12 @@ class Project(_Strict):
 
 
 class Theme(_Strict):
+    """The engine theme to draw the video with."""
     name: str
 
 
 class NarrationSegment(_Strict):
+    """One stretch of narration and when it plays."""
     id: str
     text: str
     start: float = Field(ge=0)
@@ -46,10 +50,12 @@ class NarrationSegment(_Strict):
 
 
 class Narration(_Strict):
+    """The narration segments of a video."""
     segments: List[NarrationSegment] = Field(min_length=1)
 
 
 class Element(_Strict):
+    """One thing drawn in a scene (text, icon, chart, character, ...)."""
     id: str
     type: str
     asset: Optional[str] = None
@@ -80,6 +86,7 @@ class Element(_Strict):
 
 
 class Animation(_Strict):
+    """How an element moves or changes during a scene."""
     target: str
     action: str
     start: float = Field(ge=0)
@@ -89,6 +96,7 @@ class Animation(_Strict):
 
 
 class Scene(_Strict):
+    """One scene: its length, background, transition, elements and animations."""
     id: str
     duration: float = Field(gt=0)
     background: Optional[Any] = None
@@ -98,6 +106,7 @@ class Scene(_Strict):
 
 
 class VideoSpec(_Strict):
+    """The full video script (video.json) the animation engine draws."""
     version: Literal["1.0"] = "1.0"
     project: Project
     theme: Theme
@@ -108,6 +117,7 @@ class VideoSpec(_Strict):
 
 # ── audio.json ───────────────────────────────────────────────────────────────
 class Lesson(_Strict):
+    """What a lesson is about, who it is for and how long it should be."""
     id: str
     title: str
     audience: str = "life_insurance_salesperson"
@@ -116,6 +126,7 @@ class Lesson(_Strict):
 
 
 class Voice(_Strict):
+    """How the narration should sound."""
     language: str = "en-IN"
     style: str = "professional_friendly"
     tone: str = "conversational"
@@ -123,6 +134,7 @@ class Voice(_Strict):
 
 
 class AudioSegment(_Strict):
+    """One scene's narration text, its purpose and what it points at on screen."""
     id: str
     scene_id: str
     text: str
@@ -132,12 +144,14 @@ class AudioSegment(_Strict):
 
 
 class AudioNarration(_Strict):
+    """The voice and every narration segment of a lesson."""
     voice: Voice
     segments: List[AudioSegment] = Field(min_length=1)
     total_estimated_duration: float = Field(gt=0)
 
 
 class AudioScript(_Strict):
+    """The full narration script (audio.json) of a lesson."""
     version: Literal["1.0"] = "1.0"
     lesson: Lesson
     narration: AudioNarration
@@ -157,6 +171,7 @@ def load_sample(path: Path) -> Dict[str, Any]:
 
 @lru_cache(maxsize=4)
 def _catalogue(path: str) -> Dict[str, Any]:
+    """Read a JSON catalogue file."""
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
@@ -166,6 +181,7 @@ def catalogue(path: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def write_schemas(out_dir: Path = SCHEMA_DIR) -> List[Path]:
+    """Write the JSON Schemas of the video and audio scripts to out_dir; returns the files written."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     for name, model in (("video_spec.v1", VideoSpec), ("audio_script.v1", AudioScript)):

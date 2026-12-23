@@ -12,6 +12,7 @@ from .config import settings
 
 
 class Base(DeclarativeBase):
+    """Base class for core-auth-service's models."""
     pass
 
 
@@ -23,6 +24,7 @@ team_members = Table(
 
 
 class User(Base):
+    """A user who can sign in: an admin (trainer) or a sales learner."""
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -95,6 +97,7 @@ def init_db() -> None:
 
 
 def get_db() -> Iterator[Session]:
+    """FastAPI dependency: a database session, closed after the request."""
     db = _sessions()
     try:
         yield db

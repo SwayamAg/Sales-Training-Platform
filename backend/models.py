@@ -1,3 +1,4 @@
+"""SQLAlchemy models for the monolith's database (training.db)."""
 from datetime import datetime
 from typing import Optional
 from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
@@ -127,6 +128,7 @@ class RoleplaySession(Base):
 
 
 class RoleplayMessage(Base):
+    """One line of a roleplay session, from the trainee or the customer."""
     __tablename__ = "roleplay_messages"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -154,6 +156,7 @@ class RoleplayAssignment(Base):
 
 
 class RoleplayEvaluation(Base):
+    """The scores and feedback for a finished roleplay session."""
     __tablename__ = "roleplay_evaluations"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

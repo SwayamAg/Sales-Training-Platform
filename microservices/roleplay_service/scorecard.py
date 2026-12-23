@@ -51,6 +51,7 @@ POLITE = re.compile(r"\b(please|thank you|thanks|sir|ma'?am|ji|may i|could you|w
 
 
 def _clamp10(value: Any, default: float = 0.0) -> float:
+    """Turn a value into a score from 0 to 10 (one decimal), or the default if it is not a number."""
     try:
         return round(max(0.0, min(10.0, float(value))), 1)
     except (TypeError, ValueError):
@@ -78,6 +79,7 @@ def find_quote(quote: str, lines: List[str]) -> Optional[str]:
 
 
 def _signal_quotes(lines: List[str], pattern: re.Pattern, limit: int = 2) -> List[str]:
+    """Up to limit sentences from the learner's lines that match the pattern."""
     picked = []
     for line in lines:
         for s in sentences(line) or [line]:
@@ -100,6 +102,7 @@ RUBRIC = (
 
 
 def _rubric_prompt(lead: Lead, history: List[Dict[str, str]]) -> str:
+    """Build the prompt that asks the model to score the call against the rubric."""
     transcript = "\n".join(f"{'Trainee' if m['role'] in ('agent', 'trainee', 'user') else 'Customer'}: "
                            f"{m['content']}".replace("<", "‹") for m in history)
     return (f"Customer: {lead.name}, {lead.age}, {lead.location}; need: {lead.inferred_need or lead.intent}\n\n"
@@ -148,6 +151,7 @@ def offline_rubric(history: List[Dict[str, str]]) -> Dict[str, Dict[str, Any]]:
     empathy = acknowledge + listening + tone + no_pressure
 
     def quotes(pattern):
+        """Quotes that show this signal, or the learner's first line."""
         return _signal_quotes(lines, pattern) or (lines[:1] if lines else [])
     return {
         "persuasion": {"score": _clamp10(persuasion), "evidence": quotes(re.compile(r"\?|" + "|".join(
@@ -162,6 +166,7 @@ def offline_rubric(history: List[Dict[str, str]]) -> Dict[str, Dict[str, Any]]:
 
 
 async def rubric(lead: Lead, history: List[Dict[str, str]], use_llm: bool) -> Dict[str, Any]:
+    """Score the call against the rubric with the model, or offline when it is off, slow or fails."""
     fallback = offline_rubric(history)
     if not use_llm or not llm_time_left():
         return {**fallback, "graded_by": "offline"}
@@ -220,6 +225,7 @@ def domain_score(claims: List[Dict[str, Any]], topics: List[str]) -> Dict[str, A
 
 # ── Coaching ─────────────────────────────────────────────────────────────────
 def _offline_coaching(aspect: str, card: Dict[str, Any], grounding: Grounding, flags: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Coaching for a weak aspect, written without the model."""
     weak = (card[aspect]["evidence"] or [""])[0]
     if aspect == "domain_knowledge":
         fact = next((f for f in grounding.facts if f.topic in card["domain_knowledge"]["detail"]["key_topics"]), None) \
@@ -246,6 +252,7 @@ def _offline_coaching(aspect: str, card: Dict[str, Any], grounding: Grounding, f
 
 async def coaching(lead: Lead, history: List[Dict[str, str]], card: Dict[str, Any], grounding: Grounding,
                    flags: List[Dict[str, Any]], use_llm: bool) -> List[Dict[str, str]]:
+    """Coaching notes for each aspect scored below the coaching threshold."""
     low = [a for a in ASPECTS if card[a]["score"] < COACH_BELOW]
     if not low:
         return []
@@ -291,6 +298,7 @@ async def coaching(lead: Lead, history: List[Dict[str, str]], card: Dict[str, An
 
 
 def _first_high(flags: List[Dict[str, Any]]) -> str:
+    """The quote of the first high-severity flag, or ''."""
     return next((f["quote"][:120] for f in flags if f["severity"] == "high"), "")
 
 
@@ -317,6 +325,11 @@ def _domain_problem(card: Dict[str, Any], flags: List[Dict[str, Any]]) -> str:
 
 # ── The whole card ───────────────────────────────────────────────────────────
 async def build(lead: Lead, history: List[Dict[str, str]], grounding: Grounding, use_llm: bool) -> Dict[str, Any]:
+    """Build the full scorecard for a call: rubric scores, claim checks against the brochure,
+    compliance flags, key topics and coaching.
+
+    All AI steps share one time budget; past it, steps are graded offline.
+    """
     start_budget()  # every AI step below shares settings.score_budget; past it, steps are graded offline
     graded = await rubric(lead, history, use_llm)
     judged = await judge_claims(history, grounding, use_llm)

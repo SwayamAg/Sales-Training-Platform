@@ -1,3 +1,4 @@
+"""Configuration for core-auth-service (port 8001). Variables use the AUTH_ prefix."""
 import secrets
 from pathlib import Path
 from pydantic import AliasChoices, Field
@@ -8,6 +9,7 @@ SERVICE_DIR = Path(__file__).resolve().parent
 
 
 class Settings(BaseSettings):
+    """Settings for this service, read from environment variables and the shared .env file at the project root."""
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_prefix="AUTH_", extra="ignore")
 
     service_name: str = "core-auth-service"

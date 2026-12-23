@@ -1,3 +1,4 @@
+"""Configuration for the monolith backend (port 8010). Variables use the TRAINING_ prefix."""
 from functools import lru_cache
 from pathlib import Path
 import os
@@ -10,6 +11,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 
 class Settings(BaseSettings):
     # .env is shared with the microservices (VIDEO_*, GATEWAY_*, ...): ignore keys that are not ours
+    """Settings for the monolith, read from environment variables and the .env file."""
     model_config = SettingsConfigDict(env_file=".env", env_prefix="TRAINING_", extra="ignore")
 
     app_name: str = "Canara HSBC Life Sales Training API"
@@ -41,6 +43,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """Return the settings (cached) and make sure the upload and output folders exist."""
     settings = Settings()
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     settings.generated_dir.mkdir(parents=True, exist_ok=True)

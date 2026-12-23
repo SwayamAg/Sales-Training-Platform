@@ -7,10 +7,12 @@ DEFAULT_MARKS = {"MCQ": 1, "TrueFalse": 1, "Scenario": 2, "Short Answer": 2}
 
 
 def _clean(text: Any) -> str:
+    """Collapse whitespace and trim the text."""
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
 def clean_list(value: Any) -> List[str]:
+    """Turn a list, or text split by newlines or semicolons, into a list of distinct non-empty strings."""
     if isinstance(value, str):
         value = re.split(r"\n|;", value)
     if not isinstance(value, list):

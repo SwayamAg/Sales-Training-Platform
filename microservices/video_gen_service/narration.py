@@ -32,6 +32,7 @@ STEP = 0.5  # lengthened scenes are rounded up to this
 
 @dataclass
 class Narration:
+    """The narration of a video: the re-timed script, one audio track and the per-scene clips."""
     spec: Dict[str, Any]  # the video.json, re-timed to the speech
     track: Path  # one WAV covering the whole video
     clips: List[Dict[str, Any]]  # per segment: id, text, wav, engine, seconds, start, slot, cached
@@ -42,19 +43,26 @@ class Narration:
 
 
 def _clean(text: str) -> str:
+    """Collapse whitespace and trim the text."""
     return re.sub(r"\s+", " ", text or "").strip()
 
 
 def _digest(parts: Dict[str, Any]) -> str:
+    """A short stable hash of the parts, used as a cache key."""
     return hashlib.sha256(json.dumps(parts, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
 
 
 def wav_seconds(path: Path) -> float:
+    """The length of a WAV file in seconds."""
     with wave.open(str(path), "rb") as w:
         return w.getnframes() / float(w.getframerate())
 
 
 def _eleven_clip(text: str, key: str, voice_id: str, options: Dict[str, Any], cache: Path) -> tuple:
+    """Speak text with ElevenLabs, using the cache when the same clip was made before.
+
+    Returns (path, engine, cached).
+    """
     model = options.get("elevenlabs_model_id", "eleven_multilingual_v2")
     voice_settings = options.get("elevenlabs_voice_settings") or None
     cached = cache / f"{_digest({'engine': 'elevenlabs', 'voice': voice_id, 'model': model, 'settings': voice_settings, 'text': text})}.mp3"
@@ -70,6 +78,10 @@ def _eleven_clip(text: str, key: str, voice_id: str, options: Dict[str, Any], ca
 
 
 def _free_clip(text: str, index: int, options: Dict[str, Any], work: Path, cache: Path) -> tuple:
+    """Speak text with the free voices (edge, then Windows, then silence), using the cache.
+
+    Returns (path, engine, cached).
+    """
     engines, voice = list(options.get("tts_engines") or ["silent"]), options.get("narrator_voice", "indian")
     digest = _digest({"engine": "free", "engines": engines, "voice": voice, "text": text})
     meta = cache / f"{digest}.json"
@@ -125,8 +137,12 @@ def build_track(clips: List[Dict[str, Any]], total: float, out: Path) -> Path:
     return out
 
 
-def narrate(spec: Dict[str, Any], work_dir: Path, options: Dict[str, Any],
+def narrate(spec: Dict[str, Any], work_dir: Path, options: Dict[str, Any], #SAM
             progress: Callable[[Dict[str, Any]], None] = lambda p: None) -> Narration:
+    """Speak every scene and build one narration track, re-timing the scenes to the speech.
+
+    ElevenLabs is used when a key and enough credits are available; otherwise the free voices.
+    """
     segments = spec["narration"]["segments"]
     total = len(segments)
     cache = Path(options["tts_cache_dir"])
@@ -150,6 +166,7 @@ def narrate(spec: Dict[str, Any], work_dir: Path, options: Dict[str, Any],
     texts = [_clean(s.get("text", "")) for s in segments]
 
     def speak_all(make_clip, n_workers) -> List[Optional[tuple]]:
+        """Make every scene's clip in parallel, reporting progress; returns the clips in scene order."""
         progress({"stage": "narrating", "scenes_done": 0, "scenes_total": total})
         out: List[Optional[tuple]] = [None] * total
         with ThreadPoolExecutor(max_workers=n_workers) as pool:

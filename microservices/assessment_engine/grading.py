@@ -17,10 +17,12 @@ ANSWER_FIELDS = ("answer", "correct_answer", "rubric", "ideal_answer", "explanat
 
 
 def _type(question: dict) -> str:
+    """A question's type in lower case without spaces or slashes ('mcq', 'truefalse', 'scenario', ...)."""
     return str(question.get("question_type") or question.get("type") or "").replace(" ", "").replace("/", "").lower()
 
 
 def is_mcq(question: dict) -> bool:
+    """True for multiple-choice questions."""
     return question.get("question_type") == "MCQ" or question.get("type") == "MCQ"
 
 
@@ -45,6 +47,10 @@ def paper_for_user(questions_json: str, assessment_id: int, user_id: int) -> Lis
 
 
 def score_answers(questions: List[dict], answers: Dict[str, str]) -> Tuple[float, List[str]]:
+    """Grade a paper: return the percentage scored and the topics the learner was weak on.
+
+    MCQs score 1 or 0; written answers are scored against their rubric.
+    """
     total = 0.0
     earned_by_topic: Dict[str, List[float]] = {}
     for index, question in enumerate(questions):
@@ -63,6 +69,10 @@ def score_answers(questions: List[dict], answers: Dict[str, str]) -> Tuple[float
 
 
 def is_answer_wrong(question: dict, answer: str) -> bool:
+    """True when an answer is wrong: a wrong MCQ choice, or a written answer below the pass share.
+
+    Written questions without a rubric are never counted wrong.
+    """
     answer = str(answer or "").strip()
     if is_mcq(question):
         return answer.lower() != str(question.get("answer", "")).strip().lower()
@@ -83,6 +93,7 @@ WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 
 
 def _words(text: str) -> List[str]:
+    """The lower-case words of a text."""
     return WORD.findall(str(text or "").lower())
 
 
@@ -141,6 +152,7 @@ def normalize_question(question: dict, index: int, assessment: Any, for_learner:
 
 
 def json_id_list(raw: Optional[str]) -> List[int]:
+    """Parse a JSON list of ids, returning [] for anything that is not one."""
     try:
         value = json.loads(raw or "[]")
         return [int(v) for v in value] if isinstance(value, list) else []
@@ -159,18 +171,21 @@ def is_for_user(assessment: Any, user_id: int, user_channel: Optional[str]) -> b
 
 # The database stores naive UTC datetimes; the API marks them with "Z"
 def to_utc_naive(value: Optional[datetime]) -> Optional[datetime]:
+    """Convert a timezone-aware datetime to naive UTC; naive values pass through."""
     if value is None or value.tzinfo is None:
         return value
     return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def utc_iso(value: Optional[datetime]) -> Optional[str]:
+    """Format a datetime as an ISO string in UTC ending in Z (naive datetimes are taken as UTC)."""
     if value is None:
         return None
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat().replace("+00:00", "Z")
 
 
 def row_dict(row: Any) -> dict:
+    """Turn a database row into a dict for JSON, with datetimes as UTC ISO strings."""
     data = {c.name: getattr(row, c.name) for c in row.__table__.columns}
     if row.__tablename__ == "assessments":
         data["assigned_to_users"] = data["user_ids"]  # old name, kept for older clients

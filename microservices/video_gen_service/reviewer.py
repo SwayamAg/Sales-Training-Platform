@@ -34,10 +34,12 @@ JUDGE_SYSTEM = (
 
 
 def _close(value: float, allowed: set) -> bool:
+    """True when the value is within rounding of one of the allowed numbers."""
     return any(abs(value - a) <= max(0.5, 0.005 * abs(a)) for a in allowed)
 
 
 def _on_screen(scene: Dict[str, Any]) -> str:
+    """All the text and labels shown in a scene."""
     return " ".join(str(e.get(k) or "") for e in scene.get("elements", []) for k in ("text", "label"))
 
 
@@ -51,10 +53,12 @@ EXAMPLE_RUN = 8  # this many words in a row from the prompt's style example is c
 
 
 def _words(text: str) -> List[str]:
+    """The lower-case words of a text."""
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
 def _shingles(text: str, n: int) -> set:
+    """The runs of n consecutive words in a text, for spotting copied passages."""
     w = _words(text)
     return {" ".join(w[i:i + n]) for i in range(len(w) - n + 1)}
 
@@ -137,6 +141,7 @@ def auto_checks(video_json: Dict[str, Any], audio_json: Dict[str, Any], keywords
 
 
 def _judge_prompt(video: Dict[str, Any], video_json: Dict[str, Any], audio_json: Dict[str, Any], passages: List[Dict[str, Any]]) -> str:
+    """Build the prompt that asks the model to review a video script against its passages."""
     context = "\n\n".join(f"<passage>{p['content']}</passage>" for p in passages)
     scenes = []
     for seg, scene in zip(audio_json["narration"]["segments"], video_json["scenes"]):
@@ -213,7 +218,7 @@ async def review_script(video: Dict[str, Any], video_json: Dict[str, Any], audio
             "judge": judged, "retrigger": retrigger}
 
 
-def feedback_for(verdict: Dict[str, Any]) -> str:
+def feedback_for(verdict: Dict[str, Any]) -> str: #SAM
     """The reviewer's findings, written for the script agent's next attempt."""
     lines = [f"- [{i['severity']}] {i['where']}: {i['problem']}" + (f" Fix: {i['fix_hint']}" if i.get("fix_hint") else "")
              for i in verdict["issues"] if i["severity"] in ("blocker", "major")]

@@ -76,6 +76,7 @@ VIDEOS_SCHEMA: Dict[str, Any] = {
 
 
 class PlanVideo(BaseModel):
+    """One planned video: its title, type, objective, keywords and source chunks."""
     index: int = 0
     title: str
     video_type: str = "regular"  # "regular" (course study material) | "remedial" (targeted revision for weak areas)
@@ -90,6 +91,7 @@ class PlanVideo(BaseModel):
 
 
 class PlanModule(BaseModel):
+    """One planned module and its videos."""
     index: int = 0
     title: str
     objective: str = ""
@@ -98,16 +100,19 @@ class PlanModule(BaseModel):
 
 
 class CoursePlan(BaseModel):
+    """The planned course: title, summary and modules."""
     title: str
     summary: str = ""
     modules: List[PlanModule] = Field(min_length=1)
 
 
 def _norm(text: str) -> str:
+    """Lower-case text and keep only letters and digits, for matching phrases."""
     return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
 
 
 def in_document(phrase: str, doc_norm: str) -> bool:
+    """True when the phrase appears in the document as whole words."""
     phrase = _norm(phrase)
     return bool(phrase) and f" {phrase} " in f" {doc_norm} "
 
@@ -235,10 +240,12 @@ MODULE_PREFIX = re.compile(r"^\s*(?:module|video|part|section)\s*\d+\s*[:.\-â€“â
 
 
 def _clean_title(title: Any) -> str:
+    """Remove a leading 'Module N:' from a title."""
     return MODULE_PREFIX.sub("", str(title or "")).strip() or str(title or "").strip()
 
 
 def _chunk_label(c: Dict[str, Any]) -> str:
+    """A chunk's label for prompts: its id, page and section path."""
     return f"[{c['chunk_id']}] (page {c['page_number']}; {' > '.join(c.get('section_path') or [c.get('section_heading') or 'General'])})"
 
 
@@ -481,8 +488,8 @@ async def plan_video(course_title: str, module: Dict[str, Any], group: List[Dict
              "_remedial": str(raw.get("remedial_topic") or "").strip() if raw.get("needs_remedial") else ""}
     return video, notes
 
-
-async def llm_plan(title: str, structure: Dict[str, Any], chunks: List[Dict[str, Any]], feedback: str = "",
+#SAM
+async def llm_plan(title: str, structure: Dict[str, Any], chunks: List[Dict[str, Any]], feedback: str = "",  
                    max_videos: Optional[int] = None, focus: str = "") -> Tuple[Dict[str, Any], List[str]]:
     """(raw course plan, notes): (a) the module map; (b) each module cut into video-sized parts in reading
     order, one model call per video. Every chunk is taught by a video by construction. Remedial videos are
@@ -554,6 +561,7 @@ def _keyword_candidates(chunks: List[Dict[str, Any]], heading: str, title: str) 
 
 
 def _key_points(chunks: List[Dict[str, Any]]) -> List[str]:
+    """Key sentences from chunks: policy facts first, then readable prose sentences."""
     points = [f.sentence for f in extract_facts(chunks)]
     for c in chunks:
         if c.get("kind") == "table":
@@ -633,7 +641,7 @@ def _cap(plan: "CoursePlan", max_videos: Optional[int]) -> None:
         left -= len(module.videos)
     plan.modules = [m for m in plan.modules if m.videos]
 
-
+#SAM
 async def plan_course(title: str, structure: Dict[str, Any], chunks: List[Dict[str, Any]], engine: str = "auto",
                       max_videos: Optional[int] = None, focus: str = "") -> Tuple[CoursePlan, str, List[str]]:
     """(plan, engine used, warnings). Raises ValueError when no usable plan can be made."""
@@ -642,7 +650,7 @@ async def plan_course(title: str, structure: Dict[str, Any], chunks: List[Dict[s
     warnings: List[str] = []
     if engine in ("auto", "llm"):
         try:
-            raw, notes = await llm_plan(title, structure, chunks, "", max_videos, focus)
+            raw, notes = await llm_plan(title, structure, chunks, "", max_videos, focus) 
         except LLMUnavailable as exc:
             warnings.append(f"Planner model unavailable ({exc}); built from document sections.")
         else:

@@ -36,6 +36,7 @@ CSV_ALIASES = {
 
 
 def _rupees(value: Any) -> int:
+    """Parse a rupee amount (commas allowed) as a whole number; 0 if it is not a number."""
     try:
         return int(float(str(value or 0).replace(",", "")))
     except ValueError:

@@ -68,10 +68,12 @@ except ImportError:  # running as a plain script
 
 
 def _generate(ctx, **body):
+    """Ask the service to generate questions from the brochure."""
     return ctx["client"].post("/questions/generate", json={"document_id": ctx["brochure"], "channel": "HSBC", **body})
 
 
 def test_health(ctx):
+    """The health check reports pdf-service up and the AI model off."""
     res = ctx["client"].get("/health")
     assert res.status_code == 200
     data = res.json()
@@ -79,6 +81,7 @@ def test_health(ctx):
 
 
 def test_topics_come_from_the_document(ctx):
+    """Topics and sections are read from the document."""
     res = ctx["client"].get(f"/documents/{ctx['brochure']}/topics")
     assert res.status_code == 200
     concepts = {c["topic"] for c in res.json()["concepts"]}
@@ -88,6 +91,7 @@ def test_topics_come_from_the_document(ctx):
 
 def test_topic_filter(ctx):
     # runs before the bulk generation tests, which may already use the one grace-period fact
+    """A topic filter limits questions to that topic."""
     res = _generate(ctx, count=2, types=["MCQ", "Scenario"], topics=["grace period"], engine="template")
     assert res.status_code == 201, res.text
     questions = res.json()["questions"]
@@ -95,6 +99,7 @@ def test_topic_filter(ctx):
 
 
 def test_template_generation_is_grounded(ctx):
+    """Template questions of every type cite the brochure and need review."""
     res = _generate(ctx, count=9, types=["MCQ", "TrueFalse", "Scenario"], difficulty="Mixed", engine="template")
     assert res.status_code == 201, res.text
     data = res.json()
@@ -115,6 +120,7 @@ def test_template_generation_is_grounded(ctx):
 
 
 def test_regenerating_never_duplicates(ctx):
+    """Generating again skips questions that already exist."""
     res = _generate(ctx, count=9, types=["MCQ", "TrueFalse", "Scenario"], engine="template")
     assert res.status_code == 201, res.text
     assert res.json()["skipped_duplicates"] >= 9
@@ -124,6 +130,7 @@ def test_regenerating_never_duplicates(ctx):
 
 
 def test_auto_falls_back_to_templates_when_llm_down(ctx):
+    """With the model down, 'auto' uses templates and says so."""
     res = _generate(ctx, count=2, types=["MCQ"], engine="auto")
     assert res.status_code == 201, res.text
     data = res.json()
@@ -132,16 +139,19 @@ def test_auto_falls_back_to_templates_when_llm_down(ctx):
 
 
 def test_llm_only_reports_503_when_llm_down(ctx):
+    """With the model down, 'llm' answers 503."""
     assert _generate(ctx, count=2, engine="llm").status_code == 503
 
 
 def test_document_without_policy_facts_is_refused_not_padded(ctx):
+    """A document with no policy facts is refused, not filled with made-up questions."""
     res = ctx["client"].post("/questions/generate", json={"document_id": ctx["spec"], "engine": "template"})
     assert res.status_code == 422
     assert "no quantitative policy facts" in res.json()["detail"]
 
 
 def test_unknown_document(ctx):
+    """An unknown document gets 404."""
     res = ctx["client"].post("/questions/generate", json={"document_id": "nope", "engine": "template"})
     assert res.status_code == 404
 
@@ -149,6 +159,7 @@ def test_unknown_document(ctx):
 def test_llm_answers_are_checked_against_their_passage(ctx):
     """A scripted model: one grounded question, one with an invented figure, one citing no passage."""
     async def fake_complete(system, prompt):
+        """A fake model reply: one question backed by its passage, others not."""
         passages = dict(re.findall(r'<passage id="(P\d+)"[^>]*>(.*?)</passage>', prompt, re.S))
         label = next(l for l, text in passages.items() if "free-look period of 30 days" in text)
         return json.dumps([
@@ -177,6 +188,7 @@ def test_llm_answers_are_checked_against_their_passage(ctx):
 
 
 def test_manual_questions_and_editing(ctx):
+    """Hand-written questions are checked, saved and editable."""
     client = ctx["client"]
     bad = client.post("/questions", json={"question_type": "MCQ", "prompt": "Pick the grace period",
                                           "options": ["15 days", "30 days"], "answer": "45 days"})
@@ -203,6 +215,7 @@ def test_manual_questions_and_editing(ctx):
 
 
 def test_listing_bulk_actions_and_legacy_format(ctx):
+    """Listing, bulk actions and the legacy format work."""
     client = ctx["client"]
     listing = client.get("/questions", params={"document_id": ctx["brochure"], "status": "Pending", "limit": 3})
     assert listing.status_code == 200
@@ -223,6 +236,7 @@ def test_listing_bulk_actions_and_legacy_format(ctx):
 
 
 def test_lookup_keeps_order_and_reports_missing(ctx):
+    """Lookup keeps the order asked and lists unknown ids."""
     client = ctx["client"]
     ids = [q["id"] for q in client.get("/questions", params={"limit": 2}).json()["items"]]
     res = client.post("/questions/lookup", json={"ids": [ids[1], "nope", ids[0]], "format": "legacy"}).json()
@@ -231,6 +245,7 @@ def test_lookup_keeps_order_and_reports_missing(ctx):
 
 
 def _legacy_db(path: Path) -> Path:
+    """Create a small monolith database with an old question bank."""
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE policies (id INTEGER PRIMARY KEY, title TEXT)")
     conn.execute("CREATE TABLE learning_assets (id INTEGER PRIMARY KEY, policy_id INTEGER, asset_type TEXT, body TEXT)")
@@ -254,6 +269,7 @@ def _legacy_db(path: Path) -> Path:
 
 
 def test_legacy_import(ctx):
+    """Old question banks are imported once, skipping placeholders and invalid questions."""
     db = _legacy_db(ctx["tmp"] / "training.db")
     dry = import_legacy(db, dry_run=True)
     assert dry["imported"] == 3 and storage.QuestionStorage.get("52_0") is None

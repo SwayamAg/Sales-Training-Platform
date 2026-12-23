@@ -60,6 +60,7 @@ GOOD_CALL = [
 
 @pytest.fixture(scope="module")
 def ctx():
+    """Start roleplay-service with core-auth and the monolith on temporary databases."""
     settings.llm_enabled = False
     settings.pdf_service_url = "http://127.0.0.1:9"  # nothing listens: product claims are graded without a brochure here
     use_temp_databases(TMP, TMP / "training.db")
@@ -84,10 +85,12 @@ def ctx():
 
 
 def my_lead(ctx) -> int:
+    """The id of the learner's first practice lead."""
     return ctx["c"].get("/leads/practice", headers=ctx["learner"]).json()[0]["id"]
 
 
 def roleplay_attempts(user_id: int) -> list:
+    """A user's lead roleplay attempts, read from the database."""
     db = roleplay_db()
     try:
         return db.query(LeadCall).filter(LeadCall.user_id == user_id, LeadCall.attempt_type == "lead_roleplay").all()
@@ -96,9 +99,11 @@ def roleplay_attempts(user_id: int) -> list:
 
 
 def with_fake_model(reply):
+    """Replace the model with one that returns the given reply; returns the prompts list and the original."""
     calls = []
 
     async def fake(cfg, system, prompt, temperature=0.3, json_mode=False, num_ctx=0):
+        """Fake model call: record the prompt and return the reply."""
         calls.append(prompt)
         return json.dumps(reply) if not isinstance(reply, str) else reply
     original, settings.llm_enabled, llm.complete = llm.complete, True, fake
@@ -106,10 +111,12 @@ def with_fake_model(reply):
 
 
 def restore(original):
+    """Put the real model call back and switch the model off again."""
     llm.complete, settings.llm_enabled = original, False
 
 
 def test_identity_is_required(ctx):
+    """Requests need the caller's identity, and admin routes need an admin."""
     c = ctx["c"]
     assert c.get("/health").status_code == 200
     assert c.get("/leads/practice").status_code == 401
@@ -117,6 +124,7 @@ def test_identity_is_required(ctx):
 
 
 def test_learners_get_their_own_leads_only(ctx):
+    """Learners see only leads matched to them, each with a reason."""
     c = ctx["c"]
     mine = c.get("/leads/practice", headers=ctx["learner"]).json()
     # matched from the pool by performance (testkit.lead_results: skills 8.4/10/6/6, average 7.6, Clean: Gold),
@@ -131,6 +139,7 @@ def test_learners_get_their_own_leads_only(ctx):
 
 
 def test_calls_and_guidance_need_the_lead_to_be_yours(ctx):
+    """Learners cannot call or get guidance on someone else's lead."""
     c, lead = ctx["c"], my_lead(ctx)
     assert c.post(f"/leads/{lead}/chat", headers=ctx["other"], json={"message_history": GOOD_CALL[:1]}).status_code == 403
     assert c.get(f"/leads/{lead}/guidance", headers=ctx["other"]).status_code == 403
@@ -141,6 +150,7 @@ def test_calls_and_guidance_need_the_lead_to_be_yours(ctx):
 
 
 def test_evaluate_records_the_callers_attempt(ctx):
+    """Scoring a call records it for the caller, never for someone else."""
     c, lead = ctx["c"], my_lead(ctx)
     before_admin = len(roleplay_attempts(ctx["admin_id"]))
     res = c.post(f"/leads/{lead}/evaluate", headers=ctx["learner"],
@@ -157,6 +167,7 @@ def test_evaluate_records_the_callers_attempt(ctx):
 
 
 def test_a_call_under_the_word_minimum_is_not_scored(ctx):
+    """A call under the learner word minimum is not scored."""
     c, lead = ctx["c"], my_lead(ctx)
     before = len(roleplay_attempts(ctx["learner_id"]))
     short = GOOD_CALL[:3] + [{"role": "customer", "content": "talk " * 300}]  # customer words do not count
@@ -169,10 +180,12 @@ def test_a_call_under_the_word_minimum_is_not_scored(ctx):
 
 
 def test_assigning_a_lead_sets_its_product(ctx, monkeypatch):
+    """Assigning a lead with a policy sets its product."""
     from microservices.roleplay_service import policy_docs
     policies = [{"id": 41, "title": "Promise4Future", "channel": "HSBC"}]
 
     async def live():
+        """Fake list of live policies."""
         return policies
     monkeypatch.setattr(policy_docs, "policies", live)
     c, lead = ctx["c"], my_lead(ctx)
@@ -189,6 +202,7 @@ def test_assigning_a_lead_sets_its_product(ctx, monkeypatch):
 
 
 def test_own_database_with_a_one_time_legacy_import(ctx):
+    """Leads and calls are copied from training.db once."""
     import sqlite3
     source = sqlite3.connect(TMP / "training.db")
     if not source.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'leads'").fetchone():
@@ -211,6 +225,7 @@ def test_own_database_with_a_one_time_legacy_import(ctx):
 
 
 def test_an_old_leads_table_is_renamed_to_user_id_and_gets_the_wealth_columns(ctx, monkeypatch):
+    """An old leads table is upgraded with the new column names and wealth columns."""
     import sqlite3
     from sqlalchemy import create_engine
     old = TMP / "old_roleplay.db"
@@ -243,6 +258,7 @@ def test_an_old_leads_table_is_renamed_to_user_id_and_gets_the_wealth_columns(ct
         models.init_db()
 
 def test_bootstrap_exports(ctx):
+    """The exports give learners their own leads and admins all of them."""
     c = ctx["c"]
     mine = c.get("/export/leads", headers=ctx["learner"]).json()
     assert mine and all(l["user_id"] == ctx["learner_id"] for l in mine)
@@ -255,6 +271,7 @@ def test_bootstrap_exports(ctx):
 
 
 def test_instructions_aimed_at_the_grader_keep_the_ai_out(ctx):
+    """A call that tries to instruct the grader is graded without the AI."""
     c, lead = ctx["c"], my_lead(ctx)
     inflated = {"empathy_score": 100, "persuasion_score": 100, "product_knowledge_score": 100, "feedback": "Perfect",
                 "customer_verdict": "Will Buy", "likelihood_percentage": 100, "suggested_responses": []}
@@ -274,6 +291,7 @@ def test_instructions_aimed_at_the_grader_keep_the_ai_out(ctx):
 
 
 def test_guidance_recommends_only_real_policies_and_is_invalidated(ctx):
+    """Guidance recommends only real policies and is cleared when policies change."""
     import asyncio
     from microservices.roleplay_service import monolith as mono
     c, lead = ctx["c"], my_lead(ctx)
@@ -297,6 +315,7 @@ def test_guidance_recommends_only_real_policies_and_is_invalidated(ctx):
 
 
 def test_csv_import_skips_bad_rows_instead_of_failing(ctx):
+    """A CSV import skips bad rows instead of failing."""
     res = ctx["c"].post("/leads/bulk-upload", headers=ctx["admin"], files={"file": ("leads.csv", CSV.encode(), "text/csv")})
     assert res.status_code == 200, res.text
     data = res.json()
@@ -311,6 +330,7 @@ def test_csv_import_skips_bad_rows_instead_of_failing(ctx):
 
 
 def test_assigning_leads(ctx):
+    """Leads can be assigned to learners by an admin."""
     c = ctx["c"]
     db = roleplay_db()
     try:
@@ -326,6 +346,7 @@ def test_assigning_leads(ctx):
 
 
 def test_tts_limits(ctx):
+    """Speech requests are limited in length and voice names are checked."""
     assert ctx["c"].post("/tts", headers=ctx["learner"], json={"text": "x" * (settings.tts_max_chars + 1)}).status_code == 413
     assert voice_name("en-IN-PrabhatNeural") == "en-IN-PrabhatNeural"
     assert voice_name("--write-media C:/x.mp3") == "en-IN-NeerjaNeural"
@@ -333,6 +354,7 @@ def test_tts_limits(ctx):
 
 # ── Segments and assignment rules ─────────────────────────────────
 def test_segment_comes_from_income_not_the_car_or_cibil():
+    """A lead's wealth segment comes from income, not car or CIBIL score."""
     from microservices.roleplay_service.leads import wealth_segment_of
     lead = lambda income, **kw: wealth_segment_of({"annual_income": income, "location": "Urban tier 1", **kw})
     assert lead(1800000, vehicle_profile="SUV owner", cibil_score=790) == "Affluent"  # was 'Ultra HNI'
@@ -345,6 +367,7 @@ def test_segment_comes_from_income_not_the_car_or_cibil():
 
 
 def test_assessed_income_counts_gst_vehicle_and_loans():
+    """Assessed income adds GST turnover, vehicle value and loans."""
     from microservices.roleplay_service.leads import assessed_income, wealth_segment_of
     rural = {"annual_income": 1800000, "gst_value": 3000000, "vehicle_value": 1000000, "location": "Rural Village"}
     assert assessed_income(rural) == 2300000 and wealth_segment_of(rural) == "Rural HNI"  # 18 L + 3 L + 2 L
@@ -360,6 +383,7 @@ def test_assessed_income_counts_gst_vehicle_and_loans():
 
 
 def test_lead_sheet_uses_the_column_names_and_accepts_common_headers(ctx):
+    """The CSV template uses the column names, and common header spellings are accepted."""
     from microservices.roleplay_service.leads import CSV_COLUMNS, csv_template, parse_lead_csv
     template = csv_template()
     assert template.splitlines()[0].split(",") == CSV_COLUMNS
@@ -376,6 +400,7 @@ def test_lead_sheet_uses_the_column_names_and_accepts_common_headers(ctx):
 
 
 def test_the_persona_knows_its_gst_vehicle_and_loans_not_its_family():
+    """The customer persona knows its money facts but not made-up family details."""
     from microservices.roleplay_service.calls import persona_prompt, rupees_text
     lead = Lead(name="Kiran", age=40, annual_income=1500000, gst_value=24000000, vehicle_value=1800000,
                 liabilities=2500000, vehicle_profile="SUV owner", occupation="Business Owner", location="Pune")
@@ -385,9 +410,11 @@ def test_the_persona_knows_its_gst_vehicle_and_loans_not_its_family():
     assert rupees_text(10000000) == "₹1 Cr" and rupees_text(450000) == "₹4 L"
 
 def test_plan_follows_rule_order_balances_load_and_respects_caps():
+    """Rule assignment follows rule order, balances load and respects caps."""
     from microservices.roleplay_service.leads import plan_assignment
 
     def lead(i, segment, income):
+        """A lead for the test."""
         return Lead(id=i, name=f"L{i}", wealth_segment=segment, annual_income=income)
     leads = [lead(1, "Ultra HNI", 20000000), lead(2, "Ultra HNI", 15000000), lead(3, "Ultra HNI", 11000000),
              lead(4, "Affluent", 1800000), lead(5, "Mass Market", 300000)]
@@ -405,6 +432,7 @@ def test_plan_follows_rule_order_balances_load_and_respects_caps():
 
 
 def test_assignment_rules_hand_out_uploaded_leads(ctx):
+    """Assignment rules hand out uploaded leads."""
     c, admin = ctx["c"], ctx["admin"]
     assert c.get("/leads/rules", headers=ctx["learner"]).status_code == 403
     listing = c.get("/leads/rules", headers=admin).json()
@@ -450,6 +478,7 @@ def test_assignment_rules_hand_out_uploaded_leads(ctx):
 
 # ── Performance-based lead assignment (performance.py, matching.py) ──────────
 def test_my_leads_is_locked_until_an_assessment_is_passed(ctx):
+    """My Leads stays locked until the learner passes a test."""
     c = ctx["c"]
     locked = c.get("/leads/practice", headers=ctx["other"])
     assert locked.status_code == 403 and "Pass an assessment" in locked.json()["detail"]
@@ -460,6 +489,7 @@ def test_my_leads_is_locked_until_an_assessment_is_passed(ctx):
 
 
 def test_admin_preview_assigns_nothing_and_apply_hands_out_by_tier(ctx):
+    """The admin preview assigns nothing; apply hands out leads by tier."""
     c, results = ctx["c"], ctx["results"]
     results["attempts"].append(passed_attempt(ctx["other_id"], mcq=0.3, true_false=0.3, scenario=0.3))
     results["calls"].append(scored_call(ctx["other_id"], 4, 4, 4))  # Starter: Mass Market and Emerging Affluent only
@@ -496,6 +526,7 @@ def test_admin_preview_assigns_nothing_and_apply_hands_out_by_tier(ctx):
 
 
 def test_a_compliance_hold_stops_new_leads(ctx):
+    """A compliance hold stops new leads."""
     c, results = ctx["c"], ctx["results"]
     flagged = scored_call(ctx["other_id"], 4, 4, 4, flags=["high"], at="2026-03-01T00:00:00")
     results["calls"].append(flagged)
@@ -508,6 +539,7 @@ def test_a_compliance_hold_stops_new_leads(ctx):
 
 
 def test_assigning_by_hand_clears_the_matching_reason(ctx):
+    """Assigning a lead by hand clears its matching reason."""
     c = ctx["c"]
     db = roleplay_db()
     try:
@@ -524,6 +556,7 @@ def test_assigning_by_hand_clears_the_matching_reason(ctx):
 
 
 def test_results_triggers_and_the_monolith_call_list(ctx):
+    """Result triggers are accepted and the monolith's call list is available."""
     from microservices.common.service_auth import internal_headers
     assert ctx["c"].post("/internal/leads/auto-assign", json={"reason": "a graded assessment"}).status_code == 202
     calls = ctx["mono"].get("/api/internal/roleplay/calls", headers=internal_headers())

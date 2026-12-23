@@ -31,6 +31,7 @@ from .tts import speak
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    """Run startup when the app starts."""
     startup()
     yield
 
@@ -41,10 +42,12 @@ app = FastAPI(title="Sales Training Platform - Roleplay Service", version="1.0.0
 
 
 def startup() -> None:
+    """Create the database (and copy the legacy leads and calls on first start)."""
     init_db()
 
 
 async def _check_policy(policy_id: Optional[int]) -> None:
+    """Refuse a policy id that does not exist (400)."""
     if policy_id and policy_id not in {p["id"] for p in await policy_docs.policies()}:
         raise HTTPException(status_code=400, detail=f"Policy {policy_id} does not exist")
 
@@ -59,12 +62,14 @@ def lead_aliases(data: dict) -> dict:
 
 
 def lead_dict(lead: Lead) -> dict:
+    """A lead as a dict for JSON, with old field names and its assessed income added."""
     data = lead_aliases({c.name: getattr(lead, c.name) for c in Lead.__table__.columns})
     data["assessed_income"] = assessed_income(data)
     return data
 
 
 def _lead_for(db: Session, lead_id: int, who: Caller) -> Lead:
+    """Return a lead the caller may use: admins any lead, learners only their own."""
     lead = db.get(Lead, lead_id)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -75,6 +80,7 @@ def _lead_for(db: Session, lead_id: int, who: Caller) -> Lead:
 
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
+    """Health check that also confirms the database can be read."""
     db.execute(text("SELECT 1 FROM leads LIMIT 1"))
     return {"service": settings.service_name, "status": "healthy"}
 
@@ -159,6 +165,10 @@ def lead_template(who: Caller = Depends(admin)) -> dict:
 
 @app.post("/leads/bulk-upload")
 async def bulk_upload(file: UploadFile = File(...), who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Add leads from an uploaded CSV, then assign them (admin rules first, then performance matching).
+
+    The upload is kept even if assignment fails.
+    """
     leads, skipped = parse_lead_csv(await file.read(), settings.lead_upload_max_rows)
     db.add_all(leads)
     db.commit()
@@ -175,6 +185,7 @@ async def bulk_upload(file: UploadFile = File(...), who: Caller = Depends(admin)
 
 # ── Assignment rules ─────────────────────────────────────────────────────────
 def rule_dict(rule: AssignmentRule) -> dict:
+    """An assignment rule as a dict for JSON (also under the old field name 'categories')."""
     return {"id": rule.id, "name": rule.name, "position": rule.position, "active": bool(rule.active),
             "wealth_segments": json.loads(rule.wealth_segments or "[]"),
             "categories": json.loads(rule.wealth_segments or "[]"),  # old name
@@ -183,10 +194,12 @@ def rule_dict(rule: AssignmentRule) -> dict:
 
 
 def _ordered_rules(db: Session) -> List[AssignmentRule]:
+    """Every assignment rule, in the order they are tried."""
     return db.query(AssignmentRule).order_by(AssignmentRule.position, AssignmentRule.id).all()
 
 
 def _write_rule(rule: AssignmentRule, payload: RuleIn) -> None:
+    """Copy a rule's fields from the request, checking the segments and who gets the leads."""
     segments = payload.categories if payload.categories is not None and not payload.wealth_segments else payload.wealth_segments
     bad = [c for c in segments if c not in WEALTH_SEGMENTS]
     if bad:
@@ -235,11 +248,13 @@ async def _rules_plan(db: Session, dry_run: bool):
 
 @app.get("/leads/rules")
 def list_rules(who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """List the assignment rules and the wealth segments they can use (admins only)."""
     return {"rules": [rule_dict(r) for r in _ordered_rules(db)], "wealth_segments": WEALTH_SEGMENTS, "categories": WEALTH_SEGMENTS}
 
 
 @app.post("/leads/rules")
 def create_rule(payload: RuleIn, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Add an assignment rule at the end of the order (admins only)."""
     rule = AssignmentRule(position=(max((r.position for r in _ordered_rules(db)), default=-1) + 1))
     _write_rule(rule, payload)
     db.add(rule)
@@ -249,6 +264,7 @@ def create_rule(payload: RuleIn, who: Caller = Depends(admin), db: Session = Dep
 
 @app.put("/leads/rules/{rule_id}")
 def update_rule(rule_id: int, payload: RuleIn, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Change an assignment rule (admins only)."""
     rule = db.get(AssignmentRule, rule_id)
     if not rule:
         raise HTTPException(status_code=404, detail="Rule not found")
@@ -259,6 +275,7 @@ def update_rule(rule_id: int, payload: RuleIn, who: Caller = Depends(admin), db:
 
 @app.delete("/leads/rules/{rule_id}")
 def delete_rule(rule_id: int, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Delete an assignment rule (admins only)."""
     rule = db.get(AssignmentRule, rule_id)
     if not rule:
         raise HTTPException(status_code=404, detail="Rule not found")
@@ -308,6 +325,7 @@ async def performance_preview(who: Caller = Depends(admin), db: Session = Depend
 
 @app.post("/admin/leads/performance/apply")
 async def performance_apply(who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Assign leads by learner performance, after the admin rules (admins only)."""
     try:
         return await matching.run(db, dry_run=False, rules_plan=_rules_plan)
     except matching.ResultsUnavailable as exc:
@@ -345,6 +363,7 @@ def invalidate_guidance(payload: Invalidate, who: Caller = Depends(admin), db: S
 # ── The call ─────────────────────────────────────────────────────────────────
 @app.get("/leads/{lead_id}/guidance")
 async def guidance(lead_id: int, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Pre-call guidance for a lead, generated once and then cached on the lead."""
     lead = _lead_for(db, lead_id, who)
     cached = guidance_from_cache(lead)
     if cached is None:
@@ -356,6 +375,7 @@ async def guidance(lead_id: int, who: Caller = Depends(caller), db: Session = De
 
 @app.post("/leads/{lead_id}/chat")
 async def chat(lead_id: int, payload: ChatRequest, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """The simulated customer's reply to the learner's latest line, grounded in the policy brochure."""
     lead = _lead_for(db, lead_id, who)
     grounding = await policy_docs.grounding_for(db, lead)
     reply, source = await customer_reply(lead, [m.model_dump() for m in payload.message_history], grounding)
@@ -364,6 +384,10 @@ async def chat(lead_id: int, payload: ChatRequest, who: Caller = Depends(caller)
 
 @app.post("/leads/{lead_id}/evaluate")
 async def evaluate(lead_id: int, payload: EvaluateRequest, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Score a finished practice call and save it.
+
+    The learner must have said enough words; learners are always scored as themselves.
+    """
     user_id = (payload.user_id or who.id) if who.is_admin else who.id
     lead = _lead_for(db, lead_id, who)
     history = [m.model_dump() for m in payload.message_history]
@@ -490,6 +514,7 @@ def export_attempts(user_id: Optional[int] = None, who: Caller = Depends(caller)
 
 @app.post("/tts")
 async def tts(payload: TTSRequest, who: Caller = Depends(caller)):
+    """Turn one customer line into speech and return its URL."""
     if len(payload.text) > settings.tts_max_chars:
         raise HTTPException(status_code=413, detail=f"Text too long for one spoken line (max {settings.tts_max_chars} characters)")
     return {"audio_url": await speak(payload.text, payload.voice, settings.tts_timeout)}

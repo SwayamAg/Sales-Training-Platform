@@ -24,6 +24,7 @@ from video_gen_service.renderer import render_options, render_script
 
 
 def main():
+    """Render Sample_video.json into an MP4 with the video service's renderer."""
     sample_file = REPO_ROOT / "Sample_video.json"
     if not sample_file.is_file():
         print(f"Error: {sample_file} not found")
@@ -57,6 +58,7 @@ def main():
     print("\nStarting video render pipeline...")
 
     def on_progress(p):
+        """Print the render's progress."""
         stage = p.get("stage", "working")
         done = p.get("scenes_done", 0)
         total = p.get("scenes_total", 0)

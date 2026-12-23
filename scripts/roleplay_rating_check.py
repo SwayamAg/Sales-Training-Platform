@@ -66,6 +66,7 @@ SCRIPTS = {
 
 
 def credentials() -> dict:
+    """Read the demo login details from the local seed credentials file."""
     for name in ("seed_credentials.txt", "pass.txt"):
         path = ROOT / name
         if path.exists():
@@ -80,12 +81,14 @@ def credentials() -> dict:
 
 
 def login(client: httpx.Client, email: str, password: str) -> dict:
+    """Sign in through the gateway; return the auth header and the user."""
     res = client.post(f"{GATEWAY}/auth/login", json={"email": email, "password": password})
     res.raise_for_status()
     return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]
 
 
 def main() -> int:
+    """Run scripted practice calls (good and bad) against a customer and print how each was rated."""
     args = sys.argv[1:]
     customer = "Priya Sharma"
     if "--customer" in args:

@@ -16,11 +16,13 @@ app = FastAPI(title="Sales Training Platform - Analytics Service", version="1.0.
 
 
 def _own(who: Caller, user_id: int) -> None:
+    """Allow admins, or learners asking about themselves (403 otherwise)."""
     if not who.is_admin and who.id != user_id:
         raise HTTPException(status_code=403, detail="Learners can only see their own progress")
 
 
 async def _ask(system: str, prompt: str):
+    """Ask the AI model; return None when it is unavailable or answers with nothing."""
     try:
         return (await llm.complete(settings, system, prompt)).strip() or None
     except llm.LLMUnavailable:
@@ -29,6 +31,7 @@ async def _ask(system: str, prompt: str):
 
 @app.get("/health")
 async def health():
+    """Health check."""
     return {"service": settings.service_name, "status": "healthy"}
 
 
@@ -55,6 +58,10 @@ async def team_skills(channel: Optional[str] = None, team_id: Optional[int] = No
 async def executive_summary(who: Caller = Depends(admin)):
     # FUTURE: the LLM writes a new summary on every request (slow on local models). Cache it for a few
     # hours, or build it nightly, keyed by the data it was written from.
+    """An AI-written summary of the executive report for senior management (admins only).
+
+    Falls back to a summary built from the numbers when the model is unavailable.
+    """
     report = await executive(who, None)
     summary = await _ask(
         "You are the head of sales training at an Indian life insurer, writing for senior management. Be concise and specific.",
@@ -68,6 +75,7 @@ async def executive_summary(who: Caller = Depends(admin)):
 
 @app.get("/reports/learner/{user_id}")
 async def learner(user_id: int, who: Caller = Depends(admin)):
+    """Detailed report on one learner: tests, topics, calls and videos (admins only)."""
     users, tests, attempts, calls, learning = await asyncio.gather(
         sources.users(), sources.tests(who), sources.test_attempts(who, user_id), sources.calls(who, user_id),
         sources.learning(user_id))
@@ -106,12 +114,14 @@ async def coaching(user_id: int, who: Caller = Depends(caller)):
 
 @app.get("/reports/leaderboard")
 async def leaderboard(who: Caller = Depends(caller)):
+    """The learner leaderboard, using each test's own pass mark."""
     users, tests, scores = await asyncio.gather(sources.users(), sources.tests(who), sources.scores(who))
     return reports.leaderboard(users, tests, scores)
 
 
 @app.get("/users/{user_id}/phases")
 async def phases(user_id: int, who: Caller = Depends(caller)):
+    """A learner's progress through the three training phases (videos, tests, calls)."""
     _own(who, user_id)
     learning, tests, attempts = await asyncio.gather(
         sources.learning(user_id), sources.tests(who), sources.test_attempts(who, user_id))
@@ -120,6 +130,7 @@ async def phases(user_id: int, who: Caller = Depends(caller)):
 
 @app.get("/users/{user_id}/progress")
 async def progress(user_id: int, who: Caller = Depends(caller)):
+    """A learner's watched videos and attempts, without answer keys."""
     _own(who, user_id)
     learning, attempts, calls = await asyncio.gather(
         sources.learning(user_id), sources.test_attempts(who, user_id), sources.calls(who, user_id))

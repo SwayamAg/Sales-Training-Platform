@@ -1,8 +1,10 @@
+"""Request and response models for pdf-service."""
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field
 
 class DocumentChunk(BaseModel):
+    """A piece of a document, with its page and section."""
     chunk_id: str
     document_id: str
     chunk_index: int
@@ -14,9 +16,11 @@ class DocumentChunk(BaseModel):
     token_count: int
 
 class SearchHit(DocumentChunk):
+    """A chunk found by a search, with its score."""
     score: float
 
 class DocumentMetadata(BaseModel):
+    """A stored document's details."""
     document_id: str
     filename: str
     relative_path: str
@@ -40,6 +44,7 @@ class DocumentMetadata(BaseModel):
     index_error: Optional[str] = None
 
 class DocumentUploadResponse(BaseModel):
+    """The result of uploading a document."""
     document_id: str
     filename: str
     status: str
@@ -50,6 +55,7 @@ class DocumentUploadResponse(BaseModel):
     file_url: str
 
 class ChunkSearchResponse(BaseModel):
+    """Search results for a query on one document."""
     document_id: str
     query: str
     mode: str  # the mode actually used: hybrid | dense | keyword
@@ -57,22 +63,26 @@ class ChunkSearchResponse(BaseModel):
     total_matched: int
 
 class OutlineEntry(BaseModel):
+    """One heading in a document's outline."""
     title: str
     level: int
     page_number: Optional[int] = None
 
 class StructurePage(BaseModel):
+    """The text of one page (and whether it came from OCR)."""
     page_number: int
     text: str
     ocr: bool = False
 
 class StructureTable(BaseModel):
+    """A table found in a document, as rows and as Markdown."""
     page_number: int
     section_path: List[str] = []
     rows: List[List[str]]
     markdown: str
 
 class StructureImage(BaseModel):
+    """An image found in a document, with the URL it is served at."""
     name: str
     page_number: int
     width: int
@@ -94,16 +104,19 @@ class DocumentStructure(BaseModel):
     ocr_pages: List[int] = []
 
 class ReindexRequest(BaseModel):
+    """Which documents to reindex, and whether to parse and/or embed them again."""
     document_ids: List[str] = Field(default_factory=list, description="Empty: every stored document")
     reparse: bool = True  # parse the file again (new chunker, tables, outline) before embedding
     embed: bool = True
 
 class ReindexResponse(BaseModel):
+    """The result of a reindex."""
     reindexed: List[Dict[str, Any]]
     missing_files: List[str]
     retrieval: Dict[str, Any]
 
 class HealthResponse(BaseModel):
+    """Health check: OCR tools and the retrieval models' status."""
     service: str
     status: str
     ocr_available: bool

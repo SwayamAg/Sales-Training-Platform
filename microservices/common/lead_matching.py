@@ -15,6 +15,10 @@ transport: Optional[httpx.AsyncBaseTransport] = None
 
 
 async def results_changed(roleplay_url: str, reason: str) -> None:
+    """Ask roleplay-service to re-run lead matching because results changed.
+
+    Failures are only logged: lead matching must never break the request that triggered it.
+    """
     try:
         async with httpx.AsyncClient(base_url=roleplay_url, timeout=5, transport=transport) as client:
             res = await client.post("/internal/leads/auto-assign", json={"reason": reason}, headers=internal_headers())

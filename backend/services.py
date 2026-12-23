@@ -1,3 +1,6 @@
+"""The monolith's content pipeline: read uploaded policy PDFs, build curriculum modules,
+question banks and video packages from them, and helpers for question ids.
+"""
 import json
 import re
 from datetime import datetime, timezone
@@ -110,6 +113,7 @@ def extract_pdf_text(path: Path) -> str:
 
 
 def _ocr_pdf_text(path: Path) -> str:
+    """OCR the first 10 pages of a scanned PDF. Returns '' when OCR tools are missing or fail."""
     try:
         from pdf2image import convert_from_path
         import pytesseract
@@ -123,6 +127,7 @@ def _ocr_pdf_text(path: Path) -> str:
 
 
 def clean_pdf_text(text: str) -> str:
+    """Fix ligatures and broken characters from PDF extraction and collapse runs of spaces."""
     replacements = {
         "ﬁ": "fi", "ﬀ": "ff", "beneﬁt": "benefit",
         "op\ufffdion": "option", "par\ufffdicipa\ufffdng": "participating",
@@ -133,6 +138,7 @@ def clean_pdf_text(text: str) -> str:
 
 
 def deterministic_policy_extract(text: str, filename: str) -> dict:
+    """Policy details built without the AI model (title, category, summary, ...), used as a fallback."""
     title = (
         "Canara HSBC Life Insurance Promise2Protect"
         if "Promise2Protect" in text else filename.replace(".pdf", "")
@@ -169,6 +175,9 @@ async def ingest_policy_pdf(
     auto_generate: bool = True,
     background_tasks = None,
 ) -> dict:
+    """Save an uploaded policy document: extract its text, create the file and policy rows,
+    and optionally generate learning assets in the background.
+    """
     text = clean_pdf_text(extract_pdf_text(path))
     try:
         rel_path = str(path.relative_to(ROOT_DIR))
@@ -224,6 +233,7 @@ async def ingest_policy_pdf(
 
 
 def create_asset_placeholders(db: Session, policy: Policy, source_text: str, channel: str):
+    """Create empty question-bank assets for each of the policy's channels, to be filled in later."""
     import json
     import re
     from .models import LearningAsset
@@ -272,6 +282,7 @@ def create_asset_placeholders(db: Session, policy: Policy, source_text: str, cha
             ))
 
 async def background_generate_assets(policy_id: int, source_text: str | None, voice: str, channel: str):
+    """Generate a policy's learning assets in a background task with its own database session."""
     from .database import SessionLocal
     db = SessionLocal()
     try:
@@ -286,6 +297,7 @@ async def background_generate_assets(policy_id: int, source_text: str | None, vo
 
 
 def render_video_background(asset_id: int, package: dict, database_url: str):
+    """Render a video asset's preview in the background and save the result on the asset."""
     from .database import SessionLocal
     from .models import LearningAsset
     from .video import render_preview_video
@@ -317,6 +329,10 @@ def render_video_background(asset_id: int, package: dict, database_url: str):
 
 
 async def build_module_script(policy: Policy, module: dict, source_text: str = "", additional_prompt: str | None = None) -> str:
+    """Write a trainer script for one curriculum module.
+
+    The AI model writes it from the policy text; a template version is used if the model fails.
+    """
     deterministic = (
         f"Trainer Script: {module['title']}\n\n"
         f"Objective: {module['objective']}\n\n"
@@ -374,6 +390,9 @@ async def generate_assets_for_policy(
     additional_prompt: str | None = None,
     background_tasks = None,
 ) -> None:
+    """Generate a policy's learning assets: curriculum modules with scripts and video packages,
+    plus MCQ, short-answer and scenario questions.
+    """
     channels_str = channel or policy.channel or "HSBC"
     channels = [c.strip() for c in re.split(r"[;,]", channels_str) if c.strip()]
     if not channels: channels = ["HSBC"]
@@ -511,6 +530,7 @@ async def generate_assets_for_policy(
             db.commit()
 
 def build_curriculum_modules(policy: Policy, text: str) -> list[dict]:
+    """Return the fixed set of curriculum modules for a term-insurance policy, filled from its text."""
     return [
         module(
             "Life Insurance Need and Product Positioning",
@@ -598,6 +618,7 @@ def build_curriculum_modules(policy: Policy, text: str) -> list[dict]:
 
 
 def module(title: str, objective: str, brochure_text: str, key_points: list[str], target_customer: str) -> dict:
+    """Build one curriculum module dict, with a colour palette picked from its title."""
     palettes = [
         {"bg": "#071a33", "accent": "#005ea8"},
         {"bg": "#17361f", "accent": "#0f7a55"},
@@ -637,6 +658,7 @@ def module(title: str, objective: str, brochure_text: str, key_points: list[str]
 
 
 def extract_sections(text: str) -> dict[str, str]:
+    """Split policy text into sections by the known brochure headings."""
     upper = text.upper()
     positions = []
     for heading in SECTION_HEADINGS:
@@ -652,6 +674,7 @@ def extract_sections(text: str) -> dict[str, str]:
 
 
 def summarize_section(section: str, fallback_points: list[str]) -> str:
+    """Return a section's cleaned text (up to 520 chars), or the fallback points if it is too short."""
     cleaned = re.sub(r"\s+", " ", section).strip()
     cleaned = re.sub(r"(\d{1,3}[,\d]*\s+){4,}", "", cleaned)
     if len(cleaned) > 160:
@@ -660,6 +683,7 @@ def summarize_section(section: str, fallback_points: list[str]) -> str:
 
 
 async def build_questions_for_module(module_data: dict, policy_title: str) -> list[dict]:
+    """Have the AI model write 8 MCQs and 2 scenario/short-answer questions for a module."""
     prompt = (
         f"You are an expert instructional designer creating an assessment for the life insurance policy: {policy_title}.\n"
         f"Generate exactly 8 MCQs and 2 Scenario/Short Answer questions for the module: {module_data['title']}.\n"
@@ -702,6 +726,7 @@ async def build_questions_for_module(module_data: dict, policy_title: str) -> li
 
 
 def keyword_rubric(text: str) -> list[str]:
+    """Return up to 8 distinct long words from the text, used as a simple grading rubric."""
     words = re.findall(r"[A-Za-z]{5,}", text.lower())
     seen: list[str] = []
     for word in words:
@@ -714,6 +739,7 @@ def keyword_rubric(text: str) -> list[str]:
 # The database stores naive UTC datetimes (datetime.utcnow); the API marks them
 # with "Z" so browsers convert them to local time correctly.
 def utc_iso(value: datetime | None) -> str | None:
+    """Format a datetime as an ISO string in UTC ending in Z (naive datetimes are taken as UTC)."""
     if value is None:
         return None
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat().replace("+00:00", "Z")
@@ -763,6 +789,7 @@ def load_question_bank(asset: LearningAsset) -> tuple[list[dict], bool]:
 
 
 def next_question_id(asset: LearningAsset, questions: list[dict]) -> str:
+    """Return the next free question id in a bank ('<asset id>_<number>')."""
     prefix = f"{asset.id}_"
     numbers = [int(str(q["qid"])[len(prefix):]) for q in questions
                if str(q.get("qid", "")).startswith(prefix) and str(q["qid"])[len(prefix):].isdigit()]
@@ -770,6 +797,7 @@ def next_question_id(asset: LearningAsset, questions: list[dict]) -> str:
 
 
 def backfill_question_ids(db: Session) -> None:
+    """Give an id to every question-bank question that does not have one yet."""
     for asset in db.query(LearningAsset).filter(LearningAsset.asset_type == "question_bank").all():
         questions, changed = load_question_bank(asset)
         if changed:
@@ -795,6 +823,7 @@ def questions_by_qid(db: Session, qids: list[str]) -> dict[str, tuple[LearningAs
 
 
 def json_id_list(raw: str | None) -> list[int]:
+    """Parse a JSON list of ids, returning [] for anything that is not one."""
     try:
         value = json.loads(raw or "[]")
         return [int(v) for v in value] if isinstance(value, list) else []

@@ -1,3 +1,6 @@
+"""Text extraction for uploaded documents: PDF text (with OCR for scanned pages),
+outlines, tables and images, plus DOCX and TXT files.
+"""
 import logging
 import re
 import shutil
@@ -121,6 +124,7 @@ def extract_outline(file_path: Path) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
 
     def walk(items, level: int) -> None:
+        """Walk the PDF's bookmark tree, recording each title with its level and page."""
         for item in items:
             if isinstance(item, list):
                 walk(item, level + 1)
@@ -143,11 +147,14 @@ def extract_outline(file_path: Path) -> List[Dict[str, Any]]:
 
 
 def _cell(value: Any) -> str:
+    """Clean a table cell's text onto one line."""
     return re.sub(r"\s+", " ", clean_extracted_text(str(value or ""))).strip()
 
 
 def table_markdown(rows: List[List[str]]) -> str:
+    """Turn table rows into a Markdown table (the first row is the header)."""
     def line(cells):
+        """One Markdown table row."""
         return "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
     return "\n".join([line(rows[0]), line(["---"] * len(rows[0]))] + [line(r) for r in rows[1:]])
 
@@ -217,6 +224,7 @@ def extract_images(file_path: Path, out_dir: Path, min_px: int = 200, limit: int
 
 
 def pdf_info_title(file_path: Path) -> Optional[str]:
+    """Return the title stored in a PDF's metadata, if it looks like a real title."""
     if file_path.suffix.lower() != ".pdf":
         return None
     try:

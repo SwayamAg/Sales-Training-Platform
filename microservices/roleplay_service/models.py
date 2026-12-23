@@ -13,10 +13,12 @@ from .config import settings
 
 
 class Base(DeclarativeBase):
+    """Base class for roleplay-service's models."""
     pass
 
 
 class Lead(Base):
+    """A sales lead: a (sample) customer a learner practises calling."""
     __tablename__ = "leads"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -205,6 +207,7 @@ def session() -> Session:
 
 
 def get_db() -> Iterator[Session]:
+    """FastAPI dependency: a database session, closed after the request."""
     db = _sessions()
     try:
         yield db

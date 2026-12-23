@@ -12,11 +12,16 @@ from .jobs import JobStore
 
 
 def legacy_output_name(asset_id: int) -> str:
+    """The file name the monolith expects for an asset's preview video."""
     return f"asset-{asset_id}-preview.mp4"
 
 
 def rerender_legacy(db_path: Path, media_dirs: List[Path], store: JobStore, asset_ids: List[int],
                     only_missing: bool, dry_run: bool) -> Dict[str, Any]:
+    """Queue renders for the monolith's old video assets (training.db is only read).
+
+    With only_missing, assets whose MP4 exists are skipped; dry_run queues nothing.
+    """
     if not db_path.is_file():
         raise FileNotFoundError(f"Legacy database not found at {db_path}")
     conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)

@@ -33,15 +33,21 @@ SYSTEM_PROMPT = (
 
 
 def _difficulty(req: GenerateRequest, qtype: str) -> str:
+    """The difficulty for a question: the requested one, or the type's default when 'Mixed' was asked."""
     return DEFAULT_DIFFICULTY[qtype] if req.difficulty == "Mixed" else req.difficulty
 
 
 def _seed(*parts: Any) -> int:
+    """A stable number from the given parts, so template questions come out the same each time."""
     return int(hashlib.sha1("|".join(map(str, parts)).encode("utf-8")).hexdigest()[:8], 16)
 
 
 # ── Offline template engine ──────────────────────────────────────────────────
 def _template_question(fact: Fact, qtype: str, title: str) -> Dict[str, Any]:
+    """Build a question of the given type from one brochure fact, without the AI model.
+
+    The explanation and citation quote the fact's sentence and page.
+    """
     q: Dict[str, Any] = {
         "question_type": qtype,
         "topic": fact.topic,
@@ -88,6 +94,7 @@ def _matches_topics(fact: Fact, topics: List[str]) -> bool:
 
 # ── LLM engine (RAG) ─────────────────────────────────────────────────────────
 def _numbers(text: str) -> Set[str]:
+    """The numbers in a text, without commas or a trailing full stop."""
     return {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text or "")}
 
 
@@ -103,6 +110,7 @@ def _grounded(raw: Dict[str, Any], q: Dict[str, Any], passage: str) -> bool:
 
 
 def _from_llm(raw: Dict[str, Any], wanted: str) -> Optional[Dict[str, Any]]:
+    """Turn a question written by the model into the bank's format. None if it is not valid."""
     kind = str(raw.get("type") or raw.get("question_type") or wanted).replace(" ", "").replace("/", "").lower()
     qtype = {"mcq": "MCQ", "truefalse": "TrueFalse", "scenario": "Scenario"}.get(kind, wanted)
     try:
@@ -175,6 +183,7 @@ async def generate(req: GenerateRequest, meta: Dict[str, Any], chunks: List[Dict
     skipped = 0
 
     def accept(q: Dict[str, Any]) -> None:
+        """Keep a question unless it duplicates one already made or stored."""
         nonlocal skipped
         fp = fingerprint(q["prompt"], q["answer"])
         if fp in seen:

@@ -16,6 +16,7 @@ TIME_TOL = 0.05  # seconds of rounding slack when comparing times
 
 
 def issue(severity: str, rule: str, where: str, problem: str, fix_hint: str = "", stage: str = "script") -> Dict[str, Any]:
+    """One problem found in a script, with how serious it is and how to fix it."""
     return {"severity": severity, "stage": stage, "rule": rule, "where": where, "problem": problem, "fix_hint": fix_hint}
 
 
@@ -26,10 +27,12 @@ def num(x: Any) -> str:
 
 
 def words(text: str) -> int:
+    """The number of words in a text."""
     return len((text or "").split())
 
 
 def _schema_issues(name: str, exc: ValidationError) -> List[Dict[str, Any]]:
+    """Turn schema validation errors into blocker issues (at most 20)."""
     return [issue("blocker", "schema", f"{name}:" + ".".join(str(p) for p in e["loc"]), e["msg"],
                   "Follow the contract exactly; no extra or missing fields.") for e in exc.errors()[:20]]
 
@@ -58,6 +61,7 @@ def validate(video: Dict[str, Any], audio: Dict[str, Any], cat: Optional[Dict[st
 
 
 def _video_rules(v: VideoSpec, cat: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Check video.json against the engine's rules: format, length, elements and animations."""
     out: List[Dict[str, Any]] = []
     p = v.project
     expected = cat.get("video", {})
@@ -138,6 +142,7 @@ def _video_rules(v: VideoSpec, cat: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _audio_rules(a: AudioScript, cat: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Check audio.json against the allowed audiences, languages, voices and pacing."""
     out: List[Dict[str, Any]] = []
     spec = cat.get("audio", {})
     lesson, voice = a.lesson, a.narration.voice
@@ -168,6 +173,7 @@ def _audio_rules(a: AudioScript, cat: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _sync_rules(v: VideoSpec, a: AudioScript, cat: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Check that video.json and audio.json describe the same lesson, scene for scene."""
     out: List[Dict[str, Any]] = []
     if v.project.id != a.lesson.id:
         out.append(issue("blocker", "sync", "id", f"video.json id '{v.project.id}' differs from audio.json '{a.lesson.id}'."))
@@ -212,4 +218,5 @@ def _sync_rules(v: VideoSpec, a: AudioScript, cat: Dict[str, Any]) -> List[Dict[
 
 
 def blockers(issues: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Only the blocker issues."""
     return [i for i in issues if i["severity"] == "blocker"]

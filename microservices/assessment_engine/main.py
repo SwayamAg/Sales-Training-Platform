@@ -29,6 +29,7 @@ VIOLATIONS = {"violation", "tab_switch", "window_blur", "fullscreen_exit", "past
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    """Run startup when the app starts."""
     startup()
     yield
 
@@ -37,10 +38,12 @@ app = FastAPI(title="Sales Training Platform - Assessment Engine", version="1.0.
 
 
 def startup() -> None:
+    """Create the database (and copy the legacy tests on first start)."""
     init_db()
 
 
 def _assessment(db: Session, assessment_id: int) -> Assessment:
+    """Return a test by id (404 if not found)."""
     assessment = db.get(Assessment, assessment_id)
     if not assessment:
         raise HTTPException(status_code=404, detail="Assessment not found")
@@ -77,12 +80,14 @@ async def _assign(assessment: Assessment, channel: Optional[str], team_id: Optio
 
 
 def _record(db: Session, user_id: int, assessment_id: Optional[int], event_type: str, details: dict = None) -> None:
+    """Add a proctoring event to the session (the caller commits)."""
     db.add(ProctorEvent(user_id=user_id, assessment_id=assessment_id, event_type=event_type,
                         details=json.dumps(details or {})))
 
 
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
+    """Health check that also confirms the database can be read."""
     db.execute(text("SELECT 1 FROM assessments LIMIT 1"))
     return {"service": settings.service_name, "status": "healthy"}
 
@@ -90,6 +95,10 @@ def health(db: Session = Depends(get_db)):
 # ── Composition & administration ─────────────────────────────────────────────
 @app.post("/tests")
 async def compose(payload: ComposeRequest, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Create a test from questions the gateway looked up (admins only).
+
+    A dynamic test keeps a pool and gives each learner their own MCQ and scenario mix.
+    """
     if not payload.qids:
         raise HTTPException(status_code=400, detail="Select at least one question")
     if len(payload.questions) != len(payload.qids):
@@ -125,6 +134,7 @@ async def compose(payload: ComposeRequest, who: Caller = Depends(admin), db: Ses
 
 @app.put("/assessments/{assessment_id}/window")
 def update_window(assessment_id: int, payload: WindowUpdate, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Change a test's dates, length, title or pass mark (admins only)."""
     assessment = _assessment(db, assessment_id)
     if "active_window_start" in payload.model_fields_set:
         assessment.active_window_start = to_utc_naive(payload.active_window_start)
@@ -148,6 +158,7 @@ def update_window(assessment_id: int, payload: WindowUpdate, who: Caller = Depen
 
 @app.put("/assessments/{assessment_id}/assign")
 async def assign(assessment_id: int, payload: AssignRequest, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Assign a test to a channel, team or learners (admins only)."""
     assessment = _assessment(db, assessment_id)
     if not (payload.channel or payload.team_id or payload.user_ids):
         raise HTTPException(status_code=400, detail="Choose a channel, team or learners")
@@ -158,6 +169,7 @@ async def assign(assessment_id: int, payload: AssignRequest, who: Caller = Depen
 
 @app.post("/assessments/approve-bulk")
 def approve_bulk(payload: BulkApprove, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Approve the listed tests, or all of them when no ids are given (admins only)."""
     query = db.query(Assessment)
     if payload.ids:
         query = query.filter(Assessment.id.in_(payload.ids))
@@ -171,6 +183,7 @@ def approve_bulk(payload: BulkApprove, who: Caller = Depends(admin), db: Session
 
 @app.post("/assessments/{assessment_id}/approve")
 def approve(assessment_id: int, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Approve a test (admins only)."""
     _assessment(db, assessment_id).status = "Approved"
     db.commit()
     return {"ok": True}
@@ -178,6 +191,7 @@ def approve(assessment_id: int, who: Caller = Depends(admin), db: Session = Depe
 
 @app.delete("/assessments/{assessment_id}")
 def delete(assessment_id: int, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Delete a test (admins only)."""
     db.delete(_assessment(db, assessment_id))
     db.commit()
     return {"ok": True}
@@ -216,6 +230,7 @@ def all_questions(who: Caller = Depends(admin), db: Session = Depends(get_db)):
 
 @app.post("/questions/review")
 def review_questions(payload: QuestionReview, who: Caller = Depends(admin), db: Session = Depends(get_db)):
+    """Set the review status of questions inside tests (admins only)."""
     updated = 0
     for item in payload.items:
         assessment = db.get(Assessment, item.assessment_id)
@@ -271,6 +286,11 @@ def _sitting(db: Session, user_id: int, assessment: Assessment):
 
 @app.post("/attempts")
 async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Grade a learner's answers and save the attempt.
+
+    Learners always submit as themselves. Overtime and proctoring flags come from the
+    server's own records, not from what the browser reports.
+    """
     user_id = (payload.user_id or who.id) if who.is_admin else who.id
     assessment = _assessment(db, payload.assessment_id)
     _check_can_sit(assessment, who, user_id)
@@ -333,9 +353,11 @@ async def submit(payload: SubmitRequest, who: Caller = Depends(caller), db: Sess
 
 
 def _recommend(videos: List[dict], topics: List[str]) -> List[dict]:
+    """Pick videos to watch for the weak topics, remedial videos first."""
     picked = []
 
     def is_remedial(v: dict) -> bool:
+        """True for remedial videos."""
         return (v.get("video_type") == "remedial" or
                 "remedial" in (v.get("title") or "").lower() or
                 bool(v.get("remedial_topic")))
@@ -391,6 +413,7 @@ def export_assessments(who: Caller = Depends(caller), db: Session = Depends(get_
 
 
 def _questions_of(assessment: Assessment) -> list:
+    """Return a test's questions (the pool, for dynamic tests)."""
     try:
         data = json.loads(assessment.questions_json or "[]")
     except ValueError:
@@ -464,6 +487,7 @@ def export_attempts(user_id: Optional[int] = None, who: Caller = Depends(caller)
 # ── Proctoring ───────────────────────────────────────────────────────────────
 @app.post("/proctor/events")
 async def proctor_event(payload: ProctorEventIn, who: Caller = Depends(caller), db: Session = Depends(get_db)):
+    """Record a proctoring event for the caller; violations also raise their cheat count."""
     _record(db, who.id, payload.assessment_id, payload.event_type, payload.details)
     db.commit()
     cheat_count = await monolith.count_violation(who.id) if payload.event_type in VIOLATIONS else None

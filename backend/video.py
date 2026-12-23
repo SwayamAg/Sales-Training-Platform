@@ -1,3 +1,8 @@
+"""The monolith's simple video renderer: draws one slide per scene with Pillow, narrates it
+with TTS (edge, ElevenLabs or Windows voices) and joins the clips with moviepy.
+
+The main video pipeline is video-gen-service; this one is kept for older assets.
+"""
 import json
 import re
 import subprocess
@@ -39,6 +44,7 @@ _WINDOWS_INDIAN_VOICE_HINTS = [
 
 
 def _list_windows_voices() -> list[str]:
+    """Return the names of the Windows speech voices installed on this machine."""
     command = (
         "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
         "$s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }"
@@ -57,6 +63,7 @@ def _list_windows_voices() -> list[str]:
 
 
 def _choose_windows_voice(preferred: str = "indian") -> str | None:
+    """Pick an installed Windows voice, preferring an Indian English one when asked."""
     voices = _list_windows_voices()
     if not voices:
         return None
@@ -115,6 +122,7 @@ def _resolve_voice_id(voice: str, api_key: str) -> str:
 
 
 def build_video_package(policy_title: str, summary: str, target_customer: str, script: str, module: dict | None = None, voice: str = "default", channel: str = "HSBC") -> dict:
+    """Build a video package (title, scenes with narration and palette) for a curriculum module."""
     module = module or {}
     module_title = module.get("title") or f"{policy_title} Overview"
     key_points = module.get("key_points") or []
@@ -187,6 +195,10 @@ def build_video_package(policy_title: str, summary: str, target_customer: str, s
 
 
 def render_preview_video(asset_id: int, package: dict) -> tuple[str, bool, float]:
+    """Render a package into an MP4.
+
+    Returns the output path, whether any scene has narration, and the total length in seconds.
+    """
     settings = get_settings()
     frame_dir = settings.generated_dir / f"asset-{asset_id}-frames"
     frame_dir.mkdir(parents=True, exist_ok=True)
@@ -211,6 +223,7 @@ def render_preview_video(asset_id: int, package: dict) -> tuple[str, bool, float
 
 
 def package_from_body(body: str) -> dict:
+    """Parse an asset's JSON body as a video package; plain text becomes a one-scene draft."""
     try:
         return json.loads(body)
     except json.JSONDecodeError:
@@ -277,6 +290,7 @@ async def generate_elevenlabs_audio(text: str, voice: str = "indian", output_pat
 
 
 def _draw_frame(path: Path, title: str, scene: dict, index: int) -> None:
+    """Draw one 1280x720 slide for a scene and save it to path."""
     palette = scene.get("palette", {})
     bg = palette.get("bg", "#071a33")
     accent = palette.get("accent", "#005ea8")
@@ -315,6 +329,7 @@ def _draw_frame(path: Path, title: str, scene: dict, index: int) -> None:
 
 
 def _font(size: int):
+    """Return a TrueType font of the given size, or Pillow's default font if none is installed."""
     for name in ["arial.ttf", "segoeui.ttf", "calibri.ttf"]:
         try:
             return ImageFont.truetype(name, size)
@@ -324,15 +339,18 @@ def _font(size: int):
 
 
 def _clean(text: str) -> str:
+    """Collapse whitespace and trim the text."""
     return re.sub(r"\s+", " ", str(text)).strip()
 
 
 def _fit_title(text: str, limit: int) -> str:
+    """Shorten text to the limit, ending with ... if it was cut."""
     text = _clean(text)
     return text if len(text) <= limit else f"{text[:limit - 1]}..."
 
 
 def _make_pointers(text: str) -> list[str]:
+    """Split text into up to 5 bullet points for a slide."""
     clean = _clean(text)
     sentences = re.split(r"(?<=[.;:])\s+", clean)
     points = [s.strip(" ;.").strip() for s in sentences if len(s.strip()) > 18]
@@ -343,6 +361,7 @@ def _make_pointers(text: str) -> list[str]:
 
 
 def _tts_scene(asset_id: int, index: int, text: str, frame_dir: Path, voice: str = "local_default") -> Path | None:
+    """Narrate a scene's text to an MP3, trying the configured voices in turn. Returns None if all fail."""
     if not text or len(text.strip()) < 5:
         return None
 
@@ -412,6 +431,7 @@ def _tts_scene(asset_id: int, index: int, text: str, frame_dir: Path, voice: str
 
 
 def _configure_pyttsx3_indian_voice(engine):
+    """Switch a pyttsx3 engine to an Indian English voice if one is installed. True on success."""
     try:
         voices = engine.getProperty("voices")
         for voice in voices:
@@ -424,8 +444,10 @@ def _configure_pyttsx3_indian_voice(engine):
     return False
 
 def make_video():
+    """Unused placeholder."""
     pass
 def _windows_tts(text: str, output: Path, voice: str = "local_default") -> Path | None:
+    """Narrate text with a Windows speech voice via PowerShell. Returns the output path, or None on failure."""
     selected = None
     if voice in ("local_indian", "indian", "elevenlabs_indian", "elevenlabs-indian"):
         selected = _choose_windows_voice("indian")

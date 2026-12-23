@@ -21,6 +21,7 @@ def approximate_token_count(text: str) -> int:
 
 
 def _norm(line: str) -> str:
+    """Lower-case a line and keep only letters and digits, for comparing headings."""
     return re.sub(r"[^a-z0-9]+", " ", line.lower()).strip()
 
 
@@ -67,6 +68,7 @@ class SectionTracker:
     """The current section path, from the PDF's outline when it has one, else from heading lines."""
 
     def __init__(self, outline: Optional[List[Dict[str, Any]]] = None, title: str = ""):
+        """Index the document's outline by title and by page, so lines can be matched to sections."""
         self.path: List[str] = []
         self.title = _norm(title)
         self.by_title: Dict[str, List[str]] = {}
@@ -152,6 +154,7 @@ def create_document_chunks(
         tables_by_page.setdefault(table["page_number"], []).append(table)
 
     def emit(text: str, page_num: int, path: List[str], kind: str = "text") -> None:
+        """Add a chunk for this text, skipping empty text and exact duplicates."""
         text = text.strip()
         if not text:
             return

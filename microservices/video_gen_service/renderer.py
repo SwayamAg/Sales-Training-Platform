@@ -27,6 +27,7 @@ def audio_status(narrated: int, total: int) -> str:
 
 def render_package(package: Dict[str, Any], output: Path, work_dir: Path, options: Dict[str, Any],
                    progress: Callable[[Dict[str, Any]], None] = lambda p: None) -> Dict[str, Any]:
+    """Render a simple video package (slides with narration) into an MP4 and return what was made."""
     scenes = package.get("scenes") or []
     if not scenes:
         raise ValueError("The video package has no scenes")
@@ -242,7 +243,8 @@ def render_script(payload: Dict[str, Any], output: Path, work_dir: Path, options
     }
 
 
-def run_render_job(job_id: str, db_path: str, generated_dir: str, options: Dict[str, Any]) -> str:
+def run_render_job(job_id: str, db_path: str, generated_dir: str, options: Dict[str, Any]) -> str: 
+    #SAM
     """Worker-process entry point: render one claimed job and record the outcome. Returns the final status."""
     store = JobStore(Path(db_path))
     job = store.get(job_id)
@@ -253,6 +255,7 @@ def run_render_job(job_id: str, db_path: str, generated_dir: str, options: Dict[
     stopping.install(stopping.throttled(lambda: store.status(job_id) == "cancelled"))
 
     def progress(p: Dict[str, Any]) -> None:
+        """Save progress, stopping here if an admin pressed Stop."""
         stopping.checkpoint()
         store.set_progress(job_id, p)
 

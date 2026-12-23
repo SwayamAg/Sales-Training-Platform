@@ -27,10 +27,12 @@ def install(check: Optional[Callable[[], bool]]) -> None:
 
 
 def stopped() -> bool:
+    """True when the current render has been stopped by an admin."""
     return bool(_check and _check())
 
 
 def checkpoint() -> None:
+    """Raise RenderStopped if the current render has been stopped."""
     if stopped():
         raise RenderStopped("Stopped by an admin")
 
@@ -40,6 +42,7 @@ def throttled(check: Callable[[], bool], every: float = POLL_SECONDS) -> Callabl
     state = {"at": 0.0, "value": False}
 
     def wrapped() -> bool:
+        """Call the check at most every few seconds; once it says stopped, keep saying so."""
         now = time.monotonic()
         if not state["value"] and now - state["at"] >= every:
             state["at"], state["value"] = now, bool(check())
@@ -47,7 +50,7 @@ def throttled(check: Callable[[], bool], every: float = POLL_SECONDS) -> Callabl
     return wrapped
 
 
-def kill_tree(proc: subprocess.Popen) -> None:
+def kill_tree(proc: subprocess.Popen) -> None: #SAM
     """End the process and its children (npx starts node, which starts Chrome for Remotion)."""
     if proc.poll() is not None:
         return

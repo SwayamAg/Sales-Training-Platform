@@ -21,6 +21,10 @@ SEED_USERS = [
 
 
 def seed_if_empty(db: Session) -> None:
+    """Add the default channels, and the demo users with random passwords, to an empty database.
+
+    The passwords are written to the seed credentials file.
+    """
     if not db.query(SalesChannel).first():
         db.add_all(SalesChannel(name=name) for name in DEFAULT_CHANNELS)
         db.commit()

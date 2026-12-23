@@ -1,8 +1,10 @@
 // Training Videos (admin): products and their generated modules — approve, re-render, assign, archive.
 // A product whose course is still generating, or whose videos are still rendering, says so (and the page
 // refreshes itself until they finish) instead of showing "Needs Review".
-import { S, api, esc, icon, status, tag, meter, fmtDate, channels, videoPackages, chapterNo, videoBody, videoState, parseJSON, md,
-  actions, drawer, confirmBox, busy, toast, loadData, empty } from '../core.js';
+import {
+  S, api, esc, icon, status, tag, meter, fmtDate, channels, videoPackages, chapterNo, videoBody, videoState, parseJSON, md,
+  actions, drawer, confirmBox, busy, toast, loadData, empty
+} from '../core.js';
 import { openAssign } from './assign.js';
 
 const PRODUCT_TYPES = ['Term Insurance', 'Unit Linked Insurance Plans', 'Tax Saving Plan', 'Retirement Plans', 'Saving Plans', 'Child Insurance Plans', 'Insurance Riders', 'GIFT City', 'Online Life Insurance', 'Group Insurance Plans'];
@@ -35,18 +37,18 @@ export async function render(root, ctx) {
       ${rows.length ? `<div class="table-wrap"><table class="tbl">
         <thead><tr><th>Product</th><th>Channels</th><th>Modules approved</th><th>Status</th><th class="num">Actions</th></tr></thead>
         <tbody>${rows.map(p => {
-          const pv = vids.filter(v => v.policy_id === p.id);
-          const ok = pv.filter(v => v.status === 'Approved').length;
-          const broken = pv.filter(v => videoState(v) === 'missing').length;
-          const unrendered = pv.filter(v => videoState(v) === 'unrendered').length;
-          const rendering = pv.filter(v => videoState(v) === 'rendering').length;
-          const run = runs[p.id], generating = run && RUNNING.includes(run.status);
-          const published = p.approval_status === 'Approved' || (pv.length && ok === pv.length);
-          const state = generating ? `${tag('Generating', 'info')}<span class="sub">${esc(stageText(run))}</span>`
-            : rendering ? `${tag('Rendering', 'info')}<span class="sub">${rendering} video${rendering > 1 ? 's' : ''} rendering</span>`
-            : run?.status === 'failed' && !pv.length ? tag('Generation failed', 'bad')
-            : status(published ? 'Published' : 'Needs Review');
-          return `<tr class="is-clickable" data-open="${p.id}">
+    const pv = vids.filter(v => v.policy_id === p.id);
+    const ok = pv.filter(v => v.status === 'Approved').length;
+    const broken = pv.filter(v => videoState(v) === 'missing').length;
+    const unrendered = pv.filter(v => videoState(v) === 'unrendered').length;
+    const rendering = pv.filter(v => videoState(v) === 'rendering').length;
+    const run = runs[p.id], generating = run && RUNNING.includes(run.status);
+    const published = p.approval_status === 'Approved' || (pv.length && ok === pv.length);
+    const state = generating ? `${tag('Generating', 'info')}<span class="sub">${esc(stageText(run))}</span>`
+      : rendering ? `${tag('Rendering', 'info')}<span class="sub">${rendering} video${rendering > 1 ? 's' : ''} rendering</span>`
+        : run?.status === 'failed' && !pv.length ? tag('Generation failed', 'bad')
+          : status(published ? 'Published' : 'Needs Review');
+    return `<tr class="is-clickable" data-open="${p.id}">
             <td><span class="strong">${esc(p.title)}</span><span class="sub">${esc(p.product_type || p.category || '')}</span></td>
             <td><div class="row" style="gap:4px">${(p.channel || 'HSBC').split(',').map(c => `<span class="chip channel">${esc(c.trim())}</span>`).join('')}</div></td>
             <td><div class="score"><b>${ok}/${pv.length}</b>${meter(pv.length ? (ok / pv.length) * 100 : 0, 'good')}</div>${broken ? `<span class="sub" style="color:var(--red)">${broken} render${broken > 1 ? 's' : ''} failed</span>` : ''}${unrendered ? `<span class="sub" style="color:var(--amber)">${unrendered} not rendered yet</span>` : ''}</td>
@@ -57,8 +59,8 @@ export async function render(root, ctx) {
               <button class="btn btn-sm btn-icon" data-act="archive" data-id="${p.id}" aria-label="${p.is_archived ? 'Unarchive' : 'Archive'} ${esc(p.title)}" title="${p.is_archived ? 'Unarchive' : 'Archive'}">${icon('archive', 16)}</button>
               <button class="btn btn-sm btn-icon btn-danger" data-act="del" data-id="${p.id}" aria-label="Delete ${esc(p.title)}" title="Delete">${icon('trash', 16)}</button>
             </td></tr>`;
-        }).join('')}</tbody></table></div>`
-        : empty(f.archived ? 'No archived products' : 'No products match', f.archived ? 'Archived products are hidden from learners.' : 'Change the filters, or upload a document in Create Content.')}
+  }).join('')}</tbody></table></div>`
+      : empty(f.archived ? 'No archived products' : 'No products match', f.archived ? 'Archived products are hidden from learners.' : 'Change the filters, or upload a document in Create Content.')}
     </section>`;
 
   const rerender = () => render(root, ctx);
@@ -75,9 +77,11 @@ export async function render(root, ctx) {
   actions(root, {
     assign: (b) => {
       const p = S.data.policies.find(x => x.id === Number(b.dataset.id));
-      openAssign({ title: `Assign ${p.title}`, sub: 'Learners you choose see this product in Training Videos.',
+      openAssign({
+        title: `Assign ${p.title}`, sub: 'Learners you choose see this product in Training Videos.',
         alreadyAssigned: parseJSON(p.user_ids || '[]', []),
-        onAssign: async (payload) => { await api(`/admin/policies/${p.id}/assign`, { method: 'PUT', body: { asset_id: p.id, ...payload } }); toast('Training assigned', 'good'); await loadData(); rerender(); } });
+        onAssign: async (payload) => { await api(`/admin/policies/${p.id}/assign`, { method: 'PUT', body: { asset_id: p.id, ...payload } }); toast('Training assigned', 'good'); await loadData(); rerender(); }
+      });
     },
     edit: (b) => editProduct(Number(b.dataset.id), rerender),
     archive: async (b) => {
@@ -113,14 +117,14 @@ function openProduct(id, after) {
         <dt>Channels</dt><dd>${esc(p.channel || 'HSBC')}</dd><dt>Target customer</dt><dd>${targetList(p.target_customer)}</dd></dl>
       <div class="row between mt-24"><h3 class="strong" style="font-size:15px">Modules (${pv.length})</h3>${pv.filter(v => videoState(v) === 'rendering').length > 1 ? `<button class="btn btn-sm btn-danger" data-act="stop-all">${icon('x', 14)}Stop all ${pv.filter(v => videoState(v) === 'rendering').length} renders</button>` : ''}</div>
       ${pv.length ? `<ul class="list mt-8" style="border:1px solid var(--line);border-radius:var(--r-section)">${pv.map((v, i) => {
-        const b = videoBody(v), s = videoState(v);
-        return `<li style="align-items:flex-start;flex-direction:column;gap:10px">
+      const b = videoBody(v), s = videoState(v);
+      return `<li style="align-items:flex-start;flex-direction:column;gap:10px">
           <div class="row between" style="width:100%"><div class="grow"><div class="title">${i + 1}. ${esc(b.module_title || v.title)}${b.video_type === 'remedial' ? ` ${tag('Remedial · shown after a failed test', '')}` : ''}</div>
             <div class="meta">${esc(v.chapter || '')}${b.duration_seconds ? ` · ${Math.round(b.duration_seconds / 6) / 10} min` : ''}</div></div>${s === 'rendering' ? tag('Rendering', 'info') : status(v.status === 'Approved' ? 'Approved' : 'Needs Review')}</div>
           ${s === 'ready' ? `<details style="width:100%"><summary class="btn btn-sm" style="list-style:none">${icon('play', 14)}Preview video</summary><div class="player mt-8"><video controls preload="none" src="${esc(b.preview_video_url)}"></video></div></details>`
-            : s === 'rendering' ? `<div class="callout" style="width:100%">The video is rendering. This takes a few minutes per video; this page updates when it is ready.</div>`
+          : s === 'rendering' ? `<div class="callout" style="width:100%">The video is rendering. This takes a few minutes per video; this page updates when it is ready.</div>`
             : s === 'unrendered' ? `<div class="callout warn" style="width:100%">${b.render_error && /stopped/i.test(b.render_error) ? 'Rendering was stopped. The script is kept; render it again when you are ready.' : 'The script is ready but the video has not been rendered yet. Render it so learners can watch this module.'}</div>`
-            : `<div class="callout bad" style="width:100%"><div>${b.render_status === 'Preview Failed' ? 'The video render failed.' : 'The video file is missing.'} Learners cannot watch this module until it is rendered again.${b.render_error ? `<div class="tiny mt-8" style="opacity:.85">${esc(b.render_error)}</div>` : ''}</div></div>`}
+              : `<div class="callout bad" style="width:100%"><div>${b.render_status === 'Preview Failed' ? 'The video render failed.' : 'The video file is missing.'} Learners cannot watch this module until it is rendered again.${b.render_error ? `<div class="tiny mt-8" style="opacity:.85">${esc(b.render_error)}</div>` : ''}</div></div>`}
           <details style="width:100%"><summary class="small strong" style="cursor:pointer;color:var(--blue)">Script and notes</summary>
             <div class="mt-8 small">${b.learning_objective ? `<p><span class="strong">Objective:</span> ${esc(b.learning_objective)}</p>` : ''}
             ${b.chapter_summary ? `<p class="mt-8">${esc(b.chapter_summary)}</p>` : ''}
@@ -132,12 +136,14 @@ function openProduct(id, after) {
             <button class="btn btn-sm" data-act="assign-v" data-v="${v.id}">Assign this module</button>
             <button class="btn btn-sm btn-danger" data-act="del-v" data-v="${v.id}">Delete</button>
           </div></li>`;
-      }).join('')}</ul>` : `<div class="callout mt-8">No modules yet. Generate a video course for this product in Create Content.</div>`}`;
+    }).join('')}</ul>` : `<div class="callout mt-8">No modules yet. Generate a video course for this product in Create Content.</div>`}`;
   };
   const pending = () => videoPackages().filter(v => v.policy_id === id && v.status !== 'Approved');
-  const h = drawer({ title: p.title, sub: `${esc(p.product_type || '')}`, wide: true, body: draw(),
+  const h = drawer({
+    title: p.title, sub: `${esc(p.product_type || '')}`, wide: true, body: draw(),
     foot: `<button class="btn" data-close>Close</button>${pending().length ? `<button class="btn btn-primary" data-act="approve-all">Approve all ${pending().length} modules</button>` : ''}`,
-    onClose: after });
+    onClose: after
+  });
   const redraw = async () => { await loadData(); if (h.el.isConnected) h.el.querySelector('.drawer-body').innerHTML = draw(); };
   // While one of its videos renders, refresh the drawer so the player appears when the render finishes.
   // A refresh replaces the drawer's HTML, so it waits while the admin has a preview open: it would close the player mid-play.
@@ -191,9 +197,11 @@ function editProduct(id, after) {
   h.el.querySelector('#ep-save').addEventListener('click', async (e) => {
     const title = h.el.querySelector('#ep-title').value.trim();
     if (!title) { toast('Enter a title.', 'warn'); return; }
-    const body = { title, product_type: h.el.querySelector('#ep-type').value, category: h.el.querySelector('#ep-cat').value,
+    const body = {
+      title, product_type: h.el.querySelector('#ep-type').value, category: h.el.querySelector('#ep-cat').value,
       channel: [...h.el.querySelectorAll('.ep-ch:checked')].map(c => c.value).join(', '),
-      summary: h.el.querySelector('#ep-sum').value.trim(), target_customer: h.el.querySelector('#ep-target').value.trim() };
+      summary: h.el.querySelector('#ep-sum').value.trim(), target_customer: h.el.querySelector('#ep-target').value.trim()
+    };
     await busy(e.currentTarget, () => api(`/policies/${p.id}`, { method: 'PUT', body }));
     toast('Changes saved', 'good'); h.close(); await loadData(); after();
   });

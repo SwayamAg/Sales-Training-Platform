@@ -18,6 +18,7 @@ router = APIRouter(prefix="/api/internal")
 
 
 class ModuleAssetsCreate(BaseModel):
+    """Request body for saving a generated video module as learning assets."""
     policy_id: int
     title: str
     package: dict
@@ -26,10 +27,12 @@ class ModuleAssetsCreate(BaseModel):
 
 
 class PackageUpdate(BaseModel):
+    """Fields to change in a video asset's package."""
     fields: dict[str, Any]
 
 
 def _json(text: Optional[str]) -> Any:
+    """Parse text as JSON, returning the text itself if it is not JSON."""
     try:
         return json.loads(text or "")
     except ValueError:
@@ -44,6 +47,7 @@ def list_policies(db: Session = Depends(get_db)) -> list[dict]:
 
 @router.get("/policies/{policy_id}")
 def policy_info(policy_id: int, db: Session = Depends(get_db)) -> dict:
+    """Return a policy's details and its video assets, for other services."""
     policy = db.get(Policy, policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
@@ -57,12 +61,14 @@ def policy_info(policy_id: int, db: Session = Depends(get_db)) -> dict:
 
 @router.get("/policies/{policy_id}/file")
 def policy_file(policy_id: int, db: Session = Depends(get_db)):
+    """Send a policy's source document file, for other services."""
     path, doc = policy_source_file(db, policy_id)
     return FileResponse(str(path), filename=doc.filename)
 
 
 @router.get("/assets/{asset_id}")
 def asset_info(asset_id: int, db: Session = Depends(get_db)) -> dict:
+    """Return a learning asset with its parsed body, for other services."""
     asset = db.get(LearningAsset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -109,6 +115,7 @@ def update_package(asset_id: int, payload: PackageUpdate, db: Session = Depends(
 
 @router.get("/policies/{policy_id}/videos")
 def policy_videos(policy_id: int, db: Session = Depends(get_db)) -> list[dict]:
+    """List a policy's video assets with their package fields, for other services."""
     assets = db.query(LearningAsset).filter(LearningAsset.policy_id == policy_id,
                                             LearningAsset.asset_type == "video_package").all()
     out = []
@@ -132,6 +139,7 @@ def policy_videos(policy_id: int, db: Session = Depends(get_db)) -> list[dict]:
 
 
 def _is_remedial(asset: LearningAsset) -> bool:
+    """True when the asset is a remedial video (made for learners who failed a test)."""
     body = asset.body
     if isinstance(body, str):
         try:

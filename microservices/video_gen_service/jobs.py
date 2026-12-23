@@ -14,15 +14,19 @@ ACTIVE = ("queued", "running")
 
 
 def _now() -> str:
+    """Current UTC time as an ISO string ending in Z."""
     return datetime.utcnow().isoformat(timespec="seconds") + "Z"
 
 
-class JobStore:
+class JobStore: #SAM
+    """The render job queue (render_jobs in video_service.db), shared by the API and the worker processes."""
     def __init__(self, db_path: Path):
+        """Remember where the database file is; init() creates the table."""
         self.db_path = Path(db_path)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Open a connection, commit when the block succeeds, and always close it."""
         conn = sqlite3.connect(str(self.db_path), timeout=30)
         conn.row_factory = sqlite3.Row
         try:
@@ -34,6 +38,7 @@ class JobStore:
     def init(self) -> None:
         # render_jobs (was jobs): the render queue (kind "render"). asset_id is the monolith learning_assets row the MP4 is for;
         # payload is the render input, progress / result / error what the worker reports.
+        """Create the render_jobs table (renaming the older 'jobs' table first if needed)."""
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")  # API and worker processes write concurrently
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -63,6 +68,7 @@ class JobStore:
 
     @staticmethod
     def _row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
+        """Turn a job row into a dict, parsing its JSON columns."""
         if row is None:
             return None
         d = dict(row)
@@ -72,6 +78,7 @@ class JobStore:
         return d
 
     def create(self, payload: Dict[str, Any], output_name: Optional[str], asset_id: Optional[int]) -> Dict[str, Any]:
+        """Queue a render job and return it."""
         job_id = uuid.uuid4().hex
         name = output_name or f"video-{job_id}.mp4"
         total = len(payload.get("scenes") or [])
@@ -83,10 +90,12 @@ class JobStore:
         return self.get(job_id)
 
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """Return a job by id, or None."""
         with self._connect() as conn:
             return self._row(conn.execute("SELECT * FROM render_jobs WHERE id = ?", (job_id,)).fetchone())
 
     def list(self, status: Optional[str] = None, asset_id: Optional[int] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        """List jobs, newest first, optionally by status or asset."""
         where, params = [], []
         if status:
             where.append("status = ?")
@@ -105,7 +114,8 @@ class JobStore:
                 "SELECT * FROM render_jobs WHERE output_name = ? AND status IN ('queued', 'running') ORDER BY created_at LIMIT 1",
                 (output_name,)).fetchone())
 
-    def claim_next(self) -> Optional[Dict[str, Any]]:
+    def claim_next(self) -> Optional[Dict[str, Any]]: #SAM
+        """Take the oldest queued job and mark it running, or return None if there is none."""
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT id FROM render_jobs WHERE status = 'queued' ORDER BY created_at, rowid LIMIT 1").fetchone()
@@ -116,10 +126,12 @@ class JobStore:
         return self.get(row["id"])
 
     def set_progress(self, job_id: str, progress: Dict[str, Any]) -> None:
+        """Save a running job's progress."""
         with self._connect() as conn:
             conn.execute("UPDATE render_jobs SET progress = ? WHERE id = ?", (json.dumps(progress), job_id))
 
     def finish(self, job_id: str, status: str, result: Optional[Dict[str, Any]] = None, error: Optional[str] = None) -> None:
+        """Record how a running job ended (a stopped job keeps its 'cancelled' status)."""
         with self._connect() as conn:
             conn.execute("UPDATE render_jobs SET status = ?, result = ?, error = ?, finished_at = ? WHERE id = ? AND status = 'running'",
                          (status, json.dumps(result) if result else None, error, _now(), job_id))
@@ -134,6 +146,7 @@ class JobStore:
             return cur.rowcount == 1
 
     def status(self, job_id: str) -> Optional[str]:
+        """A job's status, or None if it does not exist."""
         with self._connect() as conn:
             row = conn.execute("SELECT status FROM render_jobs WHERE id = ?", (job_id,)).fetchone()
             return row["status"] if row else None
@@ -146,5 +159,6 @@ class JobStore:
             return conn.execute("UPDATE render_jobs SET status = 'queued', started_at = NULL WHERE status = 'running'").rowcount
 
     def counts(self) -> Dict[str, int]:
+        """How many jobs there are in each status."""
         with self._connect() as conn:
             return {r["status"]: r["n"] for r in conn.execute("SELECT status, COUNT(*) AS n FROM render_jobs GROUP BY status")}

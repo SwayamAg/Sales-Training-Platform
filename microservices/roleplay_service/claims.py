@@ -66,6 +66,7 @@ def llm_time_left() -> float:
 
 @lru_cache(maxsize=1)
 def rules() -> List[Dict[str, Any]]:
+    """The compliance rules from the rules file, with their regulation references written out."""
     data = json.loads(RULES_PATH.read_text(encoding="utf-8"))
     refs = data.get("references", {})
     out = []
@@ -88,10 +89,12 @@ def rule_hits(text: str) -> List[Tuple[Dict[str, Any], str]]:
 
 # ── Candidate claims ─────────────────────────────────────────────────────────
 def learner_lines(history: List[Dict[str, str]]) -> List[str]:
+    """The learner's lines from a call transcript."""
     return [m["content"] for m in history if m.get("role") in LEARNER_ROLES]
 
 
 def learner_word_count(history: List[Dict[str, str]]) -> int:
+    """How many words the learner said in the call."""
     return sum(len(re.findall(r"[\w'’]+", line)) for line in learner_lines(history))
 
 
@@ -107,10 +110,12 @@ def sentences(text: str) -> List[str]:
 
 
 def quantities(text: str) -> List[str]:
+    """The amounts, percentages and periods mentioned in a text."""
     return [m.group(0) for m in QUANTITY.finditer(text)] + [m.group(0) for m in INDIAN_AMOUNT.finditer(text)]
 
 
 def claim_topic(text: str) -> str:
+    """The policy topic a claim is about, or 'General'."""
     topic = topic_of(text)
     if topic:
         return topic
@@ -146,10 +151,12 @@ def _best_sentence(passage: str, terms: List[str]) -> str:
 
 
 def _terms(text: str) -> set:
+    """The meaningful words of a text."""
     return {t for t in tokenize(text) if t not in FILLER}
 
 
 def _overlap(claim: str, passage: str) -> float:
+    """The share of a claim's words that also appear in a passage."""
     terms = _terms(claim)
     return len(terms & _terms(passage)) / len(terms) if terms else 0.0
 
@@ -211,6 +218,7 @@ def offline_judge(sentence: str, found: Dict[str, Any], grounding: Grounding) ->
 
 
 def _judge_prompt(items: List[Tuple[str, Dict[str, Any]]], grounding: Grounding) -> str:
+    """Build the prompt that asks the model to check each learner sentence against its brochure passages."""
     blocks = []
     for i, (sentence, found) in enumerate(items, 1):
         passages = "\n".join(f"  [page {p['page_number']}] {trim_passage(p['content'], sentence, 450)}"
@@ -241,6 +249,7 @@ def _judge_prompt(items: List[Tuple[str, Dict[str, Any]]], grounding: Grounding)
 
 
 def _clean_llm_claims(raw: Any, items: List[Tuple[str, Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
+    """Keep the well-formed claims from the model's verdict. None if the reply is unusable."""
     if not isinstance(raw, dict) or not isinstance(raw.get("claims"), list):
         return None
     known_rules = {r["id"] for r in rules()}

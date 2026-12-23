@@ -28,15 +28,18 @@ mimetypes.add_type("text/css", ".css")
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Serves the v2 UI's static files and passes API calls on to the gateway."""
     protocol_version = "HTTP/1.1"
     server_version = "chsl-v2"
 
     def log_message(self, fmt, *args):  # quieter console: errors only
+        """Log only failed requests (4xx and 5xx)."""
         if args and str(args[1]).startswith(("4", "5")):
             sys.stderr.write("%s %s\n" % (self.command, fmt % args))
 
     # ── proxy ──────────────────────────────────────────
     def _proxy(self):
+        """Forward the request to the gateway and relay its response."""
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else None
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_HEADERS}
@@ -67,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── static ─────────────────────────────────────────
     def _static(self):
+        print(" KT-CHL START")
+        """Serve a file from the v2 folder; unknown paths get index.html (the app routes them)."""
         rel = unquote(urlsplit(self.path).path).lstrip("/") or "index.html"
         target = (ROOT / rel).resolve()
         if ROOT not in target.parents and target != ROOT or not target.is_file() or target.suffix == ".py":
@@ -82,6 +87,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def _route(self):
+        """Proxy API paths, serve files for GET and HEAD, and refuse other methods."""
         if self.path.startswith(PROXY_PREFIXES):
             self._proxy()
         elif self.command in ("GET", "HEAD"):
@@ -93,6 +99,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    print(" KT-CHL UI UP")
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"Sales Training v2 UI on http://127.0.0.1:{PORT}  (API -> {GATEWAY.geturl()})", flush=True)
     try:

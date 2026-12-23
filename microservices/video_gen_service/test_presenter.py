@@ -24,6 +24,7 @@ RHUBARB = lipsync.find_rhubarb("", PROJECT_ROOT / "tools")
 
 
 def _spec(durations=(4.0, 3.0), texts=("Hello there, welcome.", "Thank you for watching.")):
+    """A small video.json with one narration segment per scene."""
     segments, scenes, t = [], [], 0.0
     for i, (d, text) in enumerate(zip(durations, texts), start=1):
         segments.append({"id": f"n{i}", "text": text, "start": t, "duration": d})
@@ -35,12 +36,14 @@ def _spec(durations=(4.0, 3.0), texts=("Hello there, welcome.", "Thank you for w
 
 
 def _tone(path: Path, seconds: float) -> Path:
+    """Write a sine-tone WAV of the given length."""
     subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}",
                     "-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", str(path)], check=True)
     return path
 
 
 def _options(tmp_path, **extra):
+    """Render options for the tests, with an empty .env (no ElevenLabs key)."""
     env = tmp_path / ".env"
     env.write_text("", encoding="utf-8")
     return {"tts_engines": ["silent"], "tts_timeout": 10, "env_file": str(env), "elevenlabs": "auto",
@@ -50,6 +53,7 @@ def _options(tmp_path, **extra):
 
 @pytest.fixture(autouse=True)
 def no_key_in_environment(monkeypatch):
+    """Remove any ElevenLabs key from the environment for each test."""
     for name in elevenlabs.KEY_NAMES:
         monkeypatch.delenv(name, raising=False)
 
@@ -57,6 +61,7 @@ def no_key_in_environment(monkeypatch):
 # ── timing ──
 
 def test_fit_timeline_lengthens_only_scenes_whose_speech_does_not_fit():
+    """Only scenes whose speech is too long for them are lengthened."""
     spec = _spec((4.0, 3.0, 5.0), ("a", "b", "c"))
     fitted, retimed = narration.fit_timeline(spec, [2.0, 3.1, 0.0])
     segs = fitted["narration"]["segments"]
@@ -68,6 +73,7 @@ def test_fit_timeline_lengthens_only_scenes_whose_speech_does_not_fit():
 
 
 def test_fit_timeline_needs_one_segment_per_scene():
+    """Re-timing needs exactly one narration segment per scene."""
     spec = _spec()
     spec["scenes"].pop()
     with pytest.raises(ValueError, match="pair up"):
@@ -75,6 +81,7 @@ def test_fit_timeline_needs_one_segment_per_scene():
 
 
 def test_the_track_places_each_clip_at_its_scene_start_plus_the_lead(tmp_path):
+    """Each clip starts at its scene's start plus the lead-in."""
     a, b = _tone(tmp_path / "a.wav", 1.0), _tone(tmp_path / "b.wav", 0.5)
     track = narration.build_track([{"wav": a, "start": 0.0, "slot": 2.0}, {"wav": b, "start": 2.0, "slot": 1.5}],
                                   3.5, tmp_path / "track.wav")
@@ -87,6 +94,7 @@ def test_the_track_places_each_clip_at_its_scene_start_plus_the_lead(tmp_path):
 
 
 def test_aligned_transitions_start_every_scene_where_video_json_puts_it():
+    """Transitions are aligned so every scene starts where video.json says."""
     spec = _spec((4.0, 3.0, 2.0), ("a", "b", "c"))
     plain = anim_adapter.to_engine_project(spec)
     aligned = anim_adapter.to_engine_project(spec, align_transitions=True, keep_clear="bottom_right")
@@ -105,6 +113,7 @@ def test_aligned_transitions_start_every_scene_where_video_json_puts_it():
 # ── presenter ──
 
 def test_gestures_greet_explain_emphasise_and_close():
+    """The presenter greets, explains, emphasises and closes at the right scenes."""
     segs = [{"id": "n1", "start": 0, "duration": 4}, {"id": "n2", "start": 4, "duration": 4},
             {"id": "n3", "start": 8, "duration": 4}, {"id": "n4", "start": 12, "duration": 4, "animation": "idle"},
             {"id": "n5", "start": 16, "duration": 4}]
@@ -115,6 +124,7 @@ def test_gestures_greet_explain_emphasise_and_close():
 
 
 def test_frames_follow_the_cues_and_are_the_same_on_every_render():
+    """Frames follow the mouth cues and are identical on every render."""
     presenter = rig.Presenter(ASSETS, 200)
     assert presenter.size[0] == 200 and presenter.size[1] == 220
     cues = [rig.Cue(0.0, 0.5, "X"), rig.Cue(0.5, 1.0, "D")]
@@ -128,6 +138,7 @@ def test_frames_follow_the_cues_and_are_the_same_on_every_render():
 
 
 def test_mouth_map_falls_back_to_rest_for_missing_sprites(tmp_path):
+    """A mouth shape with no image falls back to the resting mouth."""
     for f in ASSETS.iterdir():
         (tmp_path / f.name).write_bytes(f.read_bytes())
     manifest = json.loads((tmp_path / "presenter.json").read_text())
@@ -141,6 +152,7 @@ def test_mouth_map_falls_back_to_rest_for_missing_sprites(tmp_path):
 # ── narration engine choice and cache ──
 
 def test_the_key_is_read_on_every_run_from_env_then_dotenv(tmp_path, monkeypatch):
+    """The ElevenLabs key is read fresh each run, from the environment then .env."""
     env = tmp_path / ".env"
     assert elevenlabs.current_key(env) == ""
     env.write_text("TRAINING_ELEVENLABS_API_KEY=from-file\n", encoding="utf-8")
@@ -150,7 +162,9 @@ def test_the_key_is_read_on_every_run_from_env_then_dotenv(tmp_path, monkeypatch
 
 
 def _fake_eleven(calls, fail=False):
+    """A fake ElevenLabs synthesize that records calls and can fail."""
     def synthesize(text, out_mp3, key, voice_id, model_id, voice_settings=None, timeout=60):
+        """Record the call, then fail or write a tone in place of speech."""
         calls.append((text, key, voice_id))
         if fail:
             raise elevenlabs.ElevenLabsError("ElevenLabs rate limit or quota reached (quota_exceeded)")
@@ -160,6 +174,7 @@ def _fake_eleven(calls, fail=False):
 
 
 def test_with_a_key_elevenlabs_is_the_only_voice_and_its_clips_are_cached(tmp_path, monkeypatch):
+    """With a key, ElevenLabs voices every scene and its clips are cached."""
     calls = []
     monkeypatch.setattr(elevenlabs, "synthesize", _fake_eleven(calls))
     options = _options(tmp_path)
@@ -174,6 +189,7 @@ def test_with_a_key_elevenlabs_is_the_only_voice_and_its_clips_are_cached(tmp_pa
 
 def test_an_elevenlabs_failure_narrates_the_whole_video_with_the_free_voice(tmp_path, monkeypatch):
     # Out of credits partway: the video is not failed, and it does not mix voices either
+    """If ElevenLabs fails partway, the whole video uses the free voice instead."""
     monkeypatch.setattr(elevenlabs, "synthesize", _fake_eleven([], fail=True))
     options = _options(tmp_path)
     Path(options["env_file"]).write_text("VIDEO_ELEVENLABS_API_KEY=k-123\n", encoding="utf-8")
@@ -183,6 +199,7 @@ def test_an_elevenlabs_failure_narrates_the_whole_video_with_the_free_voice(tmp_
 
 
 def test_without_a_key_the_free_engines_narrate(tmp_path, monkeypatch):
+    """Without a key, the free voices narrate and ElevenLabs is never called."""
     monkeypatch.setattr(elevenlabs, "synthesize", lambda *a, **k: pytest.fail("ElevenLabs must not be called"))
     result = narration.narrate(_spec(), tmp_path / "w", _options(tmp_path))
     assert result.engine == "free" and [c["engine"] for c in result.clips] == ["silent", "silent"]
@@ -190,9 +207,11 @@ def test_without_a_key_the_free_engines_narrate(tmp_path, monkeypatch):
 
 
 def test_elevenlabs_errors_are_explained(monkeypatch):
+    """ElevenLabs errors are turned into readable messages."""
     import httpx
 
     def reply(status, body):
+        """A fake ElevenLabs response with this status and body."""
         return lambda *a, **k: httpx.Response(status, json=body, request=httpx.Request("POST", "https://x"))
     monkeypatch.setattr(httpx, "request", reply(401, {"detail": {"status": "invalid_api_key", "message": "Invalid API key"}}))
     with pytest.raises(elevenlabs.ElevenLabsError, match="rejected the API key.*Invalid API key"):
@@ -205,6 +224,7 @@ def test_elevenlabs_errors_are_explained(monkeypatch):
 # ── compose and lip-sync ──
 
 def test_compose_overlays_the_presenter_and_adds_the_narration(tmp_path):
+    """The final video has the presenter overlaid and the narration track."""
     video = tmp_path / "v.mp4"
     subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=10:d=3",
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)], check=True)
@@ -224,6 +244,7 @@ def test_compose_overlays_the_presenter_and_adds_the_narration(tmp_path):
 
 
 def test_a_missing_rhubarb_fails_before_the_slow_render(tmp_path, monkeypatch):
+    """A missing Rhubarb fails the job before the slow engine render starts."""
     monkeypatch.setattr(anim_adapter, "render", lambda *a, **k: pytest.fail("the engine must not run"))
     options = {**_options(tmp_path), "narrate": True, "presenter": True, "rhubarb_path": str(tmp_path / "nope.exe"),
                "presenter_dir": str(ASSETS), "tools_dir": str(tmp_path)}
@@ -233,6 +254,7 @@ def test_a_missing_rhubarb_fails_before_the_slow_render(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(not RHUBARB, reason="Rhubarb Lip Sync is not installed (tools/)")
 def test_rhubarb_cues_cover_the_clip_and_are_shifted_onto_the_timeline(tmp_path):
+    """Rhubarb's mouth cues cover the clip and are moved to its place in the video."""
     clip = _tone(tmp_path / "a.wav", 1.5)
     cues = lipsync.mouth_cues(clip, "Hello there.", RHUBARB, offset=10.0)
     assert cues and cues[0].start == 10.0 and abs(cues[-1].end - 11.5) < 0.1

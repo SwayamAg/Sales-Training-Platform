@@ -16,6 +16,7 @@ DEFAULT_VOICE = "en-IN-NeerjaNeural"
 
 
 def voice_name(voice: Optional[str]) -> str:
+    """The voice to use: the one asked for if it is a valid voice name, else the default."""
     return voice if voice and VOICE.match(voice) else DEFAULT_VOICE
 
 

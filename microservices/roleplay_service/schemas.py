@@ -5,20 +5,24 @@ from pydantic import BaseModel, Field
 
 
 class Message(BaseModel):
+    """One line of a call."""
     role: str
     content: str = Field(max_length=4000)
 
 
 class ChatRequest(BaseModel):
+    """The call so far, for the customer's next reply."""
     message_history: List[Message] = Field(max_length=200)
 
 
 class EvaluateRequest(BaseModel):
+    """A finished call to score."""
     user_id: Optional[int] = None  # only honoured for admins
     message_history: List[Message] = Field(max_length=200)
 
 
 class AssignRequest(BaseModel):
+    """Request body for assigning leads by channel, team or users."""
     lead_ids: List[int] = []
     lead_id: Optional[int] = None
     channel: Optional[str] = None
@@ -42,19 +46,23 @@ class RuleIn(BaseModel):
 
 
 class RuleOrder(BaseModel):
+    """Assignment rule ids in their new order."""
     ids: List[int] = Field(max_length=500)
 
 
 class ApplyRules(BaseModel):
+    """Whether to only preview the rule assignment."""
     dry_run: bool = False
 
 
 class TTSRequest(BaseModel):
+    """Text to speak, and the voice to use."""
     text: str = Field(min_length=1)
     voice: Optional[str] = None
 
 
 class Invalidate(BaseModel):
+    """Why cached guidance is being cleared."""
     reason: str = ""
 
 

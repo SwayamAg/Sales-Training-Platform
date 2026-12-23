@@ -1,14 +1,20 @@
+"""The monolith's AI helper: chat completions from Ollama (local or cloud), with an offline
+fallback answer when the model cannot be reached.
+"""
 import json
 from typing import Any
 import httpx
 from .config import get_settings
 
 
-class AIService:
+class AIService: #SAM
+    """Sends prompts to the configured Ollama model and parses JSON answers."""
     def __init__(self) -> None:
+        """Load the settings."""
         self.settings = get_settings()
 
     async def complete_json(self, system: str, prompt: str, fallback: dict[str, Any]) -> dict[str, Any]:
+        """Ask for a JSON answer; return the fallback when the reply has no valid JSON."""
         text = await self.complete(system, f"{prompt}\n\nReturn valid JSON only.")
         parsed = _parse_json(text)
         return fallback if parsed is None else parsed
@@ -28,10 +34,15 @@ class AIService:
         return text.strip() or None
 
     async def try_complete_json(self, system: str, prompt: str) -> Any | None:
+        """Ask for a JSON answer; return None when the model fails or the reply has no valid JSON."""
         text = await self.try_complete(system, f"{prompt}\n\nReturn valid JSON only.")
         return _parse_json(text) if text else None
 
     async def complete(self, system: str, prompt: str) -> str:
+        """Return the model's answer to a prompt.
+
+        If the model fails and fallbacks are allowed, a canned offline answer is returned instead.
+        """
         try:
             if self.settings.ollama_mode == "cloud":
                 return await self._cloud_chat(system, prompt)
@@ -42,6 +53,7 @@ class AIService:
             raise
 
     async def _cloud_chat(self, system: str, prompt: str) -> str:
+        """Send the prompt to the Ollama cloud API and return the reply."""
         headers = {"Content-Type": "application/json"}
         if self.settings.ollama_api_key:
             headers["Authorization"] = f"Bearer {self.settings.ollama_api_key}"
@@ -63,15 +75,18 @@ class AIService:
             return payload.get("choices", [{}])[0].get("message", {}).get("content", "")
 
     async def _local_chat(self, system: str, prompt: str) -> str:
+        """Send the prompt to the local Ollama model and return the reply."""
         from .llm_provider import get_llm_provider
         provider = get_llm_provider()
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
+        #SAM
         return await provider.generate_chat(messages, max_tokens=512, temperature=0.35)
 
     async def status(self) -> dict[str, Any]:
+        """Report which model is configured and whether it can be reached."""
         from .llm_provider import get_llm_provider
         provider = get_llm_provider()
         check = await provider.health_check()
@@ -85,6 +100,7 @@ class AIService:
         }
 
     def _fallback(self, _system: str, prompt: str, reason: str) -> str:
+        """A canned answer used when the model cannot be reached, prefixed with the reason."""
         lower = prompt.lower()
         prefix = f"[Ollama fallback: {reason}] "
         if "what is insurance" in lower or "what is a policy" in lower:
@@ -108,6 +124,7 @@ class AIService:
 
 
 def _parse_json(text: str) -> Any | None:
+    """Find and parse the first JSON object or array in text (trailing commas allowed). None if there is none."""
     import re
     match = re.search(r"(\{.*\}|\[.*\])", text or "", re.DOTALL)
     if not match:

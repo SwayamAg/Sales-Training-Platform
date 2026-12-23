@@ -21,6 +21,7 @@ router = APIRouter()
 
 
 async def _get(client, path: str, headers: Dict[str, str]) -> Any:
+    """GET a path from a service and return its JSON, raising its error as an HTTPException."""
     response = await client.get(path, headers=headers)
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail=detail_of(response))
@@ -40,6 +41,11 @@ def policy_names(test: dict, titles: Dict[int, str]) -> str:
 
 @router.get("/api/bootstrap")
 async def bootstrap(request: Request):
+    """Return everything the UI needs on first load, gathered from all services in parallel.
+
+    A service that does not answer is listed under 'unavailable' and its part is left empty,
+    so the page still loads.
+    """
     identity = await identify(request)
     is_admin = identity.get("role") == "admin"
     headers = user_headers(request, identity)

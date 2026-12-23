@@ -18,6 +18,7 @@ NUMBER = re.compile(r"(?<![\w.])(" + DIGITS + r")(?![\w])")
 
 
 def _below_hundred(n: int) -> str:
+    """Spell out a number below 100."""
     if n < 20:
         return ONES[n]
     return TENS[n // 10] + ("" if n % 10 == 0 else f"-{ONES[n % 10]}")
@@ -59,10 +60,12 @@ def speak(text: str) -> str:
     years: List[str] = []
 
     def keep(m: re.Match) -> str:  # a placeholder with no digits, so NUMBER leaves it alone
+        """Replace a year with a digit-free placeholder so it is read as a year, not a number."""
         years.append(m.group(0))
         return "\x00" + "".join(chr(ord("a") + int(d)) for d in str(len(years) - 1)) + "\x00"
 
     def rupees(m: re.Match) -> str:
+        """Spell out a rupee amount, e.g. 'Rs 10 lakh' becomes 'ten lakh rupees'."""
         scale = (m.group(2) or "").strip().lower().rstrip("s")
         return f"{number_to_words(m.group(1))}{' ' + scale if scale else ''} rupees"
 

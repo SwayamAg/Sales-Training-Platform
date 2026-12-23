@@ -10,6 +10,7 @@ import httpx
 
 
 class LLMUnavailable(Exception):
+    """Raised when the AI model is switched off or cannot be reached."""
     pass
 
 
@@ -26,7 +27,7 @@ async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3,
         raise LLMUnavailable("LLM disabled by configuration")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     try:
-        async with httpx.AsyncClient(timeout=cfg.llm_timeout) as client:
+        async with httpx.AsyncClient(timeout=cfg.llm_timeout) as client: 
             if cfg.ollama_mode == "cloud":
                 headers = {"Authorization": f"Bearer {cfg.ollama_api_key}"} if cfg.ollama_api_key else {}
                 response = await client.post(cfg.ollama_endpoint, headers=headers, json={
@@ -40,7 +41,7 @@ async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3,
                     body["format"] = json_schema
                 elif json_mode:
                     body["format"] = "json"
-                response = await client.post(cfg.local_ollama_endpoint, json=body)
+                response = await client.post(cfg.local_ollama_endpoint, json=body) #SAM
                 response.raise_for_status()
                 data = response.json()
                 text = data.get("message", {}).get("content", "")
@@ -59,6 +60,7 @@ async def complete(cfg: Any, system: str, prompt: str, temperature: float = 0.3,
 
 
 def parse_json(text: str) -> Optional[Any]:
+    """Find and parse the first JSON object or array in text (trailing commas allowed). None if there is none."""
     match = re.search(r"(\{.*\}|\[.*\])", text or "", re.DOTALL)
     if not match:
         return None

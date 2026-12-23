@@ -27,6 +27,7 @@ OWNERS = {"core-auth-service": TMP / "auth.db", "assessment-engine": TMP / "asse
 
 
 def tables(db: Path) -> set:
+    """The table names in a database."""
     con = sqlite3.connect(db)
     try:
         return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -36,11 +37,13 @@ def tables(db: Path) -> set:
 
 @pytest.fixture(scope="module", autouse=True)
 def cleanup():
+    """Delete the temporary folder after the tests."""
     yield
     shutil.rmtree(TMP, ignore_errors=True)
 
 
 def test_nothing_is_dropped_before_the_owners_have_imported(monkeypatch, capsys):
+    """Nothing is dropped before the services have copied their tables, and a dry run changes nothing."""
     ready, kept = tool.check(LEGACY, OWNERS)
     assert {"users", "teams", "assessments", "leads"} <= set(kept)
     assert all("no database yet" in reason for reason in kept.values())
@@ -51,6 +54,7 @@ def test_nothing_is_dropped_before_the_owners_have_imported(monkeypatch, capsys)
 
 
 def test_drops_only_what_the_owners_hold_after_a_backup():
+    """Only tables the services hold are dropped, after a backup."""
     use_temp_databases(TMP, LEGACY)
     from microservices.assessment_engine.main import app as engine_app
     from microservices.core_auth_service.main import app as auth_app

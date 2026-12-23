@@ -15,14 +15,17 @@ from . import stopping
 
 
 class MediaError(Exception):
+    """Raised when ffmpeg fails."""
     pass
 
 
 def ffmpeg_exe() -> str:
+    """Path to the ffmpeg executable bundled with imageio-ffmpeg."""
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def _run(args: List[str], timeout: float = 300) -> subprocess.CompletedProcess:
+    """Run ffmpeg (stoppable by an admin) and raise MediaError if it fails."""
     result = stopping.run([ffmpeg_exe(), "-y", "-loglevel", "error", *args], text=True, timeout=timeout)
     if result.returncode != 0:
         raise MediaError(result.stderr.strip()[-500:] or f"ffmpeg exited with {result.returncode}")
@@ -40,6 +43,7 @@ def probe_duration(path: Path) -> float:
 
 
 def silent_audio(path: Path, seconds: float) -> Path:
+    """Write seconds of silence to an AAC file."""
     _run(["-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", f"{seconds:.2f}", "-c:a", "aac", str(path)])
     return path
 
@@ -61,7 +65,7 @@ def to_wav(source: Path, output: Path, rate: int = 44100) -> Path:
     return output
 
 
-def compose(video: Path, audio: Path, seconds: float, output: Path, fps: int,
+def compose(video: Path, audio: Path, seconds: float, output: Path, fps: int, #SAM
             overlay: Optional[Iterable] = None, overlay_size: Tuple[int, int] = (0, 0),
             at: Tuple[int, int] = (0, 0), timeout: float = 1800, captions: Optional[Path] = None) -> Path:
     """The video with `audio` as its soundtrack, cut to `seconds`, and, when given, a transparent
@@ -124,6 +128,7 @@ def burn_captions(video: Path, captions: Path, output: Path, timeout: float = 18
 
 
 def concat(parts: List[Path], output: Path) -> Path:
+    """Join video files without re-encoding them."""
     listing = output.with_suffix(".txt")
     listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
     _run(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", "-movflags", "+faststart", str(output)])

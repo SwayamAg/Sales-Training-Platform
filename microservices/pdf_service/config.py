@@ -1,3 +1,4 @@
+"""Configuration for pdf-service (port 8002). Variables have no prefix (UPLOAD_DIR, EMBEDDING_MODEL, ...)."""
 import os
 from pathlib import Path
 from pydantic_settings import BaseSettings
@@ -7,6 +8,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 class Settings(BaseSettings):
     # Unprefixed environment variables (UPLOAD_DIR, DATA_DIR, EMBEDDING_MODEL, ...) configure this service
+    """Settings for this service, read from environment variables and the shared .env file at the project root."""
     service_name: str = "pdf-service"
     port: int = 8002
     host: str = "127.0.0.1"
@@ -40,6 +42,7 @@ class Settings(BaseSettings):
     preload_models: bool = True  # load the models in the background at start-up, not on the first search
 
     def init_dirs(self):
+        """Create the folders this service writes to, if they do not exist yet."""
         self.upload_dir.mkdir(parents=True, exist_ok=True)
         self.data_dir.mkdir(parents=True, exist_ok=True)
 

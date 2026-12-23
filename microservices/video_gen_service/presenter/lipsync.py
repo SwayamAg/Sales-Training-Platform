@@ -22,10 +22,12 @@ RECOGNIZERS = ("pocketSphinx", "phonetic")
 
 
 class LipSyncError(Exception):
+    """Raised when lip-sync analysis fails."""
     pass
 
 
 def find_rhubarb(configured: str = "", tools_dir: Optional[Path] = None) -> Optional[Path]:
+    """Find the Rhubarb Lip Sync executable (configured path or tools folder). None if missing."""
     if configured:
         path = Path(configured)
         return path if path.is_file() else None
@@ -135,6 +137,7 @@ def mouth_cues(wav: Path, dialog: str, exe: Optional[Path] = None, recognizer: s
 
 
 def version(exe: Optional[Path]) -> str:
+    """The lip-sync engine's version, or 'builtin-audio-envelope' when Rhubarb is not installed."""
     if not exe or not Path(exe).is_file():
         return "builtin-audio-envelope"
     try:

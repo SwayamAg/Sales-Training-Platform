@@ -7,19 +7,25 @@ DEFAULT_PASS = 70  # only for attempts whose test no longer exists
 
 
 def _avg(values) -> float:
+    """Average of the values that are not None, to one decimal place (0 if there are none)."""
     values = [v for v in values if v is not None]
     return round(sum(values) / len(values), 1) if values else 0.0
 
 
 def _pass_marks(tests: List[dict]) -> Dict[int, float]:
+    """Each test's pass mark by test id."""
     return {t["id"]: (t.get("pass_percent") or DEFAULT_PASS) for t in tests}
 
 
 def passed(attempt: dict, marks: Dict[int, float]) -> bool:
+    """True when an attempt scored at least its test's pass mark."""
     return (attempt.get("score_percent") or 0) >= marks.get(attempt.get("assessment_id"), DEFAULT_PASS)
 
 
 def executive(all_users: List[dict], tests: List[dict], attempts: List[dict], calls: List[dict]) -> dict:
+    """Build the executive report: totals, per-channel and per-test results,
+    and the questions failed most often, for active learners only.
+    """
     learners = [u for u in all_users if u["role"] == "sales" and u["active"] == 1]
     learner_ids = {u["id"] for u in learners}
     marks = _pass_marks(tests)
@@ -106,6 +112,7 @@ def team_skills(all_users: List[dict], channel: Optional[str] = None, member_ids
 
 
 def executive_fallback(report: dict) -> str:
+    """A Markdown summary of the executive report written from the numbers, for when the AI is unavailable."""
     t = report["totals"]
     lines = [f"- {t['attempted']} of {t['learners']} active learners have taken a test; "
              f"{t['passed']} have passed at least one (average score {t['avg_score']}%)."]
@@ -133,6 +140,7 @@ def executive_fallback(report: dict) -> str:
 
 
 def learner(user: dict, tests: List[dict], attempts: List[dict], calls: List[dict], learning: dict) -> dict:
+    """Build one learner's report: each test with its questions, topic accuracy, calls and videos."""
     marks = _pass_marks(tests)
     by_id = {t["id"]: t for t in tests}
     test_rows = []
@@ -270,4 +278,5 @@ def leaderboard(all_users: List[dict], tests: List[dict], attempts: List[dict]) 
 
 
 def find_user(all_users: List[dict], user_id: int) -> Optional[dict]:
+    """Return the user with this id, or None."""
     return next((u for u in all_users if u["id"] == user_id), None)

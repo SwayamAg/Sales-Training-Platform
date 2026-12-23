@@ -46,6 +46,7 @@ TYPE_LABEL = {"cold": "a cold or hesitant lead", "family": "a family-sensitive l
 
 
 def _avg(values: Iterable[Optional[float]]) -> Optional[float]:
+    """Average of the values that are not None, to two decimal places (None if there are none)."""
     vals = [v for v in values if v is not None]
     return round(sum(vals) / len(vals), 2) if vals else None
 
@@ -59,6 +60,7 @@ def _blend(parts: List[Tuple[Optional[float], float]]) -> Optional[float]:
 
 
 def level(score: Optional[float]) -> str:
+    """Name a skill score's level: Strong, Developing, Weak or No data."""
     if score is None:
         return "No data"
     return "Strong" if score >= STRONG else "Developing" if score >= WEAK else "Weak"
@@ -66,6 +68,7 @@ def level(score: Optional[float]) -> str:
 
 @dataclass
 class Profile:
+    """A learner's performance profile: skill scores, compliance, eligibility and lead tier."""
     user_id: int
     name: str = ""
     skills: Dict[str, Optional[float]] = field(default_factory=dict)
@@ -81,15 +84,19 @@ class Profile:
 
     @property
     def average(self) -> Optional[float]:
+        """The average of the learner's skill scores."""
         return _avg(self.skills.get(s) for s in SKILLS)
 
     def strong(self) -> List[str]:
+        """The skills the learner is strong in."""
         return [s for s in SKILLS if (self.skills.get(s) or 0) >= STRONG]
 
     def weak(self) -> List[str]:
+        """The skills the learner is weak in."""
         return [s for s in SKILLS if self.skills.get(s) is not None and self.skills[s] < WEAK]
 
     def as_dict(self) -> Dict[str, Any]:
+        """The profile as a dict for JSON."""
         return {"user_id": self.user_id, "name": self.name, "skills": self.skills,
                 "levels": {s: level(self.skills.get(s)) for s in SKILLS}, "average": self.average,
                 "parts": self.parts, "compliance": self.compliance, "passed_assessment": self.passed_assessment,
@@ -99,6 +106,7 @@ class Profile:
 
 
 def latest_per_assessment(attempts: List[dict]) -> List[dict]:
+    """Keep only each test's latest attempt."""
     latest: Dict[Any, dict] = {}
     for att in attempts:
         key = att.get("assessment_id")
@@ -109,6 +117,7 @@ def latest_per_assessment(attempts: List[dict]) -> List[dict]:
 
 
 def question_kind(q: dict) -> str:
+    """A question's kind: 'mcq', 'truefalse' or 'scenario'."""
     kind = str(q.get("type") or q.get("question_type") or "").replace(" ", "").replace("/", "").lower()
     return "mcq" if kind == "mcq" else "truefalse" if kind == "truefalse" else "scenario"
 
@@ -168,6 +177,7 @@ def build_profile(user_id: int, attempts: List[dict], calls: List[dict], name: s
 
 
 def _set_tier(p: Profile) -> None:
+    """Set the learner's lead tier (Platinum, Gold, ...) and how many leads they can get."""
     avg = p.average or 0
     s = p.skills
     clean = p.compliance == "Clean"
@@ -190,6 +200,7 @@ def _set_tier(p: Profile) -> None:
 
 
 def lead_types(lead: Any) -> List[str]:
+    """The kinds of lead this is (high value, cautious, young, ...), used to match leads to learners."""
     need = str(getattr(lead, "inferred_need", "") or getattr(lead, "intent", "") or "").lower()
     source = str(getattr(lead, "lead_source", "") or "").lower()
     confidence = str(getattr(lead, "confidence_level", "") or "").lower()

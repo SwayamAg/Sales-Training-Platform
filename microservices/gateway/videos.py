@@ -21,6 +21,7 @@ router = APIRouter()
 
 
 class ModuleRequest(BaseModel):
+    """Request body for creating a video module about a topic from a policy document."""
     policy_id: int
     topic: str = Field(min_length=3)
     instructions: str = ""
@@ -30,6 +31,7 @@ class ModuleRequest(BaseModel):
 
 
 async def _queue_render(asset_id: int, package: Dict[str, Any]) -> Dict[str, Any]:
+    """Ask video-gen-service to render an asset's package, and mark the asset as Processing."""
     job = (await call(ctx.ups.video, "POST", "/videos/render", json={"package": package, "asset_id": asset_id})).json()
     ctx.links.track_render(job["job_id"], asset_id)
     await call(ctx.ups.monolith, "PATCH", f"/api/internal/assets/{asset_id}/package", headers=ctx.ups.internal_headers(),
@@ -75,13 +77,14 @@ async def create_module(policy_id: int, topic: str, instructions: str, channel: 
 
 @router.post("/api/content/module")
 async def content_module(payload: ModuleRequest, request: Request):
+    """Create a video module from a policy document (admins only)."""
     await require_admin(request)
     return await create_module(payload.policy_id, payload.topic, payload.instructions, payload.channel,
                                payload.voice, payload.render_video)
 
 
 @router.post("/api/assets/{asset_id}/render-video")
-async def render_video(asset_id: int, request: Request):
+async def render_video(asset_id: int, request: Request): #SAM
     """Queue a re-render using the vector animation engine."""
     await require_admin(request)
     asset = (await call(ctx.ups.monolith, "GET", f"/api/internal/assets/{asset_id}", headers=ctx.ups.internal_headers())).json()
@@ -100,7 +103,7 @@ async def render_video(asset_id: int, request: Request):
 
 
 @router.post("/api/assets/{asset_id}/stop-render")
-async def stop_render(asset_id: int, request: Request):
+async def stop_render(asset_id: int, request: Request): #SAM
     """Stop this video's render, queued or under way (the admin's Stop button). The script is kept;
     Render video starts it again."""
     await require_admin(request)
@@ -128,7 +131,7 @@ STOPPED_NOTE = "Rendering was stopped by an admin."
 
 
 @router.get("/generated/{name}")
-async def generated_media(name: str, request: Request):
+async def generated_media(name: str, request: Request): #SAM
     """Rendered MP4s come from video-gen-service; anything else is still the monolith's."""
     if name.lower().endswith(".mp4"):
         return await forward(request, ctx.ups.video, f"/videos/{name}")
@@ -137,6 +140,7 @@ async def generated_media(name: str, request: Request):
 
 # ── Copy finished renders back into the monolith's assets ────────────────────
 def _result_fields(job: Dict[str, Any]) -> Dict[str, Any]:
+    """Turn a finished render job into the asset fields to save (succeeded, failed or stopped)."""
     if job["status"] == "succeeded":
         result = job["result"]
         return {**{k: result[k] for k in ("preview_video_url", "render_status", "audio_status", "duration_seconds",
@@ -150,6 +154,10 @@ def _result_fields(job: Dict[str, Any]) -> Dict[str, Any]:
 async def sync_renders() -> int:
     # FUTURE: polled on a timer. video-service could call the gateway back when a job ends instead, or
     # write the MP4 link itself if the asset tables move out of the monolith.
+    """Copy the results of finished render jobs onto their assets in the monolith.
+
+    Returns how many jobs were copied. A job the video service no longer knows is marked failed.
+    """
     synced = 0
     for job_id, asset_id in ctx.links.pending_renders():
         response = await ctx.ups.video.get(f"/jobs/{job_id}")
@@ -169,7 +177,8 @@ async def sync_renders() -> int:
     return synced
 
 
-async def render_sync_loop() -> None:
+async def render_sync_loop() -> None: #SAM
+    """Run sync_renders every few seconds for as long as the gateway is up."""
     while True:
         try:
             await sync_renders()

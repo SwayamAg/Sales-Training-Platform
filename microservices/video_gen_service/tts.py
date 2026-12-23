@@ -36,6 +36,7 @@ SAPI_SCRIPT = (
 
 
 def voice_key(voice: str) -> str:
+    """The voice name to use, mapping friendly names like 'indian' to real voices."""
     voice = (voice or "default").strip()
     return ALIASES.get(voice, voice)
 
@@ -44,6 +45,7 @@ def _edge(text: str, voice: str, out: Path, timeout: float) -> Optional[Path]:
     # FUTURE: edge-tts uses Microsoft Edge's free read-aloud service, which has no SLA and can change or
     # rate-limit without notice. For production use a paid API: Azure AI Speech (same voices, official),
     # or ElevenLabs, which elevenlabs.py already supports.
+    """Speak text with Microsoft Edge's online voices. None on failure."""
     import edge_tts
 
     key = voice_key(voice)
@@ -60,6 +62,7 @@ def _edge(text: str, voice: str, out: Path, timeout: float) -> Optional[Path]:
 
 
 def _sapi(text: str, voice: str, out: Path, timeout: float) -> Optional[Path]:
+    """Speak text with a Windows built-in voice. None on failure or on other systems."""
     if os.name != "nt":
         return None
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as handle:

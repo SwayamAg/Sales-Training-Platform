@@ -28,12 +28,17 @@ TRUE = {"true", "1", "yes", "on"}
 
 
 async def auto_generate(policy_id: int, channel: str, headers: Dict[str, str]) -> None:
+    #SAM
+    """After an upload, generate questions and video modules from the new policy document.
+
+    Progress and errors are saved as the policy's generation run, which the UI polls.
+    """
     detail: Dict[str, Any] = {"questions": None, "modules": [], "errors": []}
     ctx.links.set_auto_run(policy_id, "running", detail)
     try:
         document_id, info = await ensure_document(policy_id)
         try:
-            made = (await call(ctx.ups.mcq, "POST", "/questions/generate", headers=headers,
+            made = (await call(ctx.ups.mcq, "POST", "/questions/generate", headers=headers, #SAM
                                timeout=settings.question_timeout, json={
                 "document_id": document_id, "channel": channel, "count": settings.auto_questions,
                 "types": ["MCQ", "TrueFalse", "Scenario"], "difficulty": "Mixed", "engine": "auto",
@@ -60,12 +65,14 @@ HARDCODED_CHAPTERS = {
 
 
 def is_hardcoded(asset: Dict[str, Any]) -> bool:
+    """True for the built-in sample video chapters, which regeneration must not replace."""
     title = (asset.get("title") or "").split(":", 1)[-1].strip()
     return asset.get("asset_type") == "video_package" and title in HARDCODED_CHAPTERS
 
-
+#SAM
 async def regenerate(policy_id: int, channel: str, max_videos: Optional[int], replaces: list, focus: str = "",
                      voice: Optional[str] = None, render: bool = True) -> None:
+    """Regenerate a policy's video modules in the background, saving progress as a generation run."""
     detail: Dict[str, Any] = {"questions": None, "modules": [], "errors": [], "replaces": replaces}
     ctx.links.set_auto_run(policy_id, "running", detail)
     try:
@@ -82,13 +89,16 @@ async def regenerate(policy_id: int, channel: str, max_videos: Optional[int], re
 
 @router.post("/api/admin/policies/{policy_id}/regenerate-modules")
 async def regenerate_modules(policy_id: int, request: Request):
+    #SAM
     """BUG-21: replace a policy's hardcoded-chapter videos with a course planned from its own document.
 
     The script engine decides how many videos the document needs; {"modules": n} caps the number of
     videos. Non-destructive: the new videos arrive as "Needs Review" next to the old ones, and the answer
     lists the old assets they replace. An admin approves the new ones and deletes the old ones in
     the Training Videos page, so learners never lose a video in between."""
+#SAM
     await require_admin(request)
+
     body = await request.json() if await request.body() else {}
     info = (await call(ctx.ups.monolith, "GET", f"/api/internal/policies/{policy_id}", headers=ctx.ups.internal_headers())).json()
     replaces = [a["id"] for a in info.get("assets", []) if is_hardcoded(a)]
@@ -111,6 +121,11 @@ async def regenerate_modules(policy_id: int, request: Request):
 
 @router.post("/api/documents/upload")
 async def upload(request: Request):
+    """Upload a policy document (admins only).
+
+    The monolith stores the file; the gateway then runs its own grounded auto-generation
+    instead of the monolith's.
+    """
     identity = await require_admin(request)
     form = await request.form()
     file = form.get("file")
@@ -119,7 +134,7 @@ async def upload(request: Request):
     fields = {k: v for k, v in form.items() if k != "file" and isinstance(v, str)}
     wants_auto = fields.get("auto_generate", "true").strip().lower() in TRUE
     fields["auto_generate"] = "false"  # the monolith's own generation is ungrounded; see module docstring
-    created = (await call(ctx.ups.monolith, "POST", "/api/documents/upload",
+    created = (await call(ctx.ups.monolith, "POST", "/api/documents/upload",  # SAM
                           headers=user_headers(request, identity),
                           files={"file": (file.filename, await file.read(), file.content_type or "application/octet-stream")},
                           data=fields)).json()
@@ -148,6 +163,7 @@ async def auto_generation_all(request: Request):
 
 @router.get("/api/admin/auto-generation/{policy_id}")
 async def auto_generation_status(policy_id: int, request: Request):
+    """Return the progress of a policy's latest generation run (404 if none has run)."""
     await require_admin(request)
     run = ctx.links.auto_run(policy_id)
     if not run:

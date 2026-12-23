@@ -32,6 +32,7 @@ def use_fake(role: str, fn: Optional[Fake]) -> None:
 
 
 def _cfg(role: str) -> SimpleNamespace:
+    """The provider, model, endpoint and key configured for an agent role (planner, writer, reviewer, ...)."""
     return SimpleNamespace(provider=getattr(settings, f"{role}_provider") or "ollama",
                            model=getattr(settings, f"{role}_model"),
                            endpoint=getattr(settings, f"{role}_endpoint"),
@@ -39,6 +40,7 @@ def _cfg(role: str) -> SimpleNamespace:
 
 
 def describe(role: str) -> str:
+    """A short 'provider:model' label for a role, for logs and course records."""
     if role in _fakes:
         return "fake"
     c = _cfg(role)
@@ -65,6 +67,10 @@ def context_for(role: str, system: str, prompt: str) -> int:
 
 async def complete(role: str, system: str, prompt: str, json_mode: bool = False,
                    json_schema: Optional[Dict[str, Any]] = None) -> str:
+    """Ask the model configured for a role and return its answer.
+
+    Tests can install a fake per role. Raises LLMUnavailable when the model is off or fails.
+    """
     if role in _fakes:
         return await _fakes[role](system, prompt)
     if not settings.llm_enabled:
@@ -84,7 +90,7 @@ async def complete(role: str, system: str, prompt: str, json_mode: bool = False,
     return await ollama.complete(cfg, system, prompt, temperature=0.3, json_mode=json_mode,
                                  num_ctx=context_for(role, system, prompt), json_schema=json_schema)
 
-
+#SAM
 async def complete_json(role: str, system: str, prompt: str, schema: Optional[Dict[str, Any]] = None) -> Any:
     """The model's answer parsed as JSON; LLMUnavailable if it isn't JSON. With a local Ollama model,
     `schema` constrains the answer to that JSON schema; other providers get it only through the prompt."""
@@ -97,6 +103,7 @@ async def complete_json(role: str, system: str, prompt: str, schema: Optional[Di
 
 
 async def _openai(c: SimpleNamespace, system: str, prompt: str) -> str:
+    """Call an OpenAI-compatible chat endpoint and return the reply."""
     if not c.model:
         raise LLMUnavailable("Set a model for the OpenAI-compatible provider")
     headers = {"Authorization": f"Bearer {c.api_key}"} if c.api_key else {}
@@ -115,6 +122,7 @@ async def _openai(c: SimpleNamespace, system: str, prompt: str) -> str:
 
 
 async def _anthropic(c: SimpleNamespace, system: str, prompt: str) -> str:
+    """Call the Anthropic API with the official SDK and return the reply."""
     try:
         import anthropic
     except ImportError as exc:

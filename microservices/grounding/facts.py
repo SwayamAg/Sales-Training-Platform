@@ -44,6 +44,7 @@ QUANTITY = re.compile(
 
 @dataclass
 class Fact:
+    """A sentence from a document that states a quantity (an amount, %, or period), with where it came from."""
     sentence: str
     value: str          # the exact text of the quantity, e.g. "30 days"
     unit: str           # rs | % | days | months | years | times
@@ -56,10 +57,12 @@ class Fact:
 
     @property
     def cloze(self) -> str:
+        """The sentence with its quantity blanked out."""
         return self.sentence.replace(self.value, "_____", 1)
 
 
 def unit_of(value: str) -> str:
+    """The unit of a quantity: 'rs', '%', or a plural word such as 'days'."""
     v = value.lower()
     if v.startswith(("rs", "₹", "inr")):
         return "rs"
@@ -70,10 +73,12 @@ def unit_of(value: str) -> str:
 
 
 def number_of(value: str) -> float:
+    """The number in a quantity, without commas."""
     return float(re.search(r"\d[\d,]*(?:\.\d+)?", value).group().replace(",", ""))
 
 
 def _indian_grouping(n: int) -> str:
+    """Format a whole number with Indian digit grouping (12,34,567)."""
     s = str(n)
     if len(s) <= 3:
         return s
@@ -104,6 +109,10 @@ def format_like(template: str, number: float) -> str:
 
 
 def split_sentences(text: str) -> List[str]:
+    """Split document text into sentences, treating bullets and numbered items as breaks.
+
+    'Rs.' and 'No.' do not end a sentence.
+    """
     sentences = []
     for unit in re.split(r"[•◦▪]|\n(?=\d{1,2}\.\s)", text):
         joined = " ".join(unit.split())
@@ -163,11 +172,13 @@ def is_prose(sentence: str, require_verb: bool = True) -> bool:
 
 
 def topic_of(sentence: str) -> Optional[str]:
+    """The policy topic a sentence is about, from its keywords, or None."""
     lower = sentence.lower()
     return next((topic for keyword, topic in CONCEPTS if keyword in lower), None)
 
 
 def _numeric_variants(number: float, unit: str) -> List[float]:
+    """Plausible wrong numbers near the right one, for MCQ distractors."""
     if unit == "%":
         steps = [number - 10, number + 10, number / 2, number + 20, number - 20, number * 1.5]
         upper = 100 if number <= 100 else number * 2
@@ -184,6 +195,7 @@ def _distractors(fact: Fact, same_unit_values: List[str], needed: int = 3) -> Li
     taken = {fact.number} | {number_of(m.group()) for m in QUANTITY.finditer(fact.sentence)}
 
     def add(n: float) -> None:
+        """Add a distractor if, once formatted like the answer, it is a new positive number."""
         text = format_like(fact.value, n)  # compare after formatting: 8.5 written like "4%" is "8%"
         if number_of(text) > 0 and number_of(text) not in taken:
             picked.append(text)

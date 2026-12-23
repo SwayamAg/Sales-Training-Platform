@@ -21,6 +21,7 @@ BLINK_SECONDS = 0.16
 
 @dataclass(frozen=True)
 class Cue:
+    """A mouth shape and when it is shown."""
     start: float
     end: float
     shape: str
@@ -28,12 +29,14 @@ class Cue:
 
 @dataclass(frozen=True)
 class Gesture:
+    """A hand gesture and when it plays."""
     kind: str
     start: float
     seconds: float
 
 
 def _ease(x: float) -> float:
+    """Smoothstep easing from 0 to 1."""
     x = min(1.0, max(0.0, x))
     return x * x * (3 - 2 * x)
 
@@ -68,6 +71,7 @@ def plan_gestures(segments: Sequence[dict], emphasis_ids: Sequence[str] = ()) ->
 
 
 def plan_blinks(total: float, seed: str) -> List[float]:
+    """Blink times across the video, random but the same for the same seed."""
     rng = random.Random(f"blink:{seed}")
     times, t = [], rng.uniform(1.0, 2.5)
     while t < total:
@@ -77,7 +81,9 @@ def plan_blinks(total: float, seed: str) -> List[float]:
 
 
 class Presenter:
+    """Draws the presenter frame by frame from the layered images in its asset folder."""
     def __init__(self, asset_dir: Path, width: int):
+        """Load presenter.json and the images, scaled to the given width."""
         self.dir = Path(asset_dir)
         manifest_file = self.dir / "presenter.json"
         if not manifest_file.is_file():
@@ -99,17 +105,21 @@ class Presenter:
         self._heads: Dict[Tuple[str, str], Image.Image] = {}
 
     def _load(self, name: str) -> Image.Image:
+        """Load an image, resized to the presenter's size."""
         image = Image.open(self.dir / name).convert("RGBA")
         return image.resize(self.size, Image.LANCZOS) if image.size != self.size else image
 
     def _pt(self, xy) -> Tuple[float, float]:
+        """Scale a point from the artwork to the frame."""
         return xy[0] * self.scale, xy[1] * self.scale
 
     def mouth_for(self, cue: str) -> str:
+        """The mouth image for a lip-sync cue (the resting mouth if there is none)."""
         shape = self.mouth_map.get(cue, cue)
         return shape if shape in self.mouths else "X" if "X" in self.mouths else next(iter(self.mouths))
 
     def _head(self, eyes: str, mouth: str) -> Image.Image:
+        """The head with these eyes and mouth, cached."""
         key = (eyes, mouth)
         if key not in self._heads:
             head = self.head.copy()
@@ -119,6 +129,7 @@ class Presenter:
         return self._heads[key]
 
     def frame(self, t: float, mouth: str, eyes: str, gesture: Optional[Gesture]) -> Image.Image:
+        """Draw the presenter at time t, with gentle head tilt, breathing and the given gesture."""
         u = self.scale  # motion is in canvas pixels, scaled like the artwork
         tilt = 1.1 * math.sin(2 * math.pi * t / 5.3) + 0.5 * math.sin(2 * math.pi * t / 3.1 + 1.0)
         # 0..2 px down and back, never up: the body is cut off at the frame's bottom edge

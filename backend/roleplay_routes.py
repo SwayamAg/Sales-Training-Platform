@@ -50,6 +50,7 @@ def learner_words(history: list[dict[str, str]]) -> int:
 
 
 async def _scorer(path: str, scenario: Any, history: list[dict[str, str]], timeout: float) -> httpx.Response:
+    """Send a scenario's customer and the conversation to a roleplay-service scoring route."""
     from microservices.common.service_auth import internal_headers
     body = {
         "customer": {"name": scenario.customer_name, "age": scenario.customer_age,
@@ -79,6 +80,7 @@ def from_scorecard(data: dict[str, Any]) -> dict[str, Any]:
     claims = card["domain_knowledge"].get("claims") or []
 
     def labelled(label: str) -> list[dict[str, Any]]:
+        """Return the claims with this label as {claim, evidence, page} items."""
         return [{"claim": c.get("quote", ""), "evidence": c.get("correct_fact", ""), "page": c.get("page")}
                 for c in claims if c.get("label") == label]
 
@@ -108,15 +110,18 @@ def from_scorecard(data: dict[str, Any]) -> dict[str, Any]:
 # ─── SCHEMAS ──────────────────────────────────────────────────────────────────
 
 class StartSessionRequest(BaseModel):
+    """Request body for starting a roleplay session."""
     scenario_id: int
     user_id: Optional[int] = None
 
 
 class SendMessageRequest(BaseModel):
+    """The trainee's next line in a roleplay session."""
     content: str = Field(..., min_length=1)
 
 
 class EndSessionRequest(BaseModel):
+    """Request body for ending a roleplay session."""
     duration_seconds: Optional[int] = None
 
 
@@ -131,10 +136,12 @@ LEVELS = ["Beginner", "Intermediate", "Advanced"]
 
 
 def level_of(scenario: Any) -> str:
+    """Return a scenario's difficulty level (the lowest level if it has an unknown one)."""
     return scenario.difficulty if scenario.difficulty in LEVELS else LEVELS[0]
 
 
 def has_high_flag(ev: RoleplayEvaluation) -> bool:
+    """True when an evaluation has a high-severity compliance flag or critical misinformation."""
     if ev.scorecard_json:
         try:
             card = json.loads(ev.scorecard_json)
@@ -145,10 +152,15 @@ def has_high_flag(ev: RoleplayEvaluation) -> bool:
 
 
 def call_passed(ev: RoleplayEvaluation) -> bool:
+    """True when a call scored at least the pass mark with no high-severity flag."""
     return (ev.overall_score or 0) >= PASS_MARK and not has_high_flag(ev)
 
 
 def learner_path(db: Session, user_id: int) -> dict[str, Any]:
+    """Return a learner's roleplay path: each level's scenarios, their status and what is unlocked.
+
+    A level opens only when every scenario in the level below has been passed.
+    """
     if db.query(RoleplayScenario).count() == 0:
         seed_scenarios(db)
     scenarios = sorted(db.query(RoleplayScenario).all(), key=lambda s: (LEVELS.index(level_of(s)), s.id))
@@ -192,6 +204,7 @@ def scenario_unlocked(db: Session, user_id: int, scenario: Any) -> Optional[str]
 
 
 class AssignRoleplay(BaseModel):
+    """Request body for assigning roleplay scenarios to learners, a team or a channel."""
     scenario_ids: list[int] = Field(..., min_length=1, max_length=50)
     user_ids: list[int] = Field(default_factory=list, max_length=2000)
     team_id: Optional[int] = None
@@ -278,6 +291,7 @@ async def assign_roleplay(payload: AssignRoleplay, request: Request, db: Session
 
 @router.delete("/assignments/{assignment_id}")
 def unassign_roleplay(assignment_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Remove a roleplay assignment."""
     a = db.get(RoleplayAssignment, assignment_id)
     if not a:
         raise HTTPException(status_code=404, detail="Assignment not found")
@@ -288,6 +302,7 @@ def unassign_roleplay(assignment_id: int, db: Session = Depends(get_db)) -> dict
 
 @router.get("/health")
 async def roleplay_health() -> dict[str, Any]:
+    """Health of the roleplay engine: the AI model and how many document chunks are indexed."""
     provider = get_llm_provider()
     check = await provider.health_check()
     rag = get_rag_service()
@@ -303,6 +318,7 @@ async def roleplay_health() -> dict[str, Any]:
 @router.get("/scenarios")
 def list_scenarios(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     # Seed default scenarios if empty
+    """List the roleplay scenarios, adding the default ones if there are none."""
     if db.query(RoleplayScenario).count() == 0:
         seed_scenarios(db)
 
@@ -334,6 +350,7 @@ def list_scenarios(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
 
 @router.get("/scenarios/{scenario_id}")
 def get_scenario(scenario_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Return one roleplay scenario (404 if not found)."""
     s = db.get(RoleplayScenario, scenario_id)
     if not s:
         raise HTTPException(status_code=404, detail="Scenario not found")
@@ -361,6 +378,10 @@ def get_scenario(scenario_id: int, db: Session = Depends(get_db)) -> dict[str, A
 
 @router.post("/sessions")
 def start_session(payload: StartSessionRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Start a roleplay session on a scenario.
+
+    Learners start their own sessions, and only on unlocked scenarios; admins may start one for a learner.
+    """
     scenario = db.get(RoleplayScenario, payload.scenario_id)
     if not scenario:
         raise HTTPException(status_code=404, detail="Scenario not found")
@@ -421,6 +442,8 @@ def start_session(payload: StartSessionRequest, request: Request, db: Session = 
 
 @router.post("/sessions/{session_id}/message")
 async def send_message(session_id: int, payload: SendMessageRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    #SAM
+    """Save the trainee's line and return the simulated customer's reply."""
     session = db.get(RoleplaySession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -476,6 +499,7 @@ async def send_message(session_id: int, payload: SendMessageRequest, db: Session
 
 @router.post("/sessions/{session_id}/end")
 async def end_session(session_id: int, payload: EndSessionRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """End a roleplay session, score it and save the evaluation."""
     session = db.get(RoleplaySession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -602,6 +626,7 @@ def abandon_session(session_id: int, payload: EndSessionRequest, request: Reques
 
 
 def is_evaluation_reliable(ev: RoleplayEvaluation) -> bool:
+    """False for evaluations produced by an old buggy fallback, which should not be shown as real scores."""
     if not ev:
         return False
     # Check if session was produced under buggy fallback repeating "Completed evaluation across standardized metrics."
@@ -615,6 +640,7 @@ def is_evaluation_reliable(ev: RoleplayEvaluation) -> bool:
 
 @router.get("/sessions/{session_id}/report")
 def get_report(session_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Return the evaluation report and transcript of a finished session."""
     session = db.get(RoleplaySession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -663,6 +689,7 @@ def get_report(session_id: int, db: Session = Depends(get_db)) -> dict[str, Any]
 
 @router.get("/attempts")
 def list_attempts(request: Request, user_id: Optional[int] = None, scenario_id: Optional[int] = None, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    """List a learner's finished roleplay sessions, optionally for one scenario."""
     uid = user_id
     if not uid:
         u = getattr(request.state, "user", None)
@@ -700,6 +727,7 @@ def list_attempts(request: Request, user_id: Optional[int] = None, scenario_id: 
 
 @router.get("/documents")
 def list_documents() -> list[dict[str, Any]]:
+    """List the documents indexed for roleplay, with their chunk counts."""
     rag = get_rag_service()
     doc_summary: dict[str, int] = {}
     for c in rag.chunks:
@@ -713,6 +741,7 @@ def list_documents() -> list[dict[str, Any]]:
 
 @router.post("/documents/ingest")
 async def ingest_document(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Upload a PDF and add it to the roleplay document index."""
     safe_filename = Path(file.filename).name
     if not safe_filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF documents are supported for RAG ingestion.")

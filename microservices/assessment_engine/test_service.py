@@ -50,6 +50,7 @@ Q_SCN = {"qid": "x2", "type": "Scenario", "question_type": "Scenario", "prompt":
 
 @pytest.fixture(scope="module")
 def ctx():
+    """Start assessment-engine with core-auth and the monolith on temporary databases."""
     settings.llm_enabled = False
     use_temp_databases(TMP, TMP / "training.db")
     recorder = skills.transport = SkillRefreshRecorder()
@@ -73,6 +74,7 @@ def ctx():
 
 
 def compose(ctx, **overrides):
+    """Create a test as the admin and return it."""
     body = {"title": "Engine test", "qids": ["x1", "x2"], "questions": [Q_MCQ, Q_SCN],
             "assigned_users": [ctx["learner_id"]], "pass_percent": 50, **overrides}
     res = ctx["c"].post("/tests", headers=ctx["admin"], json=body)
@@ -81,6 +83,7 @@ def compose(ctx, **overrides):
 
 
 def attempts(user_id: int, assessment_id: int) -> list:
+    """Return a learner's attempts at a test, read from the database."""
     db = engine_db()
     try:
         return db.query(Attempt).filter(Attempt.user_id == user_id, Attempt.assessment_id == assessment_id).all()
@@ -89,6 +92,7 @@ def attempts(user_id: int, assessment_id: int) -> list:
 
 
 def test_identity_is_required(ctx):
+    """Requests need the caller's identity, and composing needs an admin."""
     c = ctx["c"]
     assert c.get("/health").status_code == 200
     assert c.post("/tests", json={}).status_code == 401
@@ -96,6 +100,7 @@ def test_identity_is_required(ctx):
 
 
 def test_compose_and_assign(ctx):
+    """Tests are created with the right marks and policy, and can be assigned."""
     test = compose(ctx)
     assert test["channel"] == "Global" and json.loads(test["user_ids"]) == [ctx["learner_id"]]
     assert test["max_marks"] == 3 and test["policy_id"] == 6 and test["created_at"].endswith("Z")
@@ -110,6 +115,7 @@ def test_compose_and_assign(ctx):
 
 
 def test_learner_paper_has_no_answers_and_is_checked(ctx):
+    """Learner papers have no answers, and only assigned learners get them."""
     c = ctx["c"]
     test = compose(ctx)
     paper = c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"]).json()
@@ -129,6 +135,7 @@ def test_learner_paper_has_no_answers_and_is_checked(ctx):
 
 
 def test_submit_grades_binds_identity_and_trusts_server_records(ctx):
+    """Submitting grades as the caller and uses the server's proctoring records."""
     c = ctx["c"]
     test = compose(ctx)
     c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])
@@ -194,6 +201,7 @@ def test_reopening_the_paper_does_not_reset_the_record(ctx):
 
 
 def test_server_flags_overtime_and_answers_without_a_paper(ctx):
+    """Late submissions and answers without an issued paper are flagged."""
     c = ctx["c"]
     age_history(ctx["learner_id"])
     test = compose(ctx, title="Overtime check", duration_minutes=1)
@@ -224,6 +232,7 @@ def test_server_flags_overtime_and_answers_without_a_paper(ctx):
 
 
 def test_own_database_with_a_one_time_legacy_import(ctx):
+    """Legacy tests are copied from training.db once, keeping their ids."""
     db = engine_db()
     try:
         legacy_ids = {a.id for a in db.query(Assessment).all()} & {3, 4, 5}
@@ -237,6 +246,7 @@ def test_own_database_with_a_one_time_legacy_import(ctx):
 
 
 def _count(model) -> int:
+    """Number of rows of a model in the engine's database."""
     db = engine_db()
     try:
         return db.query(model).count()
@@ -245,6 +255,7 @@ def _count(model) -> int:
 
 
 def test_skill_averages_and_cheat_count_reach_core_auth(ctx):
+    """Skill averages and cheat counts are sent to core-auth."""
     db = auth_db()
     try:
         before = db.get(User, ctx["learner_id"]).cheat_count or 0
@@ -269,6 +280,7 @@ def test_graded_export_rebuilds_the_paper_the_learner_sat(ctx):
 
 
 def test_admin_management_routes(ctx):
+    """Approve, window, question review and delete work for admins."""
     c, h = ctx["c"], ctx["admin"]
     test = compose(ctx)
     assert c.post(f"/assessments/{test['id']}/approve", headers=h).json() == {"ok": True}
@@ -306,6 +318,7 @@ LEGACY_SHORT = {"prompt": "Explain this brochure point to a customer in simple l
     (Q_SCN, "The concealed thing", False),                          # "cancel" is not inside "concealed" any more
 ])
 def test_written_answers_need_an_explanation_not_keywords(question, answer, passes):
+    """Written answers pass only with an explanation, not a list of keywords."""
     score, note = written_score(question, answer)
     assert (score >= 0.6) is passes, (score, note)
     assert is_answer_wrong(question, answer) is not passes
@@ -314,6 +327,7 @@ def test_written_answers_need_an_explanation_not_keywords(question, answer, pass
 
 
 def test_graded_export_explains_written_marks(ctx):
+    """The attempt export explains how written answers were marked."""
     c = ctx["c"]
     test = compose(ctx, title="Stuffing check")
     c.get(f"/assessments/{test['id']}/paper", headers=ctx["learner"])

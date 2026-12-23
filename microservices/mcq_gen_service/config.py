@@ -1,3 +1,4 @@
+"""Configuration for mcq-gen-service (port 8003). Variables use the MCQ_ prefix."""
 from pathlib import Path
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -9,6 +10,7 @@ SERVICE_DIR = Path(__file__).resolve().parent
 class Settings(BaseSettings):
     # MCQ_* variables configure this service; the Ollama settings also accept the
     # monolith's TRAINING_* names so one .env serves both.
+    """Settings for this service, read from environment variables and the shared .env file at the project root."""
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_prefix="MCQ_", extra="ignore")
 
     service_name: str = "mcq-gen-service"
@@ -48,6 +50,7 @@ class Settings(BaseSettings):
     passage_chars: int = 1800
 
     def init_dirs(self):
+        """Create the folders this service writes to, if they do not exist yet."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
 

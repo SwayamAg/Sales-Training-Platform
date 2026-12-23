@@ -17,6 +17,7 @@ from .config import ROOT_DIR, get_settings
 
 
 def _load_secret() -> str:
+    """Return the token signing secret: from settings, else .auth_secret, else a new one saved there."""
     configured = get_settings().auth_secret
     if configured:
         return configured
@@ -55,6 +56,7 @@ SALES_ROUTES = [
 
 
 def create_token(user: Any) -> str:
+    """Create a signed login token for a user (old monolith format: id, role and an HMAC)."""
     user_id = getattr(user, "id", user)
     user_role = getattr(user, "role", "sales")
     payload = f"{user_id}:{user_role}"
@@ -63,6 +65,7 @@ def create_token(user: Any) -> str:
 
 
 def verify_token(token: str) -> tuple[int, str] | None:
+    """Check a token's signature and return (user id, role), or None if it is invalid."""
     try:
         decoded = base64.urlsafe_b64decode(token.encode()).decode()
         payload, signature = decoded.rsplit(":", 1)
@@ -76,6 +79,7 @@ def verify_token(token: str) -> tuple[int, str] | None:
 
 
 def _sales_may_call(method: str, path: str, user_id: int) -> bool:
+    """True when a learner is allowed to call this method and path."""
     for allowed_method, pattern in SALES_ROUTES:
         if method == allowed_method and re.fullmatch(pattern.replace("{uid}", str(user_id)), path):
             return True
@@ -83,6 +87,7 @@ def _sales_may_call(method: str, path: str, user_id: int) -> bool:
 
 
 def _deny(status: int, detail: str) -> JSONResponse:
+    """A JSON error response with the given status."""
     return JSONResponse(status_code=status, content={"detail": detail})
 
 

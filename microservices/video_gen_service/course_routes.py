@@ -14,10 +14,12 @@ router = APIRouter()
 
 
 def _engine(request: Request) -> CourseEngine:
+    """The app's course engine."""
     return request.app.state.courses
 
 
 def video_summary(v: dict) -> dict:
+    """A video script's summary for listings: where it sits in the course, its status and latest review."""
     last = (v.get("review") or [None])[-1] or {}
     plan_entry = v.get("plan_entry") or {}
     vtype = v.get("video_type") or plan_entry.get("video_type", "regular")
@@ -33,12 +35,14 @@ def video_summary(v: dict) -> dict:
 
 
 def course_view(engine: CourseEngine, course: dict) -> dict:
+    """A course with its video summaries, as the API returns it."""
     keys = ("id", "document_id", "policy_id", "title", "status", "engine", "request", "plan", "review", "warnings", "error",
             "replans", "created_at", "updated_at")
     return {**{k: course[k] for k in keys}, "videos": [video_summary(v) for v in engine.store.videos(course["id"])]}
 
 
 @router.post("/courses", status_code=status.HTTP_202_ACCEPTED)
+#SAM
 async def create_course(payload: CourseRequest, request: Request):
     """Plan a course for the document and script every video. Returns at once; poll the status_url."""
     engine = _engine(request)
@@ -50,6 +54,7 @@ async def create_course(payload: CourseRequest, request: Request):
 @router.get("/courses")
 async def list_courses(request: Request, policy_id: Optional[int] = None, document_id: Optional[str] = None,
                        limit: int = Query(20, ge=1, le=200)):
+    """List courses, newest first, optionally by policy or document."""
     engine = _engine(request)
     return [course_view(engine, c) for c in engine.store.courses(policy_id, document_id, limit)]
 

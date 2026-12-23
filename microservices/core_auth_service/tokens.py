@@ -17,10 +17,12 @@ ISSUER = "core-auth-service"
 
 def _key() -> bytes:
     # derived, so the signing key differs from the internal service token made from the same secret
+    """The JWT signing key, derived from the shared secret."""
     return hmac.new(settings.secret().encode(), b"jwt-signing-key", hashlib.sha256).digest()
 
 
 def issue(user) -> str:
+    """Issue a signed login token (JWT) for a user, valid for token_hours."""
     now = datetime.now(timezone.utc)
     claims = {"sub": str(user.id), "role": user.role, "channel": user.channel or "", "ver": user.token_version or 0,
               "iss": ISSUER, "iat": now, "exp": now + timedelta(hours=settings.token_hours), "jti": uuid.uuid4().hex}
@@ -28,6 +30,7 @@ def issue(user) -> str:
 
 
 def decode(token: str) -> Optional[Dict[str, Any]]:
+    """Check a token's signature, issuer and expiry and return its claims, or None."""
     try:
         return jwt.decode(token, _key(), algorithms=["HS256"], issuer=ISSUER,
                           options={"require": ["exp", "iat", "sub", "ver"]})

@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def _owner_dbs():
+    """The database file of each service that took over tables from training.db."""
     from microservices.assessment_engine.config import settings as engine
     from microservices.core_auth_service.config import settings as auth
     from microservices.roleplay_service.config import settings as roleplay
@@ -47,10 +48,12 @@ PLAN = {
 
 
 def _count(con: sqlite3.Connection, table: str, where: str = None) -> int:
+    """Number of rows in a table, optionally filtered."""
     return con.execute(f'SELECT COUNT(*) FROM "{table}"' + (f" WHERE {where}" if where else "")).fetchone()[0]
 
 
 def _has_table(con: sqlite3.Connection, table: str) -> bool:
+    """True when the database has this table."""
     return con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone() is not None
 
 
@@ -95,6 +98,7 @@ def check(legacy: Path, owners: dict) -> tuple:
 
 
 def apply(legacy: Path, tables: list) -> Path:
+    """Back up training.db, then drop the given tables. Returns the backup path."""
     backup = legacy.with_name(f"{legacy.name}.bak-{datetime.now():%Y%m%d-%H%M%S}")
     src = sqlite3.connect(str(legacy), timeout=30)
     try:
@@ -110,6 +114,7 @@ def apply(legacy: Path, tables: list) -> Path:
 
 
 def main(argv=None) -> int:
+    """Report which legacy tables can be dropped; with --apply, back up and drop them."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--db", type=Path, default=ROOT / "training.db")
     parser.add_argument("--apply", action="store_true", help="back up training.db, then drop the tables")

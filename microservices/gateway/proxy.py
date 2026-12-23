@@ -12,6 +12,11 @@ STRIPPED_REQUEST = HOP_BY_HOP | {"x-internal-token", "x-user-id", "x-user-role",
 
 async def forward(request: Request, client: httpx.AsyncClient, path: str = None,
                   identity_headers: dict = None) -> StreamingResponse:
+    """Relay the request to an upstream service and stream its response back unchanged.
+
+    When identity_headers is given, the user's token is replaced by the verified X-User-* headers.
+    Answers 502 when the upstream cannot be reached.
+    """
     headers = {k: v for k, v in request.headers.items() if k.lower() not in STRIPPED_REQUEST}
     if identity_headers:  # the service gets the verified identity instead of the user's token
         headers.pop("authorization", None)

@@ -29,6 +29,7 @@ class ResultsUnavailable(Exception):
 
 
 async def assessment_attempts() -> List[dict]:
+    """Every test attempt, from assessment-engine (raises ResultsUnavailable if it fails)."""
     try:
         async with httpx.AsyncClient(base_url=settings.assessment_service_url, timeout=settings.monolith_timeout * 3,
                                      transport=assessment_transport) as client:
@@ -41,6 +42,7 @@ async def assessment_attempts() -> List[dict]:
 
 
 async def scenario_calls() -> List[dict]:
+    """Scored scenario roleplay calls, from the monolith (raises ResultsUnavailable if it fails)."""
     try:
         return (await monolith.client().call("GET", "/api/internal/roleplay/calls")).json()
     except Exception as exc:
@@ -69,6 +71,7 @@ def lead_calls(db: Session) -> List[dict]:
 
 
 async def learners() -> List[dict]:
+    """Every active learner, from core-auth-service (raises ResultsUnavailable if it fails)."""
     try:
         users = await monolith.auth().users()
     except Exception as exc:
@@ -77,6 +80,7 @@ async def learners() -> List[dict]:
 
 
 async def profiles(db: Session, user_ids: Optional[List[int]] = None) -> List[Profile]:
+    """Build a performance profile for each learner (or the given ones) from their tests and calls."""
     people, attempts, calls = await asyncio.gather(learners(), assessment_attempts(), scenario_calls())
     calls = calls + lead_calls(db)
     out = []

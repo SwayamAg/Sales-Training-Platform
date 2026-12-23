@@ -226,6 +226,7 @@ def seed_scenarios(db: Session) -> None:
 
 
 def lakh_text(value: int) -> str:
+    """Format rupees as 'Rs X Lakh', or 'Rs X Crore' from one crore up (with the rupee sign)."""
     value = int(value or 0)
     return f"₹{value / 10000000:.1f} Crore".replace(".0 Crore", " Crore") if value >= 10000000 else f"₹{round(value / 100000)} Lakh"
 
@@ -233,12 +234,14 @@ def lakh_text(value: int) -> str:
 # ─── CUSTOMER SIMULATION PROMPT ───────────────────────────────────────────────
 
 def build_customer_system_prompt(scenario: Any) -> str:
+    """Build the system prompt that makes the model play the scenario's customer."""
     if isinstance(scenario, dict):
         d = scenario
     else:
         d = vars(scenario) if hasattr(scenario, "__dict__") else {}
 
     def _val(k, default=""):
+        """Read a field from the scenario, whether it is a dict or a model object."""
         if isinstance(scenario, dict):
             return scenario.get(k, default)
         return getattr(scenario, k, d.get(k, default))
@@ -294,7 +297,9 @@ def build_customer_system_prompt(scenario: Any) -> str:
 # ─── AI SIMULATION ENGINE ─────────────────────────────────────────────────────
 
 class RoleplayEngine:
+    """Plays the customer in roleplay calls and scores finished calls, using the local model and the document index."""
     def __init__(self) -> None:
+        """Get the shared model provider and document index."""
         self.provider = get_llm_provider()
         self.rag = get_rag_service()
 
@@ -304,6 +309,7 @@ class RoleplayEngine:
         history: list[dict[str, str]],
         brochure: Optional[dict[str, Any]] = None,
     ) -> str:
+        #SAM
         """Simulate next customer line using bounded conversation history.
 
         brochure: roleplay-service's notes on the agent's last line ({'notes', 'challenge'}); the customer
@@ -343,6 +349,9 @@ class RoleplayEngine:
             return self._fallback_reply(scenario, history, brochure)
 
     def _fallback_reply(self, scenario: Any, history: list[dict[str, str]], brochure: dict[str, Any]) -> str:
+        """A customer reply without the model: challenge a wrong claim if the brochure check found one,
+        otherwise a rule-based reply.
+        """
         challenge = brochure.get("challenge")
         if challenge:
             return (f"Wait, that's not what I understood. You said \"{challenge['quote'][:80]}\" — but from what I read, "
@@ -1303,6 +1312,7 @@ _roleplay_engine: Optional[RoleplayEngine] = None
 
 
 def get_roleplay_engine() -> RoleplayEngine:
+    """Return the shared RoleplayEngine, creating it the first time."""
     global _roleplay_engine
     if _roleplay_engine is None:
         _roleplay_engine = RoleplayEngine()

@@ -1,3 +1,7 @@
+"""video-gen-service (port 8004): writes lesson scripts from documents and renders them into videos.
+
+Only other services call it, with the service token.
+"""
 import re
 from contextlib import asynccontextmanager
 from typing import List, Literal, Optional
@@ -38,15 +42,18 @@ pdf_transport = None
 
 
 def _store() -> JobStore:
+    """The render job store."""
     return JobStore(settings.db_path)
 
 
 def _pdf() -> PdfServiceClient:
+    """A client for pdf-service."""
     return PdfServiceClient(settings.pdf_service_url, settings.pdf_service_timeout, pdf_transport)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Start the render worker and resume unfinished courses; stop both on shutdown."""
     store = _store()
     store.init()
     app.state.worker = RenderWorker(store, settings)
@@ -74,12 +81,14 @@ app.include_router(course_router)
 
 
 def _accepted(job: dict, reused: bool = False) -> RenderAccepted:
+    """The answer to a render request for this job."""
     return RenderAccepted(job_id=job["id"], status=job["status"], status_url=f"/jobs/{job['id']}",
                           output_name=job["output_name"], video_url=f"/videos/{job['output_name']}",
                           reused_existing_job=reused)
 
 
 def _enqueue(request: Request, package: dict, asset_id: Optional[int], output_name: Optional[str]) -> RenderAccepted:
+    """Queue a render, or return the job already rendering the same file."""
     name = output_name or (legacy_output_name(asset_id) if asset_id is not None else None)
     store = _store()
     existing = store.active_for_output(name) if name else None
@@ -117,7 +126,7 @@ async def render_video(payload: RenderRequest, request: Request):
 
 
 @app.post("/videos/render-script", response_model=RenderAccepted, status_code=status.HTTP_202_ACCEPTED)
-async def render_script_video(payload: RenderScriptRequest, request: Request):
+async def render_script_video(payload: RenderScriptRequest, request: Request): #SAM
     """Queue a script's video.json for the vector animation engine. Returns at once; poll the status_url."""
     problems = [i for i in validate(payload.video_spec, _audio_stub(payload.video_spec)) if i["severity"] == "blocker"
                 and i["rule"] in ("schema", "timeline", "animation", "catalogue")]
@@ -146,11 +155,12 @@ def _audio_stub(spec: dict) -> dict:
 @app.get("/jobs", response_model=List[Job])
 async def list_jobs(status_: Optional[Literal["queued", "running", "succeeded", "failed", "cancelled"]] = Query(None, alias="status"),
                     asset_id: Optional[int] = None, limit: int = Query(50, ge=1, le=500)):
+    """List render jobs, optionally by status or asset."""
     return _store().list(status_, asset_id, limit)
 
 
 @app.get("/jobs/{job_id}", response_model=Job)
-async def get_job(job_id: str):
+async def get_job(job_id: str): #SAM
     """Render status and progress; the result carries the video URL, duration and narration report."""
     job = _store().get(job_id)
     if not job:
@@ -160,6 +170,7 @@ async def get_job(job_id: str):
 
 @app.post("/jobs/{job_id}/cancel", response_model=Job)
 async def cancel_job(job_id: str):
+    """Stop a queued or running render (404 if unknown, 409 if it has already ended)."""
     store = _store()
     job = store.get(job_id)
     if not job:
@@ -170,7 +181,7 @@ async def cancel_job(job_id: str):
 
 
 @app.get("/videos/{name}")
-async def get_video(name: str):
+async def get_video(name: str): #SAM
     """Stream a rendered MP4 (the gateway maps the monolith's /generated/* here)."""
     path = next((d / name for d in settings.media_dirs if (d / name).is_file()), None) if VIDEO_NAME.match(name) else None
     if path is None:

@@ -16,6 +16,10 @@ transport: Optional[httpx.AsyncBaseTransport] = None
 
 
 async def refresh(analytics_url: str, user_id: int, who: Caller) -> None:
+    """Ask analytics-service to recompute a user's skill scores.
+
+    Failures are only logged, so a grading request never fails because of it.
+    """
     headers = {"X-User-ID": str(who.id), "X-User-Role": who.role, "X-User-Channel": who.channel or ""}
     try:
         async with httpx.AsyncClient(base_url=analytics_url, timeout=30, transport=transport) as client:

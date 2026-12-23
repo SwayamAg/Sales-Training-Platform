@@ -6,6 +6,7 @@ from .upstreams import Upstreams
 
 
 class Context:
+    """Objects created at startup and shared by the gateway's routes (upstream clients, link store)."""
     ups: Optional[Upstreams] = None
     links: Optional[Links] = None
 

@@ -24,6 +24,7 @@ EDITABLE = {"prompt", "options", "answer", "correct_index", "rubric", "ideal_ans
 
 @contextmanager
 def _connect() -> Iterator[sqlite3.Connection]:
+    """Open a connection, commit when the block succeeds, and always close it."""
     conn = sqlite3.connect(str(settings.db_path))
     conn.row_factory = sqlite3.Row
     try:
@@ -78,10 +79,12 @@ init_db()
 
 
 def _now() -> str:
+    """Current UTC time as an ISO string ending in Z."""
     return datetime.utcnow().isoformat(timespec="seconds") + "Z"
 
 
 def _row(row: sqlite3.Row) -> Dict[str, Any]:
+    """Turn a question row into a dict, parsing its JSON columns."""
     d = dict(row)
     for column in JSON_COLUMNS:
         d[column] = json.loads(d[column] or "[]")
@@ -97,8 +100,10 @@ def _lookup_clause(ids: Iterable[str]) -> Tuple[str, List[str]]:
 
 
 class QuestionStorage:
+    """Reads and writes questions in mcq_service.db."""
     @staticmethod
     def insert_many(questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Save new questions, giving each an id and a duplicate fingerprint, and return them."""
         now = _now()
         rows = []
         for q in questions:
@@ -118,11 +123,13 @@ class QuestionStorage:
 
     @staticmethod
     def get(question_id: str) -> Optional[Dict[str, Any]]:
+        """Return one question by id (or old question id), or None."""
         found = QuestionStorage.get_many([question_id])
         return found[0] if found else None
 
     @staticmethod
     def get_many(ids: List[str]) -> List[Dict[str, Any]]:
+        """Return the questions with these ids (or old question ids), in the order asked."""
         if not ids:
             return []
         clause, params = _lookup_clause(ids)
@@ -138,6 +145,7 @@ class QuestionStorage:
 
     @staticmethod
     def list(filters: Dict[str, Any], limit: int = 50, offset: int = 0) -> Tuple[int, List[Dict[str, Any]]]:
+        """Return the total and one page of questions matching the filters."""
         where, params = [], []
         for column in ("status", "channel", "document_id", "policy_id", "question_type", "difficulty", "topic", "source"):
             if filters.get(column) is not None:
@@ -156,6 +164,7 @@ class QuestionStorage:
 
     @staticmethod
     def update(question_id: str, changes: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Change a question's editable fields and return it, or None if not found."""
         current = QuestionStorage.get(question_id)
         if not current:
             return None
@@ -173,6 +182,7 @@ class QuestionStorage:
 
     @staticmethod
     def bulk_update(ids: List[str], status: Optional[str], channel: Optional[str]) -> int:
+        """Set the status and/or channel of several questions; returns how many changed."""
         sets = {k: v for k, v in (("status", status), ("channel", channel)) if v is not None}
         sets["updated_at"] = _now()
         clause, params = _lookup_clause(ids)
@@ -183,23 +193,27 @@ class QuestionStorage:
 
     @staticmethod
     def delete_many(ids: List[str]) -> int:
+        """Delete questions by id; returns how many were deleted."""
         clause, params = _lookup_clause(ids)
         with _connect() as conn:
             return conn.execute(f"DELETE FROM questions WHERE {clause}", params).rowcount
 
     @staticmethod
     def fingerprints_for_document(document_id: str) -> Set[str]:
+        """The duplicate fingerprints of a document's questions."""
         with _connect() as conn:
             rows = conn.execute("SELECT fingerprint FROM questions WHERE document_id = ?", (document_id,)).fetchall()
         return {r[0] for r in rows}
 
     @staticmethod
     def existing_legacy_qids() -> Set[str]:
+        """The old question ids already imported."""
         with _connect() as conn:
             rows = conn.execute("SELECT legacy_qid FROM questions WHERE legacy_qid IS NOT NULL").fetchall()
         return {r[0] for r in rows}
 
     @staticmethod
     def count() -> int:
+        """The number of questions in the bank."""
         with _connect() as conn:
             return conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0]

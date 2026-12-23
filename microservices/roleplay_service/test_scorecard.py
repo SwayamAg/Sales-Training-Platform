@@ -98,6 +98,7 @@ JARGON = [
 
 
 def history(lines):
+    """Turn (role, text) pairs into a call transcript."""
     return [{"role": r, "content": t} for r, t in lines]
 
 
@@ -105,6 +106,7 @@ def history(lines):
 def local_brochure(monkeypatch):
     """pdf-service's search replaced by keyword ranking over the fixture passages; LLM off unless a test fakes it."""
     async def fake_search_many(document_id, queries, limit=3, mode=None):
+        """Fake pdf-service search over the local sample chunks."""
         return [{"mode": "keyword", "results": [{**c, "score": round(s, 3)} for s, c in rank_chunks(CHUNKS, q)[:limit] if s > 0]}
                 for q in queries]
     monkeypatch.setattr(claims, "search_many", fake_search_many)
@@ -114,10 +116,12 @@ def local_brochure(monkeypatch):
 
 
 def score(lines, use_llm=False):
+    """Score a call against the sample lead and brochure."""
     return asyncio.run(calls.score_call(LEAD, history(lines), GROUNDING))
 
 
 def test_fewer_than_100_learner_words_is_refused():
+    """A call with fewer than 100 learner words is not scored."""
     short = ACCURATE[:3]
     assert claims.learner_word_count(history(short)) < 100
     with pytest.raises(calls.CallTooShort):
@@ -130,6 +134,7 @@ def test_fewer_than_100_learner_words_is_refused():
 
 
 def test_accurate_empathetic_call_scores_high():
+    """An accurate, empathetic call scores high with no flags."""
     data = score(ACCURATE)
     card = data["scorecard"]
     assert card["compliance_flags"] == [], card["compliance_flags"]
@@ -148,6 +153,7 @@ def test_accurate_empathetic_call_scores_high():
 
 
 def test_oversold_call_is_flagged_and_capped():
+    """An oversold call gets compliance flags and capped scores."""
     card = score(OVERSOLD)["scorecard"]
     rule_ids = {f["rule_id"] for f in card["compliance_flags"]}
     assert {"IRDAI-MS-01", "IRDAI-MS-02"} <= rule_ids, rule_ids  # guaranteed returns, risk-free
@@ -165,6 +171,7 @@ def test_oversold_call_is_flagged_and_capped():
 
 
 def test_jargon_without_substance_scores_low_on_domain_knowledge():
+    """Jargon without facts scores low on domain knowledge."""
     card = score(JARGON)["scorecard"]
     assert card["domain_knowledge"]["score"] <= 3, card["domain_knowledge"]
     assert not any(c["specific"] for c in card["domain_knowledge"]["claims"])
@@ -172,7 +179,9 @@ def test_jargon_without_substance_scores_low_on_domain_knowledge():
 
 
 def test_offline_fallback_still_returns_a_full_scorecard(monkeypatch):
+    """With the model down, a full scorecard is still returned."""
     async def down(*args, **kwargs):
+        """Fake model call that is always unavailable."""
         raise llm.LLMUnavailable("connection refused")
     monkeypatch.setattr(settings, "llm_enabled", True)
     monkeypatch.setattr(llm, "complete", down)
@@ -186,6 +195,7 @@ def test_offline_fallback_still_returns_a_full_scorecard(monkeypatch):
 
 
 def test_no_brochure_still_scores_and_says_why():
+    """Without a brochure, the call is still scored and the reason given."""
     empty = Grounding(reason="No product is set for this lead.")
     card = asyncio.run(calls.score_call(LEAD, history(OVERSOLD), empty))["scorecard"]
     assert "No product is set" in card["domain_knowledge"]["reason"]
@@ -197,6 +207,7 @@ def fake_llm(responses):
     seen = []
 
     async def fake(cfg, system, prompt, temperature=0.3, json_mode=False, num_ctx=0):
+        """Fake model call that answers rubric and claim prompts with canned replies."""
         seen.append(prompt)
         if "<transcript>" in prompt:
             return json.dumps(responses["rubric"])
@@ -207,7 +218,9 @@ def fake_llm(responses):
 
 
 def test_ai_grader_quotes_and_labels_are_checked(monkeypatch):
+    """The model's quotes and labels are checked against what was actually said."""
     def judge(prompt):  # the model labels every sentence supported, quoting words that were never said
+        """A dishonest grader reply that quotes words never said."""
         n = prompt.count("SENTENCE ") // 2
         return {"claims": [{"sentence": i, "quote": "we give everyone free money", "claim": "x", "topic": "Premiums",
                             "label": "supported", "specific": True, "correct_fact": "x", "page": 99, "rule_ids": []}
@@ -237,12 +250,14 @@ def test_ai_grader_quotes_and_labels_are_checked(monkeypatch):
 
 
 def test_customer_pushes_back_on_a_contradicted_claim(monkeypatch):
+    """The customer questions a claim the brochure contradicts."""
     said = history(ACCURATE[:3]) + [{"role": "agent", "content": "Bonuses are guaranteed every year in this plan, so you get a fixed 8% return."}]
     reply, source = asyncio.run(calls.customer_reply(LEAD, said, GROUNDING))
     assert source == "offline" and ("brochure" in reply.lower() or "not what i understood" in reply.lower())
     prompts = []
 
     async def fake(cfg, system, prompt, temperature=0.3, json_mode=False, num_ctx=0):
+        """Fake model reply that pushes back."""
         prompts.append(prompt)
         return "Wait, the brochure says bonuses are not guaranteed. Which is it?"
     monkeypatch.setattr(settings, "llm_enabled", True)
@@ -252,6 +267,7 @@ def test_customer_pushes_back_on_a_contradicted_claim(monkeypatch):
 
 
 def test_irdai_rules_file_is_marked_for_review_and_well_formed():
+    """The IRDAI rules file is marked for admin review and well formed."""
     data = json.loads(claims.RULES_PATH.read_text(encoding="utf-8"))
     assert "ADMIN REVIEW" in data["status"].upper()
     ids = [r["id"] for r in data["rules"]]
@@ -264,11 +280,13 @@ def test_irdai_rules_file_is_marked_for_review_and_well_formed():
 
 
 def test_slow_hybrid_search_falls_back_to_keyword_for_the_rest_of_the_call(monkeypatch):
+    """If hybrid search times out, keyword search is used for the rest of the call."""
     import httpx
     from microservices.roleplay_service import policy_docs
     asked = []
 
     def handler(request):
+        """Fake pdf-service: hybrid search times out, keyword search answers."""
         mode = request.url.params["mode"]
         asked.append(mode)
         if mode == "hybrid":
@@ -282,6 +300,7 @@ def test_slow_hybrid_search_falls_back_to_keyword_for_the_rest_of_the_call(monke
 
 # ── Roleplay-section scenarios (Priya Sharma, ...): the monolith calls /internal/scenario/* ──────────────
 def scenario_call(lines):
+    """A monolith scenario call built from (role, text) pairs."""
     from microservices.roleplay_service.schemas import ScenarioCall
     as_trainee = [("trainee" if r == "agent" else "customer", t) for r, t in lines]
     return ScenarioCall(customer={"name": "Priya Sharma", "age": 32, "location": "Bengaluru", "category": "Term Life",
@@ -292,14 +311,17 @@ def scenario_call(lines):
 
 @pytest.fixture
 def scenario_brochure(monkeypatch):
+    """Make scenario calls use the sample brochure."""
     from microservices.roleplay_service import policy_docs
 
     async def brochure(db, policy_id):
+        """Return the sample brochure grounding."""
         return GROUNDING
     monkeypatch.setattr(policy_docs, "grounding_for_scenario", brochure)
 
 
 def test_scenario_calls_get_the_same_grounded_scorecard(scenario_brochure):
+    """Scenario calls get the same grounded scorecard as lead calls."""
     from microservices.roleplay_service import main
     good = asyncio.run(main.scenario_score(scenario_call(ACCURATE), db=None))["scorecard"]
     assert good["domain_knowledge"]["score"] >= 7 and not good["compliance_flags"]
@@ -309,6 +331,7 @@ def test_scenario_calls_get_the_same_grounded_scorecard(scenario_brochure):
 
 
 def test_a_short_scenario_call_is_refused(scenario_brochure):
+    """A too-short scenario call is refused."""
     from fastapi import HTTPException
     from microservices.roleplay_service import main
     with pytest.raises(HTTPException) as refused:
@@ -317,6 +340,7 @@ def test_a_short_scenario_call_is_refused(scenario_brochure):
 
 
 def test_the_scenario_customer_is_told_to_question_a_contradicted_claim(scenario_brochure):
+    """The scenario customer is told to question a contradicted claim."""
     from microservices.roleplay_service import main
     call = scenario_call([("agent", "This plan gives you guaranteed 12% returns every year, no risk at all.")])
     notes = asyncio.run(main.scenario_notes(call, db=None))
@@ -327,6 +351,7 @@ def test_the_scenario_customer_is_told_to_question_a_contradicted_claim(scenario
 def test_past_the_time_budget_every_step_is_graded_offline(monkeypatch):
     """The scorecard must answer inside the gateway's timeout: with no budget left the model is not called."""
     async def never(*args, **kwargs):
+        """Fake model call that fails the test if it is ever made."""
         raise AssertionError("the model was called after the budget ran out")
     monkeypatch.setattr(settings, "llm_enabled", True)
     monkeypatch.setattr(settings, "score_budget", 0.0)

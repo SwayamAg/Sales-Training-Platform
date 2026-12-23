@@ -16,6 +16,7 @@ DIFFICULTIES = {"easy": "Easy", "medium": "Medium", "hard": "Hard"}
 
 
 def _question_type(q: Dict[str, Any]) -> str:
+    """Work out an old question-bank question's type (TrueFalse, MCQ, Short Answer or Scenario)."""
     options = [str(o).strip().lower() for o in q.get("options") or []]
     if q.get("format") == "TrueFalse" or options == ["true", "false"]:
         return "TrueFalse"
@@ -26,6 +27,7 @@ def _question_type(q: Dict[str, Any]) -> str:
 
 
 def _convert(q: Dict[str, Any], policy_id: Optional[int], policy_title: Optional[str]) -> Dict[str, Any]:
+    """Turn an old question-bank question into this service's format."""
     qtype = _question_type(q)
     converted = normalize_question({
         "question_type": qtype,
@@ -51,6 +53,11 @@ def _convert(q: Dict[str, Any], policy_id: Optional[int], policy_title: Optional
 
 
 def import_legacy(db_path: Path, skip_placeholders: bool = True, dry_run: bool = False) -> Dict[str, Any]:
+    """Copy the question banks out of the monolith's training.db (opened read-only).
+
+    Placeholder questions can be skipped, and dry_run counts without saving.
+    Returns counts of what was scanned, imported and skipped.
+    """
     if not db_path.is_file():
         raise FileNotFoundError(f"Legacy database not found at {db_path}")
     conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)  # never write to the monolith DB

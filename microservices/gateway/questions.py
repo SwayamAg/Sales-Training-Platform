@@ -24,6 +24,7 @@ STATUS = {"approved": "Approved", "rejected": "Rejected"}
 
 
 class GenerateBatch(BaseModel):
+    """Request body for generating questions from a policy document for one or more channels."""
     policy_id: int
     channel: str = ""
     channels: List[str] = []  # one or more; each channel gets its own copy of every question (channel: one, older clients)
@@ -34,35 +35,42 @@ class GenerateBatch(BaseModel):
 
 
 class AddQuestion(BaseModel):
+    """Request body for adding one question written by hand."""
     policy_id: int
     channel: str
     question: Dict[str, Any]
 
 
 class ReviewItem(BaseModel):
+    """One question and the review status to give it."""
     qid: str
     review_status: str = "Approved"
 
 
 class Review(BaseModel):
+    """Request body for setting the review status of several questions."""
     items: List[ReviewItem]
 
 
 class BulkUpdate(BaseModel):
+    """Request body for changing the channel or review status of several questions."""
     qids: List[str]
     channel: Optional[str] = None
     review_status: Optional[str] = None
 
 
 class BulkDelete(BaseModel):
+    """Request body for deleting several questions."""
     qids: List[str]
 
 
 def _status(value: Optional[str]) -> Optional[str]:
+    """Map a UI review status to mcq-gen-service's status (unknown values become 'Needs Review')."""
     return STATUS.get(str(value).lower(), "Needs Review") if value else None
 
 
 def _native_type(q: Dict[str, Any]) -> str:
+    """Map a UI question to mcq-gen-service's question type (MCQ, TrueFalse, Short Answer or Scenario)."""
     if q.get("format") == "TrueFalse":
         return "TrueFalse"
     kind = str(q.get("question_type") or q.get("type") or "")
@@ -72,11 +80,13 @@ def _native_type(q: Dict[str, Any]) -> str:
 
 
 async def _legacy(ids: List[str]) -> Dict[str, Any]:
+    """Look up questions by id in the UI's (legacy) format."""
     response = await call(ctx.ups.mcq, "POST", "/questions/lookup", json={"ids": ids, "format": "legacy"})
     return response.json()
 
 
 async def _all_legacy_questions() -> List[Dict[str, Any]]:
+    """Return every question in the bank in the UI's format, fetched 500 at a time."""
     items, offset = [], 0
     while True:
         page = (await call(ctx.ups.mcq, "GET", "/questions", params={"format": "legacy", "limit": 500, "offset": offset})).json()
@@ -123,6 +133,7 @@ async def fill_question_banks(data: dict, is_admin: bool) -> None:
 # ── Question bank ────────────────────────────────────────────────────────────
 @router.get("/api/question-bank")
 async def question_bank(request: Request, policy_id: Optional[int] = None, channel: Optional[str] = None):
+    """List the question bank, optionally filtered by policy and channel (admins only)."""
     await require_admin(request)
     params = {"format": "legacy", "limit": 500}
     if policy_id is not None:
@@ -135,6 +146,10 @@ async def question_bank(request: Request, policy_id: Optional[int] = None, chann
 
 @router.post("/api/questions/generate-batch")
 async def generate_batch(payload: GenerateBatch, request: Request):
+    """Generate questions from a policy document (admins only).
+
+    The model writes them once, for the first channel; the other channels get copies.
+    """
     identity = await require_admin(request)
     channels = list(dict.fromkeys(c.strip() for c in (payload.channels or [payload.channel]) if c and c.strip()))
     if not channels:
@@ -161,6 +176,7 @@ async def generate_batch(payload: GenerateBatch, request: Request):
 
 @router.post("/api/questions/add")
 async def add_question(payload: AddQuestion, request: Request):
+    """Add one question written by an admin and return it in the UI's format."""
     identity = await require_admin(request)
     q = payload.question
     policy_id = payload.policy_id if payload.policy_id > 0 else None
@@ -179,6 +195,7 @@ async def add_question(payload: AddQuestion, request: Request):
 
 @router.put("/api/questions/{qid}")
 async def update_question(qid: str, request: Request):
+    """Change a question's fields (only the editable ones are passed on)."""
     await require_admin(request)
     changes = await request.json()
     native = {k: v for k, v in changes.items()
@@ -194,6 +211,7 @@ async def update_question(qid: str, request: Request):
 
 @router.post("/api/question-bank/review")
 async def review(payload: Review, request: Request):
+    """Set the review status of several questions, 500 per call to mcq-gen-service."""
     await require_admin(request)
     by_status: Dict[str, List[str]] = defaultdict(list)
     for item in payload.items:
@@ -208,6 +226,7 @@ async def review(payload: Review, request: Request):
 
 @router.post("/api/question-bank/bulk-update")
 async def bulk_update(payload: BulkUpdate, request: Request):
+    """Change the channel and/or review status of several questions."""
     await require_admin(request)
     if not (payload.channel or payload.review_status):
         raise HTTPException(status_code=400, detail="Nothing to update")
@@ -220,6 +239,7 @@ async def bulk_update(payload: BulkUpdate, request: Request):
 
 @router.post("/api/question-bank/delete-bulk")
 async def delete_bulk(payload: BulkDelete, request: Request):
+    """Delete several questions."""
     await require_admin(request)
     if not payload.qids:
         return {"ok": True, "deleted": 0}

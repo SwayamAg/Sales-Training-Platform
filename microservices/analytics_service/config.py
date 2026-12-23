@@ -1,3 +1,4 @@
+"""Configuration for analytics-service (port 8007). Variables use the ANALYTICS_ prefix."""
 from pathlib import Path
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -6,6 +7,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 class Settings(BaseSettings):
+    """Settings for this service, read from environment variables and the shared .env file at the project root."""
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_prefix="ANALYTICS_", extra="ignore")
 
     service_name: str = "analytics-service"

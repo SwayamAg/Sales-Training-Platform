@@ -17,12 +17,14 @@ service_meta = Table("service_meta", _meta, Column("key", String(80), primary_ke
 
 
 def already_done(engine: Engine, key: str) -> bool:
+    """True when the one-off step named key has already run on this database."""
     _meta.create_all(engine, checkfirst=True)
     with engine.connect() as conn:
         return conn.execute(select(service_meta.c.value).where(service_meta.c.key == key)).first() is not None
 
 
 def mark_done(engine: Engine, key: str, value: str) -> None:
+    """Record that the one-off step named key has run, with a note in value."""
     with engine.begin() as conn:
         conn.execute(insert(service_meta).values(key=key, value=value))
 

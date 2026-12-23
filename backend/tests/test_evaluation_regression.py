@@ -29,6 +29,7 @@ from backend.roleplay_routes import is_evaluation_reliable
 
 @pytest.fixture
 def sample_scenario():
+    """A sample customer scenario for the evaluation tests."""
     return {
         "id": 1,
         "title": "Young Tech Professional with Dependent Family",

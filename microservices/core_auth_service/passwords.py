@@ -12,19 +12,23 @@ LEGACY_PREFIX = "canara-training::"
 
 
 def _b64(raw: bytes) -> str:
+    """Base64-encode bytes as text."""
     return base64.b64encode(raw).decode("ascii")
 
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    """Derive a 32-byte scrypt hash of the password."""
     return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=32, maxmem=256 * n * r + 1024 * 1024)
 
 
 def hash_password(password: str, n: int, r: int, p: int) -> str:
+    """Hash a password with a random salt, stored as 'scrypt$n$r$p$salt$hash'."""
     salt = os.urandom(16)
     return f"scrypt${n}${r}${p}${_b64(salt)}${_b64(_scrypt(password, salt, n, r, p))}"
 
 
 def is_legacy(stored: str) -> bool:
+    """True for the monolith's old unsalted SHA-256 hashes (64 hex characters)."""
     return len(stored or "") == 64 and all(c in "0123456789abcdef" for c in stored)
 
 

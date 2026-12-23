@@ -16,16 +16,21 @@ class _ServiceToken(httpx.Auth):
     """Adds the service token to every request (pdf, mcq-gen and video-gen accept nothing else, SEC-13)."""
 
     def __init__(self, upstreams: "Upstreams"):
+        """Keep the Upstreams object that knows the token."""
         self.upstreams = upstreams
 
     def auth_flow(self, request: httpx.Request):
+        """Add the X-Internal-Token header to the request."""
         request.headers.update(self.upstreams.internal_headers())
         yield request
 
 
 class Upstreams:
+    """One HTTP client per upstream service, created at startup and shared by all routes."""
     def __init__(self):
+        """Create the clients; pdf, mcq and video clients sign every request with the service token."""
         def client(name: str, url: str, auth: Optional[httpx.Auth] = None) -> httpx.AsyncClient:
+            """Create a client for one service (tests can swap its transport)."""
             return httpx.AsyncClient(base_url=url, timeout=settings.upstream_timeout, transport=TRANSPORTS.get(name), auth=auth)
         self.auth = client("auth", settings.auth_url)
         self.monolith = client("monolith", settings.monolith_url)
@@ -38,6 +43,7 @@ class Upstreams:
         self._internal_token: Optional[str] = None
 
     async def aclose(self) -> None:
+        """Close every client."""
         for c in (self.auth, self.monolith, self.pdf, self.mcq, self.video, self.assessment, self.roleplay, self.analytics):
             await c.aclose()
 
@@ -55,6 +61,7 @@ class Upstreams:
 
 
 def detail_of(response: httpx.Response) -> str:
+    """Return a readable error message from a failed upstream response."""
     try:
         detail = response.json().get("detail")
     except ValueError:

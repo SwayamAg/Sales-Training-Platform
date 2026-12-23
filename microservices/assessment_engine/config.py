@@ -1,3 +1,4 @@
+"""Configuration for assessment-engine (port 8005). Variables use the ASSESSMENT_ prefix."""
 from pathlib import Path
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -7,6 +8,7 @@ SERVICE_DIR = Path(__file__).resolve().parent
 
 
 class Settings(BaseSettings):
+    """Settings for this service, read from environment variables and the shared .env file at the project root."""
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_prefix="ASSESSMENT_", extra="ignore")
 
     service_name: str = "assessment-engine"

@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 def _font(size: int):
+    """Return a TrueType font of the given size, or Pillow's default font if none is installed."""
     for name in ["arial.ttf", "segoeui.ttf", "calibri.ttf", "DejaVuSans.ttf"]:
         try:
             return ImageFont.truetype(name, size)
@@ -17,10 +18,12 @@ def _font(size: int):
 
 
 def _clean(text: str) -> str:
+    """Collapse whitespace and trim the text."""
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
 def _fit(text: str, limit: int) -> str:
+    """Shorten text to the limit, ending with ... if it was cut."""
     text = _clean(text)
     return text if len(text) <= limit else f"{text[:limit - 1]}..."
 
@@ -35,6 +38,8 @@ def pointers(text: str) -> List[str]:
 
 
 def draw_frame(path: Path, title: str, scene: dict, index: int, total: int) -> Path:
+    #SAM
+    """Draw one 1280x720 slide for a scene of a simple package and save it to path."""
     palette = scene.get("palette") or {}
     bg = palette.get("bg", "#071a33")
     accent = palette.get("accent", "#005ea8")

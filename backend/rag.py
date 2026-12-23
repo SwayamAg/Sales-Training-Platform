@@ -34,6 +34,7 @@ METADATA_FILE = INDEX_DIR / "chunks.json"
 
 @dataclass
 class DocumentChunk:
+    """A piece of a policy document, with where it came from."""
     chunk_id: str
     doc_name: str
     page_number: int
@@ -42,7 +43,11 @@ class DocumentChunk:
 
 
 class LocalRAGService:
+    """Searches the roleplay documents with embeddings (FAISS) or, without them, by keyword,
+    and checks trainee claims against them.
+    """
     def __init__(self) -> None:
+        """Set up an empty index; build_or_load_index() fills it."""
         self.settings = get_settings()
         self.index_dir = INDEX_DIR
         self.index_dir.mkdir(parents=True, exist_ok=True)
@@ -53,6 +58,7 @@ class LocalRAGService:
         self._is_initialized = False
 
     def _get_embedding_model(self) -> Any:
+        """Load the sentence-embedding model once. Falls back to keyword search if it cannot load."""
         if self._embedding_model is None:
             if os.environ.get("EMBEDDING_MODEL") == "":
                 self._embedding_model = "token_fallback"
@@ -499,6 +505,7 @@ _rag_service: Optional[LocalRAGService] = None
 
 
 def get_rag_service() -> LocalRAGService:
+    """Return the shared document index, building or loading it the first time."""
     global _rag_service
     if _rag_service is None:
         _rag_service = LocalRAGService()

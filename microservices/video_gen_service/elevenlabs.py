@@ -11,16 +11,18 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-API = "https://api.elevenlabs.io/v1"
+API = "https://api.elevenlabs.io/v1" #SAM
 KEY_NAMES = ("VIDEO_ELEVENLABS_API_KEY", "TRAINING_ELEVENLABS_API_KEY")
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
 class ElevenLabsError(Exception):
+    """Raised when ElevenLabs refuses or fails a request."""
     pass
 
 
 def current_key(env_file: Path) -> str:
+    """The ElevenLabs API key from the environment or the .env file, read fresh each time ('' if none)."""
     for name in KEY_NAMES:
         if os.environ.get(name, "").strip():
             return os.environ[name].strip()
@@ -35,6 +37,7 @@ def current_key(env_file: Path) -> str:
 
 
 def _explain(response: httpx.Response) -> str:
+    """A readable message from a failed ElevenLabs response."""
     try:
         detail = response.json().get("detail")
     except (ValueError, AttributeError):
@@ -50,6 +53,7 @@ def _explain(response: httpx.Response) -> str:
 
 
 def _request(method: str, url: str, key: str, timeout: float, attempts: int = 3, **kwargs) -> httpx.Response:
+    """Send a request to ElevenLabs, retrying network errors and rate limits; raises ElevenLabsError on failure."""
     last = ""
     for attempt in range(attempts):
         try:
@@ -79,6 +83,7 @@ def pick_voice(key: str, timeout: float = 20) -> Dict[str, str]:
         raise ElevenLabsError("The ElevenLabs account has no voices; set VIDEO_ELEVENLABS_VOICE_ID")
 
     def rank(v):
+        """Sort key that puts premade female Indian-accent voices first."""
         labels = {k: str(val).lower() for k, val in (v.get("labels") or {}).items()}
         return (labels.get("gender") != "female", "indian" not in labels.get("accent", ""), v.get("category") != "premade")
     best = sorted(voices, key=rank)[0]

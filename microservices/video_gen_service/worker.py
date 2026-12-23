@@ -14,8 +14,10 @@ from .renderer import render_options, run_render_job
 log = logging.getLogger(__name__)
 
 
-class RenderWorker:
+class RenderWorker: #SAM
+    """Runs queued render jobs in separate processes, so encoding never blocks the API."""
     def __init__(self, store: JobStore, settings: Settings):
+        """Keep the job store and settings; start() begins working."""
         self.store = store
         self.settings = settings
         self._wake = asyncio.Event()
@@ -26,12 +28,15 @@ class RenderWorker:
 
     @property
     def running(self) -> bool:
+        """True while the worker loop is running."""
         return self._task is not None and not self._task.done()
 
     def options(self) -> Dict[str, Any]:
+        """The render options passed to each job."""
         return render_options(self.settings)
 
     def start(self) -> None:
+        """Re-queue jobs cut off by the last shutdown and start the loop and process pool."""
         requeued = self.store.requeue_interrupted()
         if requeued:
             log.info("Re-queued %d render job(s) interrupted by the last shutdown", requeued)
@@ -39,9 +44,11 @@ class RenderWorker:
         self._task = asyncio.create_task(self._loop())
 
     def wake(self) -> None:
+        """Tell the loop a new job is waiting."""
         self._wake.set()
 
     async def stop(self) -> None:
+        """Stop taking jobs, give running renders a grace period, then shut the pool down."""
         self._stop.set()
         self._wake.set()
         if self._task:
@@ -53,6 +60,7 @@ class RenderWorker:
             self._pool.shutdown(wait=False, cancel_futures=True)
 
     async def _loop(self) -> None:
+        """Take queued jobs and run them, up to the configured number at once."""
         loop = asyncio.get_running_loop()
         in_flight = self._in_flight
         while not self._stop.is_set():
@@ -75,6 +83,7 @@ class RenderWorker:
             future.add_done_callback(lambda f, job_id=job["id"]: self._done(job_id, f, in_flight))
 
     def _done(self, job_id: str, future: asyncio.Future, in_flight: Set[asyncio.Future]) -> None:
+        """When a render process ends: mark the job failed if the process itself died, and look for more work."""
         in_flight.discard(future)
         if future.cancelled():
             return

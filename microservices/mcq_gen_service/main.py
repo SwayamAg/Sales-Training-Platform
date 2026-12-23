@@ -1,3 +1,7 @@
+"""mcq-gen-service (port 8003): generates questions from policy documents and keeps the question bank.
+
+Only other services call it, with the service token.
+"""
 from typing import Literal, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Query, status
@@ -41,10 +45,12 @@ require_service_token(app)
 
 
 def _not_found(question_id: str) -> HTTPException:
+    """The 404 error for an unknown question id."""
     return HTTPException(status_code=404, detail=f"Question '{question_id}' not found.")
 
 
 async def _load_document(document_id: str):
+    """Fetch a document and its chunks from pdf-service, passing on its errors."""
     try:
         return await fetch_document(document_id)
     except UpstreamError as exc:
@@ -179,6 +185,7 @@ async def bulk_update_questions(payload: BulkUpdateRequest):
 
 @app.post("/questions/delete-bulk")
 async def delete_questions_bulk(payload: BulkDeleteRequest):
+    """Delete several questions and return how many were deleted."""
     return {"ok": True, "deleted": QuestionStorage.delete_many(payload.ids)}
 
 
@@ -217,6 +224,7 @@ async def set_question_status(question_id: str, payload: StatusUpdate):
 
 @app.delete("/questions/{question_id}")
 async def delete_question(question_id: str):
+    """Delete one question (404 if not found)."""
     if not QuestionStorage.delete_many([question_id]):
         raise _not_found(question_id)
     return {"status": "deleted", "id": question_id}

@@ -25,6 +25,7 @@ MODES = ("hybrid", "keyword", "dense")
 
 
 class Embedder(Protocol):
+    """Interface for a model that turns text into normalised vectors."""
     name: str
     dim: int
 
@@ -33,12 +34,14 @@ class Embedder(Protocol):
 
 
 class Reranker(Protocol):
+    """Interface for a model that scores how well passages answer a query."""
     name: str
 
     def score(self, query: str, passages: List[str]) -> List[float]: ...  # higher is more relevant
 
 
 def _device() -> str:
+    """Return the device to run models on: the configured one, or CUDA when available, else CPU."""
     if settings.retrieval_device != "auto":
         return settings.retrieval_device
     import torch
@@ -49,6 +52,7 @@ class LocalEmbedder:
     """A sentence-transformers model on this machine (Qwen3-Embedding by default)."""
 
     def __init__(self, model_name: str, device: str):
+        """Load the model (half precision on GPU)."""
         import torch
         from sentence_transformers import SentenceTransformer
         kwargs = {"dtype": torch.float16} if device == "cuda" else {}
@@ -59,11 +63,13 @@ class LocalEmbedder:
         self._lock = threading.Lock()  # one batch on the GPU at a time
 
     def embed_documents(self, texts: List[str]) -> np.ndarray:
+        """Embed passages as normalised float32 vectors."""
         with self._lock:
             return self.model.encode(texts, batch_size=settings.embed_batch_size, normalize_embeddings=True,
                                      convert_to_numpy=True).astype(np.float32)
 
     def embed_query(self, text: str) -> np.ndarray:
+        """Embed a search query (with the model's query prompt, if it has one)."""
         with self._lock:
             return self.model.encode([text], prompt_name=self._query_prompt, normalize_embeddings=True,
                                      convert_to_numpy=True).astype(np.float32)[0]
@@ -73,6 +79,7 @@ class LocalReranker:
     """A sentence-transformers cross-encoder (bge-reranker-v2-m3 by default)."""
 
     def __init__(self, model_name: str, device: str):
+        """Load the model (half precision on GPU)."""
         import torch
         from sentence_transformers import CrossEncoder
         kwargs = {"dtype": torch.float16} if device == "cuda" else {}
@@ -81,6 +88,7 @@ class LocalReranker:
         self._lock = threading.Lock()
 
     def score(self, query: str, passages: List[str]) -> List[float]:
+        """Score each passage against the query; higher is more relevant."""
         with self._lock:
             return [float(s) for s in self.model.predict([(query, p) for p in passages], batch_size=8)]
 
@@ -89,6 +97,7 @@ class Backends:
     """Loads each model once, on first use or at start-up, and remembers why one could not load."""
 
     def __init__(self):
+        """Start with nothing loaded."""
         self._lock = threading.Lock()
         self._embedder: Optional[Embedder] = None
         self._reranker: Optional[Reranker] = None
@@ -103,11 +112,13 @@ class Backends:
             self.errors = {}
 
     def reset(self) -> None:
+        """Forget the loaded models and errors, so they load again on next use."""
         with self._lock:
             self._embedder = self._reranker = None
             self._tried, self.errors = set(), {}
 
     def _load(self, kind: str, model_name: str, factory) -> Any:
+        """Load a model the first time it is asked for; on failure, log it and return None from then on."""
         with self._lock:
             if kind not in self._tried and model_name:
                 self._tried.add(kind)
@@ -121,12 +132,15 @@ class Backends:
             return getattr(self, f"_{kind}")
 
     def embedder(self) -> Optional[Embedder]:
+        """The embedding model, or None if it is switched off or failed to load."""
         return self._load("embedder", settings.embedding_model, LocalEmbedder)
 
     def reranker(self) -> Optional[Reranker]:
+        """The reranking model, or None if it is switched off or failed to load."""
         return self._load("reranker", settings.reranker_model, LocalReranker)
 
     def status(self) -> Dict[str, Any]:
+        """Report the search mode (hybrid or keyword-only) and which models are loaded."""
         embedder, reranker = self._embedder, self._reranker
         dense = bool(embedder) or (bool(settings.embedding_model) and "embedder" not in self._tried)
         return {
@@ -146,6 +160,7 @@ backends = Backends()
 def preload() -> None:
     """Load the models in a background thread so the first search does not wait for them."""
     def run():
+        """Load both models."""
         backends.embedder()
         backends.reranker()
     threading.Thread(target=run, name="retrieval-preload", daemon=True).start()
@@ -183,6 +198,7 @@ def index_document(document_id: str) -> Dict[str, Any]:
 
 # ── Search ───────────────────────────────────────────────────────────────────
 def _terms(chunk: Dict[str, Any]) -> List[str]:
+    """The words of a chunk and its section path, for keyword search."""
     return tokenize(chunk["content"] + " " + " ".join(chunk.get("section_path") or [chunk.get("section_heading") or ""]))
 
 
@@ -206,6 +222,7 @@ def bm25(chunks: List[Dict[str, Any]], query: str, k1: float = 1.5, b: float = 0
 
 def _dense(chunks: List[Dict[str, Any]], query: str, embedder: Embedder,
            vectors: Dict[str, bytes]) -> List[Tuple[float, Dict[str, Any]]]:
+    """Rank chunks by cosine similarity between their stored vectors and the query."""
     indexed = [c for c in chunks if c["chunk_id"] in vectors]
     if not indexed:
         return []
@@ -216,6 +233,7 @@ def _dense(chunks: List[Dict[str, Any]], query: str, embedder: Embedder,
 
 
 def _fuse(*rankings: List[Tuple[float, Dict[str, Any]]]) -> List[Tuple[float, Dict[str, Any]]]:
+    """Combine several rankings with reciprocal rank fusion."""
     fused: Dict[str, float] = {}
     by_id: Dict[str, Dict[str, Any]] = {}
     for ranking in rankings:

@@ -1,3 +1,6 @@
+"""Check every example project JSON in examples/ against the engine's rules
+(version, project, scenes, elements and animations).
+"""
 import json
 import os
 import sys
@@ -5,6 +8,7 @@ import sys
 EXAMPLES_DIR = os.path.join(os.path.dirname(__file__), '..', 'examples')
 
 def validate_project_json(file_path):
+    """Check one example project file; raises AssertionError on the first problem."""
     with open(file_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
 
@@ -107,6 +111,7 @@ def validate_project_json(file_path):
     return len(scenes), total_duration
 
 def main():
+    """Validate every example and print a pass/fail summary."""
     print("=" * 70)
     print("  Vector Animation & Scene Engine — Automated Verification Suite")
     print("=" * 70)

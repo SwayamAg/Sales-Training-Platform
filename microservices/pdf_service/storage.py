@@ -1,3 +1,4 @@
+"""pdf-service's SQLite store (pdf_service.db): documents, chunks, structures and vectors."""
 import os
 import json
 import shutil
@@ -99,6 +100,7 @@ def resolve_file(relative_path: str) -> Path:
 
 
 def _chunk(row: sqlite3.Row) -> Dict[str, Any]:
+    """Turn a chunk row into a dict, parsing its section path."""
     chunk = dict(row)
     chunk["section_path"] = json.loads(chunk.get("section_path") or "[]")
     chunk["kind"] = chunk.get("kind") or "text"
@@ -106,6 +108,7 @@ def _chunk(row: sqlite3.Row) -> Dict[str, Any]:
 
 
 class DocumentStorage:
+    """Reads and writes documents, chunks, structures and embedding vectors."""
     @staticmethod
     def save_file_to_uploads(filename: str, content_bytes: bytes) -> tuple[str, Path, str]:
         """
@@ -128,6 +131,7 @@ class DocumentStorage:
     @staticmethod
     def store_document_metadata(meta: Dict[str, Any], chunks: List[Dict[str, Any]],
                                 structure: Optional[Dict[str, Any]] = None):
+        """Save a document's metadata, replacing its chunks and structure."""
         conn = sqlite3.connect(str(DB_FILE))
         cur = conn.cursor()
         cur.execute("""
@@ -187,6 +191,7 @@ class DocumentStorage:
 
     @staticmethod
     def get_document(document_id: str) -> Optional[Dict[str, Any]]:
+        """Return a document's metadata, or None."""
         conn = sqlite3.connect(str(DB_FILE))
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -201,6 +206,7 @@ class DocumentStorage:
 
     @staticmethod
     def list_documents() -> List[Dict[str, Any]]:
+        """List every document, newest first."""
         conn = sqlite3.connect(str(DB_FILE))
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -216,6 +222,7 @@ class DocumentStorage:
 
     @staticmethod
     def get_chunks(document_id: str, limit: int = 100, page: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Return a document's chunks in order, optionally from one page only."""
         conn = sqlite3.connect(str(DB_FILE))
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
@@ -228,6 +235,7 @@ class DocumentStorage:
 
     @staticmethod
     def get_structure(document_id: str) -> Optional[Dict[str, Any]]:
+        """Return a document's parsed structure (pages, tables, images, outline), or None."""
         conn = sqlite3.connect(str(DB_FILE))
         row = conn.execute("SELECT body FROM document_structures WHERE document_id = ?", (document_id,)).fetchone()
         conn.close()
@@ -235,6 +243,7 @@ class DocumentStorage:
 
     @staticmethod
     def store_vectors(document_id: str, model: str, vectors: Dict[str, bytes], dim: int) -> None:
+        """Replace a document's embedding vectors and mark its index ready."""
         conn = sqlite3.connect(str(DB_FILE))
         conn.execute("DELETE FROM chunk_vectors WHERE document_id = ?", (document_id,))
         conn.executemany("INSERT OR REPLACE INTO chunk_vectors (chunk_id, document_id, model, dim, vector) VALUES (?, ?, ?, ?, ?)",
@@ -246,6 +255,7 @@ class DocumentStorage:
 
     @staticmethod
     def get_vectors(document_id: str, model: str) -> Dict[str, bytes]:
+        """Return a document's vectors for one model, by chunk id."""
         conn = sqlite3.connect(str(DB_FILE))
         rows = conn.execute("SELECT chunk_id, vector FROM chunk_vectors WHERE document_id = ? AND model = ?",
                             (document_id, model)).fetchall()
@@ -254,6 +264,7 @@ class DocumentStorage:
 
     @staticmethod
     def set_index_status(document_id: str, status: str, error: Optional[str] = None) -> None:
+        """Set a document's index status and error."""
         conn = sqlite3.connect(str(DB_FILE))
         conn.execute("UPDATE documents SET index_status = ?, index_error = ? WHERE document_id = ?",
                      (status, error, document_id))
@@ -262,6 +273,7 @@ class DocumentStorage:
 
     @staticmethod
     def delete_document(document_id: str) -> bool:
+        """Delete a document, its file and everything stored for it. False if not found."""
         doc = DocumentStorage.get_document(document_id)
         if not doc:
             return False

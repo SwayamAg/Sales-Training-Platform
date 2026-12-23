@@ -13,15 +13,19 @@ JSON_FIELDS = {"plan", "review", "warnings", "request", "video_json", "audio_jso
 
 
 def _now() -> str:
+    """Current UTC time as an ISO string ending in Z."""
     return datetime.utcnow().isoformat(timespec="seconds") + "Z"
 
 
 class CourseStore:
+    """Courses and their video scripts (courses and video_scripts in video_service.db)."""
     def __init__(self, db_path: Path):
+        """Remember where the database file is; init() creates the tables."""
         self.db_path = Path(db_path)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Open a connection, commit when the block succeeds, and always close it."""
         conn = sqlite3.connect(str(self.db_path), timeout=30)
         conn.row_factory = sqlite3.Row
         try:
@@ -35,6 +39,7 @@ class CourseStore:
         #   modules, engine = "llm" or "template" planner). video_scripts: one row per planned video, with
         #   its video_json / audio_json scripts; module_index and video_index place it in the course.
         #   video_type is "regular" or "remedial" (shown after a failed test).
+        """Create the tables (renaming them from their older names first if needed)."""
         with self._connect() as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS courses (
@@ -87,6 +92,7 @@ class CourseStore:
 
     @staticmethod
     def _row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
+        """Turn a row into a dict, parsing its JSON columns."""
         if row is None:
             return None
         d = dict(row)
@@ -100,7 +106,9 @@ class CourseStore:
         return d
 
     # courses
+    #SAM
     def create_course(self, document_id: str, policy_id: Optional[int], title: Optional[str], request: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a queued course for a document and return it."""
         course_id = uuid.uuid4().hex[:12]
         with self._connect() as conn:
             conn.execute("INSERT INTO courses (id, document_id, policy_id, title, status, request, created_at, updated_at) "
@@ -109,10 +117,12 @@ class CourseStore:
         return self.course(course_id)
 
     def course(self, course_id: str) -> Optional[Dict[str, Any]]:
+        """Return a course by id, or None."""
         with self._connect() as conn:
             return self._row(conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone())
 
     def courses(self, policy_id: Optional[int] = None, document_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        """List courses, newest first, optionally by policy or document."""
         sql, args = "SELECT * FROM courses WHERE 1=1", []
         if policy_id is not None:
             sql, args = sql + " AND policy_id = ?", args + [policy_id]
@@ -122,6 +132,7 @@ class CourseStore:
             return [self._row(r) for r in conn.execute(sql + " ORDER BY created_at DESC LIMIT ?", args + [limit])]
 
     def update_course(self, course_id: str, **fields: Any) -> None:
+        """Change a course's fields."""
         if not fields:
             return
         values = [json.dumps(v) if k in JSON_FIELDS else v for k, v in fields.items()]
@@ -130,6 +141,7 @@ class CourseStore:
                          values + [_now(), course_id])
 
     def unfinished_courses(self) -> List[Dict[str, Any]]:
+        """Courses still being planned, scripted or reviewed."""
         with self._connect() as conn:
             return [self._row(r) for r in conn.execute(
                 "SELECT * FROM courses WHERE status IN ('queued', 'planning', 'scripting', 'reviewing')")]
@@ -160,10 +172,12 @@ class CourseStore:
                                   vtype, rtopic, json.dumps(entry), _now(), _now()))
 
     def video(self, video_id: str) -> Optional[Dict[str, Any]]:
+        """Return a video script by id, or None."""
         with self._connect() as conn:
             return self._row(conn.execute("SELECT * FROM video_scripts WHERE id = ?", (video_id,)).fetchone())
 
     def videos(self, course_id: str, video_type: Optional[str] = None) -> List[Dict[str, Any]]:
+        """A course's video scripts in course order, optionally of one type."""
         sql = "SELECT * FROM video_scripts WHERE course_id = ?"
         args = [course_id]
         if video_type:
@@ -174,6 +188,7 @@ class CourseStore:
             return [self._row(r) for r in conn.execute(sql, args)]
 
     def update_video(self, video_id: str, **fields: Any) -> None:
+        """Change a video script's fields."""
         values = [json.dumps(v) if k in JSON_FIELDS else v for k, v in fields.items()]
         with self._connect() as conn:
             conn.execute(f"UPDATE video_scripts SET {', '.join(f'{k} = ?' for k in fields)}, updated_at = ? WHERE id = ?",

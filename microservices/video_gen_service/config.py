@@ -1,3 +1,4 @@
+"""Configuration for video-gen-service (port 8004). Variables use the VIDEO_ prefix."""
 from pathlib import Path
 from typing import List
 from pydantic import AliasChoices, Field
@@ -10,6 +11,7 @@ SERVICE_DIR = Path(__file__).resolve().parent
 class Settings(BaseSettings):
     # VIDEO_* variables configure this service; the Ollama settings also accept the
     # monolith's TRAINING_* names so one .env serves every service.
+    """Settings for this service, read from environment variables and the shared .env file at the project root."""
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_prefix="VIDEO_", extra="ignore")
 
     service_name: str = "video-gen-service"
@@ -131,6 +133,7 @@ class Settings(BaseSettings):
         return [Path(self.generated_dir)] if legacy == Path(self.generated_dir) else [Path(self.generated_dir), legacy]
 
     def init_dirs(self):
+        """Create the folders this service writes to, if they do not exist yet."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.generated_dir.mkdir(parents=True, exist_ok=True)
 

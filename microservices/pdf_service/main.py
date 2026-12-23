@@ -1,3 +1,7 @@
+"""pdf-service (port 8002): upload, extract, chunk and search policy documents.
+
+Only other services call it, with the service token.
+"""
 import os
 import re
 from contextlib import asynccontextmanager
@@ -27,6 +31,7 @@ from . import retriever
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Load the retrieval models at startup when preloading is on."""
     if settings.preload_models:
         retriever.preload()
     yield
@@ -44,6 +49,7 @@ require_service_token(app)
 
 
 def _document_or_404(document_id: str) -> dict:
+    """Return a stored document's metadata (404 if not found)."""
     doc = DocumentStorage.get_document(document_id)
     if not doc:
         raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found.")

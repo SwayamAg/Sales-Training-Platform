@@ -40,6 +40,9 @@ async def _import_legacy_questions(attempts: int = 20, delay: float = 3.0) -> No
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Start up: open the link store, create the upstream clients and start the background loops.
+    Shut down: cancel the loops and close the clients.
+    """
     ctx.links = Links(settings.db_path)
     ctx.links.init()
     ctx.links.interrupt_auto_runs()  # a generation cut off by a restart would otherwise show as running forever
@@ -68,6 +71,7 @@ app.add_middleware(
 async def health():
     """Reachability of every upstream."""
     async def up(client, path):
+        """True when the service answers its health path with 200 within 3 seconds."""
         try:
             return (await client.get(path, timeout=3.0)).status_code == 200
         except Exception:
@@ -95,6 +99,10 @@ app.include_router(uploads.router)
 # Everything else (policies, content, video progress, the frontend itself) is still the monolith's.
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"], include_in_schema=False)
 async def to_monolith(path: str, request: Request):
+    """Send everything without its own route to the monolith.
+
+    API calls are checked for a login first; /api/internal/ routes are never exposed.
+    """
     if path.startswith("api/internal/"):  # service-only routes are never reachable from outside
         raise HTTPException(status_code=404, detail="Not found")
     if path.startswith("api/") and path != "api/health":

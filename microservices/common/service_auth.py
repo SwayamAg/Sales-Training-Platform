@@ -19,6 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class _Secret(BaseSettings):
+    """Reads TRAINING_AUTH_SECRET from the environment or .env."""
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore")
     auth_secret: str = Field("", validation_alias=AliasChoices("TRAINING_AUTH_SECRET"))
 
@@ -41,6 +42,7 @@ def internal_token() -> str:
 
 
 def internal_headers() -> Dict[str, str]:
+    """Headers that let one service call another service's internal routes."""
     return {"X-Internal-Token": internal_token()}
 
 
@@ -50,6 +52,7 @@ def require_service_token(app: FastAPI, open_paths: Iterable[str] = ("/health",)
 
     @app.middleware("http")
     async def _check(request: Request, call_next):
+        """Reject requests without a valid service token, except on the open paths."""
         if request.url.path not in open_paths:
             presented = request.headers.get("x-internal-token", "")
             if not hmac.compare_digest(presented, internal_token()):

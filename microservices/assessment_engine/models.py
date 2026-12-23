@@ -12,6 +12,7 @@ from .config import settings
 
 
 class Base(DeclarativeBase):
+    """Base class for assessment-engine's models."""
     pass
 
 
@@ -104,6 +105,7 @@ def init_db() -> None:
 
 
 def get_db() -> Iterator[Session]:
+    """FastAPI dependency: a database session, closed after the request."""
     db = _sessions()
     try:
         yield db

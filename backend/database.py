@@ -1,3 +1,4 @@
+"""Database engine and sessions for the monolith (SQLite training.db by default)."""
 from collections.abc import Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -22,10 +23,12 @@ if settings.database_url.startswith("sqlite"):
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 class Base(DeclarativeBase):
+    """Base class for the monolith's SQLAlchemy models."""
     pass
 
 
 def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency: a database session, closed after the request."""
     db = SessionLocal()
     try:
         yield db

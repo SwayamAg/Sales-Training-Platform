@@ -27,6 +27,19 @@ def _lines(words: List[str], width: int) -> List[str]:
     return lines
 
 
+def _balanced(lines: List[str], width: int) -> List[str]:
+    """The same words in the same number of lines, wrapped at the narrowest width that still fits them,
+    so a caption reads "Guaranteed Sum Assured / of ten lakh rupees." and not "... ten lakh / rupees."."""
+    if len(lines) < 2:
+        return lines
+    words = " ".join(lines).split()
+    for w in range(max(len(word) for word in words), width + 1):
+        packed = _lines(words, w)
+        if len(packed) <= len(lines):
+            return packed
+    return lines
+
+
 def chunks(text: str, line_chars: int = 44, max_lines: int = 2) -> List[str]:
     """The text as captions of at most `max_lines` lines of `line_chars` characters, never joining two
     sentences into one caption, and never leaving one short word alone on a last line."""
@@ -40,11 +53,11 @@ def chunks(text: str, line_chars: int = 44, max_lines: int = 2) -> List[str]:
             words = " ".join(groups[-2] + groups[-1]).split()
             half = (len(words) + 1) // 2
             groups[-2:] = [_lines(words[:half], line_chars), _lines(words[half:], line_chars)]
-        out += ["\\N".join(g) for g in groups if g]
+        out += ["\\N".join(_balanced(g, line_chars)) for g in groups if g]
     return [c for c in out if c.strip()]
 
 
-def cues(clips: Iterable[Dict[str, Any]], lead: float = 0.0, line_chars: int = 44) -> List[Cue]:
+def cues(clips: Iterable[Dict[str, Any]], lead: float = 0.0, line_chars: int = 44) -> List[Cue]: #SAM
     """Caption cues for narration clips ({text, start, seconds}): each clip's speech time is shared out
     among its captions by their length. Clips with no speech get no captions."""
     out: List[Cue] = []
@@ -63,12 +76,14 @@ def cues(clips: Iterable[Dict[str, Any]], lead: float = 0.0, line_chars: int = 4
 
 
 def _clock(seconds: float) -> str:
+    """Format seconds as an ASS subtitle time (h:mm:ss.cc)."""
     cs = int(round(max(0.0, seconds) * 100))
     return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
 
 
 def _escape(text: str) -> str:
     # ASS reads { } as override tags; the \N line breaks are ours and stay
+    """Make text safe for an ASS file: braces would be read as style tags."""
     return text.replace("{", "(").replace("}", ")")
 
 

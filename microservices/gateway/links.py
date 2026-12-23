@@ -10,15 +10,19 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 
 def _now() -> str:
+    """Current UTC time as an ISO string ending in Z."""
     return datetime.utcnow().isoformat(timespec="seconds") + "Z"
 
 
 class Links:
+    """The gateway's own SQLite store (gateway.db): links between services that no single service owns."""
     def __init__(self, db_path: Path):
+        """Remember where the database file is; init() creates the tables."""
         self.db_path = Path(db_path)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Open a connection, commit when the block succeeds, and always close it."""
         conn = sqlite3.connect(str(self.db_path), timeout=30)
         conn.row_factory = sqlite3.Row
         try:
@@ -35,6 +39,7 @@ class Links:
         #   its JSON progress.
         # FUTURE: runs live in this process (see interrupt_auto_runs). A job queue such as Redis + RQ/Arq
         # would let a run survive a restart and run on another machine.
+        """Create the tables, renaming them from their older names first if needed."""
         with self._connect() as conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             for old, new in (("render_jobs", "render_writebacks"), ("auto_runs", "generation_runs")):
@@ -46,33 +51,40 @@ class Links:
 
     # policy -> pdf-service document
     def document_for(self, policy_id: int) -> Optional[str]:
+        """Return the pdf-service document id for a monolith policy id, or None."""
         with self._connect() as conn:
             row = conn.execute("SELECT document_id FROM policy_documents WHERE policy_id = ?", (policy_id,)).fetchone()
         return row["document_id"] if row else None
 
     def link_document(self, policy_id: int, document_id: str) -> None:
+        """Remember which pdf-service document holds a policy."""
         with self._connect() as conn:
             conn.execute("INSERT OR REPLACE INTO policy_documents VALUES (?, ?, ?)", (policy_id, document_id, _now()))
 
     # renders whose result must be copied into the monolith's asset
     def track_render(self, job_id: str, asset_id: int) -> None:
+        """Remember a render job so its result is copied to the asset when it ends."""
         with self._connect() as conn:
             conn.execute("INSERT OR IGNORE INTO render_writebacks (job_id, asset_id, created_at) VALUES (?, ?, ?)", (job_id, asset_id, _now()))
 
     def pending_renders(self) -> List[Tuple[str, int]]:
+        """Return (job_id, asset_id) for each render whose result has not been copied yet."""
         with self._connect() as conn:
             return [(r["job_id"], r["asset_id"]) for r in conn.execute("SELECT job_id, asset_id FROM render_writebacks WHERE synced = 0")]
 
     def mark_synced(self, job_id: str) -> None:
+        """Mark a render job's result as copied."""
         with self._connect() as conn:
             conn.execute("UPDATE render_writebacks SET synced = 1 WHERE job_id = ?", (job_id,))
 
     # upload auto-generation
     def set_auto_run(self, policy_id: int, status: str, detail: Dict[str, Any]) -> None:
+        """Save the status and progress of a policy's latest generation run."""
         with self._connect() as conn:
             conn.execute("INSERT OR REPLACE INTO generation_runs VALUES (?, ?, ?, ?)", (policy_id, status, json.dumps(detail), _now()))
 
     def auto_run(self, policy_id: int) -> Optional[Dict[str, Any]]:
+        """Return a policy's latest generation run with its progress, or None."""
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM generation_runs WHERE policy_id = ?", (policy_id,)).fetchone()
         return {**dict(row), "detail": json.loads(row["detail"])} if row else None

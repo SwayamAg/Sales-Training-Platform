@@ -16,12 +16,17 @@ _cache: Dict[str, Tuple[float, dict]] = {}
 
 
 def bearer_token(request: Request) -> str:
+    """Return the login token from the Authorization header, or from ?token= on plain links."""
     header = request.headers.get("authorization", "")
     # plain links (e.g. "View PDF") send ?token= instead of a header
     return header[7:] if header.lower().startswith("bearer ") else request.query_params.get("token", "")
 
 
 async def identify(request: Request) -> dict:
+    """Verify the request's login token with core-auth-service and return the user's identity.
+
+    Results are cached briefly (never past the token's expiry) so each request does not call auth.
+    """
     token = bearer_token(request)
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -51,6 +56,7 @@ def forget_user(user_id: int) -> None:
 
 
 async def require_admin(request: Request) -> dict:
+    """FastAPI dependency: the verified identity, which must be an admin (403 otherwise)."""
     identity = await identify(request)
     if identity.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")

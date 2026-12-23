@@ -86,6 +86,7 @@ class OllamaProvider(BaseLLMProvider):
     """
 
     def __init__(self, base_url: Optional[str] = None, model: Optional[str] = None) -> None:
+        """Set the Ollama server and model; calls run one at a time to protect memory."""
         settings = get_settings()
         self._base_url = (base_url or settings.ollama_base_url).rstrip("/")
         self._model = model or settings.ollama_model
@@ -95,16 +96,19 @@ class OllamaProvider(BaseLLMProvider):
 
     @property
     def provider_name(self) -> str:
+        """The provider's name, 'ollama'."""
         return "ollama"
 
     @property
     def active_model(self) -> str:
+        """The Ollama model in use."""
         return self._model
 
     async def _send_chat_request(self, payload: dict[str, Any], retries: int = 2) -> dict[str, Any]:
+        #SAM
         """Send chat request under the sequential execution lock with bounded retries."""
         async with self._execution_lock:
-            endpoint = f"{self._base_url}/api/chat"
+            endpoint = f"{self._base_url}/api/chat" #SAM
             last_err = None
             for attempt in range(retries + 1):
                 try:
@@ -147,6 +151,8 @@ class OllamaProvider(BaseLLMProvider):
         temperature: float = 0.4,
         stop: Optional[list[str]] = None,
     ) -> str:
+        #SAM
+        """Send a chat to Ollama and return the reply text."""
         payload: dict[str, Any] = {
             "model": self._model,
             "stream": False,
@@ -197,7 +203,7 @@ class OllamaProvider(BaseLLMProvider):
                 "num_ctx": 4096,
             },
         }
-
+        #SAM
         # Try up to 2 attempts if JSON parsing fails
         for attempt in range(2):
             data = await self._send_chat_request(payload)
@@ -224,6 +230,7 @@ class OllamaProvider(BaseLLMProvider):
         raise LLMResponseError(f"Model failed to produce valid JSON. Raw content: {content[:200]}")
 
     async def health_check(self) -> dict[str, Any]:
+        """Check that Ollama answers and has the configured model installed."""
         endpoint = f"{self._base_url}/api/tags"
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
@@ -251,14 +258,17 @@ class CloudLLMProvider(BaseLLMProvider):
     """
 
     def __init__(self, cloud_name: str = "cloud") -> None:
+        """Remember the provider's name."""
         self._name = cloud_name
 
     @property
     def provider_name(self) -> str:
+        """The provider's name."""
         return self._name
 
     @property
     def active_model(self) -> str:
+        """Always 'none': cloud models are switched off."""
         return "none"
 
     async def generate_chat(
@@ -268,6 +278,7 @@ class CloudLLMProvider(BaseLLMProvider):
         temperature: float = 0.35,
         stop: Optional[list[str]] = None,
     ) -> str:
+        """Always fails: cloud inference is switched off in this local-first build."""
         raise LLMError(
             f"Cloud provider '{self._name}' is disabled in local-first mode. "
             "MVP runs strictly on local Ollama."
@@ -280,12 +291,14 @@ class CloudLLMProvider(BaseLLMProvider):
         temperature: float = 0.1,
         schema_hint: Optional[str] = None,
     ) -> dict[str, Any]:
+        """Always fails: cloud inference is switched off in this local-first build."""
         raise LLMError(
             f"Cloud provider '{self._name}' is disabled in local-first mode. "
             "MVP runs strictly on local Ollama."
         )
 
     async def health_check(self) -> dict[str, Any]:
+        """Report that cloud inference is switched off."""
         return {
             "ok": False,
             "provider": self._name,
