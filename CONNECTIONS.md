@@ -74,7 +74,7 @@ How to read the app strings in `start.py:19-28`:
 | 8001 | `microservices.core_auth_service.main:app` | [microservices/core_auth_service/main.py:32](microservices/core_auth_service/main.py#L32) |
 | 8002 | `microservices.pdf_service.main:app` | [microservices/pdf_service/main.py:40](microservices/pdf_service/main.py#L40) |
 | 8003 | `microservices.mcq_gen_service.main:app` | [microservices/mcq_gen_service/main.py:36](microservices/mcq_gen_service/main.py#L36) |
-| 8004 | `microservices.video_gen_service.main:app` | [microservices/video_gen_service/main.py:70](microservices/video_gen_service/main.py#L70) |
+| 8004 | `microservices.video_gen_service.main:app` | [microservices/video_gen_service/main.py:72](microservices/video_gen_service/main.py#L70) |
 | 8005 | `microservices.assessment_engine.main:app` | [microservices/assessment_engine/main.py:37](microservices/assessment_engine/main.py#L37) |
 | 8006 | `microservices.roleplay_service.main:app` | [microservices/roleplay_service/main.py:41](microservices/roleplay_service/main.py#L41) |
 | 8007 | `microservices.analytics_service.main:app` | [microservices/analytics_service/main.py:15](microservices/analytics_service/main.py#L15) |
@@ -286,7 +286,7 @@ The gateway sends two things with every request:
 | Piece | Where |
 |---|---|
 | Making the service token (the same HMAC everywhere) | `common/service_auth.py:30` (`internal_token`) and `:44` (`internal_headers`) |
-| pdf, mcq and video **refuse** any request without the token | `require_service_token(app)` at `pdf_service/main.py:48`, `mcq_gen_service/main.py:44`, `video_gen_service/main.py:79` |
+| pdf, mcq and video **refuse** any request without the token | `require_service_token(app)` at `pdf_service/main.py:48`, `mcq_gen_service/main.py:44`, `video_gen_service/main.py:81` |
 | Other services read the user from the headers | `caller()`, `common/identity.py:22`; `admin()` at `:30` requires an admin |
 | core-auth's internal routes accept only the service token | `Depends(internal)` at `core_auth_service/main.py:163-225` |
 | The monolith's version of the check | `backend/auth.py:94-130` |
@@ -337,18 +337,18 @@ admin/content.js:195   the page checks api('/admin/auto-generation/{id}') for pr
 admin/videos.js:152    api('/assets/{id}/render-video', POST)
 gateway/videos.py:86   render_video()
   videos.py:90         → 8010 GET /api/internal/assets/{id}        (backend/internal_routes.py:69)
-  videos.py:44         → 8004 POST /videos/render-script            (video_gen_service/main.py:128) → job queued
+  videos.py:44         → 8004 POST /videos/render-script            (video_gen_service/main.py:130) → job queued
   videos.py:47         → 8010 PATCH /api/internal/assets/{id}/package  (internal_routes.py:98) saves the job id
 
 In the background, every 5 seconds:
 gateway/videos.py:180  render_sync_loop()  → sync_renders() :154
-  videos.py:163        → 8004 GET /jobs/{job_id}                    (video_gen_service/main.py:162)
+  videos.py:163        → 8004 GET /jobs/{job_id}                    (video_gen_service/main.py:199)
   videos.py:165/173    → 8010 PATCH .../package  copies the status, video URL and length onto the video
 
 Stop:
 admin/videos.js        api('/assets/{id}/stop-render', POST)
 gateway/videos.py:105  stop_render()
-  :114 → 8004 GET /jobs?asset_id=..   :118 → 8004 POST /jobs/{id}/cancel (video_gen_service/main.py:171)
+  :114 → 8004 GET /jobs?asset_id=..   :118 → 8004 POST /jobs/{id}/cancel (video_gen_service/main.py:208)
   :125 → 8010 PATCH .../package   (status back to "Not Rendered")
 
 Watching:
@@ -433,7 +433,7 @@ learner/call.js:96       api('/leads/{id}/evaluate') → gateway/roleplay.py:141
 | roleplay → pdf | brochure passages for the AI customer and the scorecard | `roleplay_service/policy_docs.py:98-193` |
 | roleplay → analytics | refresh skills after a call | `roleplay_service/main.py:406` |
 | mcq → pdf | passages for questions | `mcq_gen_service/retrieval.py:22` → `grounding/retrieval.py:45-80` |
-| video → pdf | outline and chunks for scripts | `video_gen_service/main.py:51` → `grounding/retrieval.py` |
+| video → pdf | outline and chunks for scripts | `video_gen_service/main.py:53` → `grounding/retrieval.py` |
 | monolith → roleplay | scenario notes and scoring | `backend/roleplay_routes.py:63`, `:70`, `:530` |
 | monolith → core-auth | user lookups | `backend/auth_client.py:18` |
 

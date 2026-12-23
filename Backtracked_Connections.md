@@ -1,6 +1,6 @@
 # Backtracked connections: video-gen-service
 
-This file follows every call that reaches video-gen-service. Each one starts at a click in the UI and goes down to the last function it runs. Then the [backtrack index](#10-backtrack-index-from-every-sam-marker-back-to-the-ui) runs the other way: it starts at each `#SAM` marker in the code and climbs back up to the button that leads there.
+This file follows every call that reaches video-gen-service. Each one starts at a click in the UI and goes down to the last function it runs. Then the [backtrack index](#11-backtrack-index-from-every-sam-marker-back-to-the-ui) runs the other way: it starts at each `#SAM` marker in the code and climbs back up to the button that leads there.
 
 ## How to read it
 
@@ -48,7 +48,7 @@ All line numbers were read from the code on 23 Dec 2026, including the `#SAM` li
                                         adds X-Internal-Token                   GW/upstreams.py:22
                                            │
                                            ──► VG checks the token on every route except /health
-                                                 require_service_token(app)   VG/main.py:79
+                                                 require_service_token(app)   VG/main.py:81
                                                  ──► microservices/common/service_auth.py:49
 ```
 
@@ -77,7 +77,7 @@ The browser never calls video-gen. Only the gateway does.
                    cap = min(modules, 20)                 uploads.py:105
                    already queued or running? ──► 409     uploads.py:109-110
                    focus, voice, render read from body    uploads.py:111-113
-                   ──► links.set_auto_run("queued")       uploads.py:114 ──► GW/links.py:81
+                   ──► links.set_auto_run("queued")       uploads.py:114 ──► GW/links.py:85
                    ══► regenerate()                       uploads.py:115
                    ◄── answer {"status": "queued"} to the browser right away   uploads.py:118
                           │
@@ -97,7 +97,7 @@ ensure_document(policy_id)                GW/documents.py:20
    ──► GET /api/internal/policies/{id}/file   (monolith)        documents.py:30
          ──► BE policy_file()                                   BE/internal_routes.py:63
    ──► POST /documents/upload   (pdf-service)                   documents.py:37
-   ──► links.link_document()                                    documents.py:41 ──► GW/links.py:59
+   ──► links.link_document()                                    documents.py:41 ──► GW/links.py:63
 ```
 
 ---
@@ -164,7 +164,7 @@ run_course()                              GW/courses.py:82
  │           └──► see Branch 4, from "queue_script_render()"
  │
  ├─⑤ ⟳ for each render job ──► GET /jobs/{job_id}     courses.py:154
- │        └──► VG get_job()                           VG/main.py:163   ★ :163
+ │        └──► VG get_job()                           VG/main.py:200   ★ :200
  │
  ├─⑥ progress % and message for the UI                courses.py:164-181
  └─⑦ stop when the course is done, failed or planned, or after 1 hour   courses.py:185-190
@@ -258,14 +258,14 @@ agent_llm.complete_json(role)                         VG/agent_llm.py:94   ★ :
                           │
                           queue_script_render()           GW/videos.py:42   (Branch 3 ④ also lands here)
                             ──► POST /videos/render-script                   videos.py:44
-                            │     └──► VG render_script_video()              VG/main.py:129   ★ :129
-                            │            ──► validate()  bad file? ──► 422   main.py:131-135
-                            │            ──► _enqueue()                      main.py:140 ──► :90
-                            │                  same file already rendering? ──► reuse it   main.py:94-96
-                            │                  ──► JobStore.create()  status "queued"   main.py:97 ──► VG/jobs.py:80   (class ★ jobs.py:21)
-                            │                  ──► RenderWorker.wake()       main.py:98 ──► VG/worker.py:46
-                            │            ◄── 202 {job_id, output_name}       main.py:83
-                            ──► links.track_render(job_id)                   videos.py:46 ──► GW/links.py:65
+                            │     └──► VG render_script_video()              VG/main.py:131   ★ :131
+                            │            ──► validate()  bad file? ──► 422   main.py:133-137
+                            │            ──► _enqueue()                      main.py:142 ──► :92
+                            │                  same file already rendering? ──► reuse it   main.py:96-98
+                            │                  ──► JobStore.create()  status "queued"   main.py:99 ──► VG/jobs.py:80   (class ★ jobs.py:21)
+                            │                  ──► RenderWorker.wake()       main.py:100 ──► VG/worker.py:46
+                            │            ◄── 202 {job_id, output_name}       main.py:85
+                            ──► links.track_render(job_id)                   videos.py:46 ──► GW/links.py:69
                             ──► PATCH /api/internal/assets/{id}/package  "Processing"   videos.py:47
                                   └──► BE update_package()                   BE/internal_routes.py:99
 ```
@@ -273,8 +273,8 @@ agent_llm.complete_json(role)                         VG/agent_llm.py:94   ★ :
 ### 4a. The worker picks the job up
 
 ```
-VG startup: lifespan()                                VG/main.py:55
- ──► RenderWorker(store).start()                      main.py:59-60 ──► VG/worker.py:38   (class ★ worker.py:17)
+VG startup: lifespan()                                VG/main.py:57
+ ──► RenderWorker(store).start()                      main.py:61-62 ──► VG/worker.py:38   (class ★ worker.py:17)
        ──► store.requeue_interrupted()                worker.py:40 ──► VG/jobs.py:154
        ──► ProcessPoolExecutor(workers)               worker.py:43
        ══► _loop()                                    worker.py:62
@@ -349,11 +349,11 @@ run_render_job()                                      VG/renderer.py:246   ★ :
                    ──► require_admin()                    videos.py:109
                    ──► GET /api/internal/assets/{id}      videos.py:110
                    ⟳ running, queued ──► GET /jobs?asset_id=..&status=..   videos.py:113-114
-                   │     └──► VG list_jobs()              VG/main.py:156
+                   │     └──► VG list_jobs()              VG/main.py:193
                    ⟳ each job ──► POST /jobs/{job_id}/cancel               videos.py:118
-                   │     └──► VG cancel_job()             VG/main.py:172
-                   │            ──► JobStore.cancel()  status "cancelled"   main.py:178 ──► VG/jobs.py:139
-                   │            already finished? ──► 409                   main.py:179
+                   │     └──► VG cancel_job()             VG/main.py:209
+                   │            ──► JobStore.cancel()  status "cancelled"   main.py:215 ──► VG/jobs.py:139
+                   │            already finished? ──► 409                   main.py:216
                    │                 ┊
                    │                 ┊  inside the running render process (4b):
                    │                 ┊  next checkpoint() sees "cancelled" ──► raises RenderStopped   VG/stopping.py:34 / :16
@@ -373,9 +373,9 @@ run_render_job()                                      VG/renderer.py:246   ★ :
 gateway startup: lifespan()               GW/main.py:50
  ══► render_sync_loop()                   GW/videos.py:180   ★ :180
        ⟳ 5 s ──► sync_renders()           videos.py:184 ──► :154
-             ⟳ each tracked job ──► links.pending_renders()   videos.py:162 ──► GW/links.py:70
+             ⟳ each tracked job ──► links.pending_renders()   videos.py:162 ──► GW/links.py:74
                 ──► GET /jobs/{job_id}                         videos.py:163
-                │     └──► VG get_job()                        VG/main.py:163   ★ :163
+                │     └──► VG get_job()                        VG/main.py:200   ★ :200
                 404 (job lost) ──► PATCH .../package "Preview Failed"   videos.py:164-169
                 queued or running ──► skip                     videos.py:171-172
                 finished ──► _result_fields()                  videos.py:174 ──► :142
@@ -399,8 +399,8 @@ gateway startup: lifespan()               GW/main.py:50
           ──► serve.py _route() ──► _proxy()          frontend-v2/serve.py:91 ──► :41
                 ──► GW generated_media()              GW/videos.py:134   ★ :134  (route :133)
                       .mp4 ──► forward(GET /videos/<name>)   videos.py:137 ──► GW/proxy.py:13
-                      │       └──► VG get_video()      VG/main.py:184   ★ :184
-                      │              name check, finds it in OUTPUT/ ──► FileResponse   main.py:186-189
+                      │       └──► VG get_video()      VG/main.py:221   ★ :221
+                      │              name check, finds it in OUTPUT/ ──► FileResponse   main.py:223-226
                       other files ──► forward to the monolith   videos.py:138
 ```
 
@@ -433,25 +433,62 @@ Training Videos page
 
 ---
 
-## 9. Video-gen endpoints and who calls them
+## 9. Branch 9: "My Remedial Lesson" (learner, after a test)
+
+```
+[Get My Remedial Lesson]  (result page, shown when an answer was wrong)   FE/learner/assessments.js:247
+[My Remedial Lesson]      (test card)                                     FE/learner/assessments.js:27
+   │  wired with actions()                FE/learner/assessments.js:275 / :37
+   ──► openLesson(attemptId)              FE/learner/assessments.js:65
+          ──► POST /api/assessments/attempts/{id}/remedial                assessments.js:70
+             │
+             ──► GW remedial_create()                     GW/assessments.py:171  (route :170)
+                   ──► identify()                         assessments.py:174
+                   already made? ──► _remedial_view()     assessments.py:177 ──► :140
+                   ──► GET /attempts/{id}/mistakes  (assessment-engine :8005)   assessments.py:180
+                   nothing wrong? ──► 422                 assessments.py:184-185
+                   ──► POST /remedial/lessons             assessments.py:187
+                   │     └──► VG remedial_lesson()        VG/main.py:154  (route :153)
+                   │            ──► write_lesson()        main.py:158 ──► VG/remedial.py:170
+                   │                  ──► agent_llm.complete_json("script")   remedial.py:126   (AI, see 3b)
+                   │            ──► video_spec_for()      main.py:163 ──► remedial.py:282
+                   │            ──► validate()  bad file? ──► 500   main.py:164-168
+                   │            ──► _enqueue()  → remedial-attempt-<id>.mp4   main.py:176 ──► :92
+                   │                  └──► same queue and worker as Branch 4 (4a, 4b)
+                   │            ◄── {lesson, render: {job_id, output_name}}   main.py:177
+                   ──► links.save_remedial()              assessments.py:190 ──► GW/links.py:130
+                   ──► _remedial_view()                   assessments.py:191 ──► :140
+                         ──► GET /jobs/{job_id}           assessments.py:145
+                         │     └──► VG get_job()          VG/main.py:200   ★ :200
+                         succeeded ──► video_url = /generated/<output_name>   assessments.py:151
+          ⟳ 8 s until the video is ready ──► GET /api/assessments/attempts/{id}/remedial   assessments.js:76
+                └──► GW remedial_status()                 GW/assessments.py:162 ──► _remedial_view() :140
+          ready ──► <video src="/generated/remedial-attempt-<id>.mp4">   FE/learner/assessments.js:45-53
+                └──► Branch 7 (generated_media → get_video)
+```
+
+---
+
+## 10. Video-gen endpoints and who calls them
 
 | video-gen endpoint | Handler | Called from (gateway) | Started by (UI) |
 |---|---|---|---|
 | `POST /courses` | `create_course()` `VG/course_routes.py:46` ★ | `GW/courses.py:87` | Generate content, Upload |
 | `GET /courses/{id}` | `get_course()` `VG/course_routes.py:63` | `GW/courses.py:105` | Generate content, Upload |
 | `GET /scripts/{video_id}` | `get_script()` `VG/course_routes.py:101` | `GW/courses.py:71`, `:142` | Generate content, Upload |
-| `POST /videos/render-script` | `render_script_video()` `VG/main.py:129` ★ | `GW/videos.py:44` | Render video, Generate content, Upload |
-| `POST /videos/render` | `render_video()` `VG/main.py:123` | `GW/videos.py:35` | (old slide packages only) |
-| `GET /jobs/{id}` | `get_job()` `VG/main.py:163` ★ | `GW/videos.py:163`, `GW/courses.py:154` | the sync loop; Generate content |
-| `GET /jobs` | `list_jobs()` `VG/main.py:156` | `GW/videos.py:114` | Stop render |
-| `POST /jobs/{id}/cancel` | `cancel_job()` `VG/main.py:172` | `GW/videos.py:118` | Stop render, Stop all |
-| `GET /videos/{name}` | `get_video()` `VG/main.py:184` ★ | `GW/videos.py:137` | the `<video>` player |
-| `POST /scripts/generate` | `generate_script()` `VG/main.py:193` | none | none |
-| `GET /health` | `health_check()` `VG/main.py:103` | gateway health check | none |
+| `POST /videos/render-script` | `render_script_video()` `VG/main.py:131` ★ | `GW/videos.py:44` | Render video, Generate content, Upload |
+| `POST /videos/render` | `render_video()` `VG/main.py:125` | `GW/videos.py:35` | (old slide packages only) |
+| `GET /jobs/{id}` | `get_job()` `VG/main.py:200` ★ | `GW/videos.py:163`, `GW/courses.py:154`, `GW/assessments.py:145` | the sync loop; Generate content; My Remedial Lesson |
+| `GET /jobs` | `list_jobs()` `VG/main.py:193` | `GW/videos.py:114` | Stop render |
+| `POST /jobs/{id}/cancel` | `cancel_job()` `VG/main.py:209` | `GW/videos.py:118` | Stop render, Stop all |
+| `GET /videos/{name}` | `get_video()` `VG/main.py:221` ★ | `GW/videos.py:137` | the `<video>` player |
+| `POST /remedial/lessons` | `remedial_lesson()` `VG/main.py:154` | `GW/assessments.py:187` | My Remedial Lesson (learner) |
+| `POST /scripts/generate` | `generate_script()` `VG/main.py:230` | none | none |
+| `GET /health` | `health_check()` `VG/main.py:105` | gateway health check | none |
 
 ---
 
-## 10. Backtrack index: from every `#SAM` marker back to the UI
+## 11. Backtrack index: from every `#SAM` marker back to the UI
 
 Each row starts at a marker and climbs back to the button that leads there.
 
@@ -496,10 +533,10 @@ Each row starts at a marker and climbs back to the button that leads there.
 
 | ★ Marker | What it marks | Backtrack |
 |---|---|---|
-| `VG/main.py:129` | `render_script_video()` | ◄── POST /videos/render-script ◄── `queue_script_render()` `GW/videos.py:44` ◄── `render_video()` `GW/videos.py:95` [Render video], or `run_course()` `GW/courses.py:143` [Generate content] / [Upload] |
-| `VG/jobs.py:21` | `class JobStore` | used by `_enqueue()` `main.py:97`, `RenderWorker` `worker.py:72`, `run_render_job()` `renderer.py:249`, `cancel_job()` `main.py:178` |
-| `VG/jobs.py:117` | `claim_next()` | ◄── `_loop()` `worker.py:72` ◄── `RenderWorker.start()` `worker.py:44` ◄── `lifespan()` `VG/main.py:60`; woken by `wake()` `main.py:98` ◄── POST /videos/render-script ◄── … |
-| `VG/worker.py:17` | `class RenderWorker` | ◄── `lifespan()` `VG/main.py:59` ◄── video-gen startup |
+| `VG/main.py:131` | `render_script_video()` | ◄── POST /videos/render-script ◄── `queue_script_render()` `GW/videos.py:44` ◄── `render_video()` `GW/videos.py:95` [Render video], or `run_course()` `GW/courses.py:143` [Generate content] / [Upload] |
+| `VG/jobs.py:21` | `class JobStore` | used by `_enqueue()` `main.py:99`, `RenderWorker` `worker.py:72`, `run_render_job()` `renderer.py:249`, `cancel_job()` `main.py:215` |
+| `VG/jobs.py:117` | `claim_next()` | ◄── `_loop()` `worker.py:72` ◄── `RenderWorker.start()` `worker.py:44` ◄── `lifespan()` `VG/main.py:62`; woken by `wake()` `main.py:100` ◄── POST /videos/render-script ◄── … |
+| `VG/worker.py:17` | `class RenderWorker` | ◄── `lifespan()` `VG/main.py:61` ◄── video-gen startup |
 | `VG/renderer.py:247` | inside `run_render_job()` | `run_render_job()` :246 ◄── `_loop()` `worker.py:80` ◄── `claim_next()` ◄── a job queued by POST /videos/render-script ◄── [Render video] / [Generate content] / [Upload] |
 | `VG/narration.py:140` | `narrate()` | ◄── `render_script()` `renderer.py:175` ◄── `run_render_job()` :264 ◄── … |
 | `VG/elevenlabs.py:14` | the ElevenLabs API address | ◄── `synthesize()` :93 / `pick_voice()` :78 ◄── `narrate()` `narration.py:72`, `:157` ◄── `render_script()` :175 ◄── … |
@@ -512,9 +549,9 @@ Each row starts at a marker and climbs back to the button that leads there.
 
 | ★ Marker | What it marks | Backtrack |
 |---|---|---|
-| `VG/stopping.py:53` | `kill_tree()` | ◄── `stopping.run()` :82 / `wait()` :67 ◄── a `checkpoint()` that sees "cancelled" ◄── `JobStore.cancel()` ◄── `cancel_job()` `VG/main.py:172` ◄── `stop_render()` `GW/videos.py:118` ◄── [Stop render] |
-| `VG/main.py:163` | `get_job()` | ◄── `sync_renders()` `GW/videos.py:163` (every 5 s) and `run_course()` `GW/courses.py:154` |
-| `VG/main.py:184` | `get_video()` | ◄── `generated_media()` `GW/videos.py:137` ◄── GET /generated/<name>.mp4 ◄── `<video>` ◄── [Preview video] |
+| `VG/stopping.py:53` | `kill_tree()` | ◄── `stopping.run()` :82 / `wait()` :67 ◄── a `checkpoint()` that sees "cancelled" ◄── `JobStore.cancel()` ◄── `cancel_job()` `VG/main.py:209` ◄── `stop_render()` `GW/videos.py:118` ◄── [Stop render] |
+| `VG/main.py:200` | `get_job()` | ◄── `sync_renders()` `GW/videos.py:163` (every 5 s), `run_course()` `GW/courses.py:154` and `_remedial_view()` `GW/assessments.py:145` ◄── [My Remedial Lesson] |
+| `VG/main.py:221` | `get_video()` | ◄── `generated_media()` `GW/videos.py:137` ◄── GET /generated/<name>.mp4 ◄── `<video>` ◄── [Preview video] |
 
 ### `#SAM` markers outside video-gen
 
