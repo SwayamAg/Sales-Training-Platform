@@ -1,7 +1,7 @@
 """Single-command launcher for the Sales Training Platform.
 Starts all backend services and the v2 UI in the background, then opens the v2 UI
-(http://127.0.0.1:8011) in your browser. The gateway on :8000 still serves the old UI,
-which is the fallback when the v2 UI cannot start. Pressing Ctrl+C stops everything.
+(http://127.0.0.1:8011) in your browser. The v2 UI is the only UI; the gateway on :8000
+serves the API only. Pressing Ctrl+C stops everything.
 """
 import os
 import sys
@@ -28,10 +28,11 @@ SERVICES = [
 GATEWAY = ("gateway", 8000, "microservices.gateway.main:app")
 UI_PORT = 8011                                   # the v2 UI: the default page to open
 UI_SERVER = ROOT_DIR / "frontend-v2" / "serve.py"
-FALLBACK_URL = f"http://127.0.0.1:{GATEWAY[1]}"  # the old UI, served by the gateway
+GATEWAY_URL = f"http://127.0.0.1:{GATEWAY[1]}"   # the API gateway the v2 UI forwards to
 
 
 def ui_ready(port: int = UI_PORT) -> bool:
+    """True when the v2 UI answers on its port."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1.0) as resp:
             return resp.status == 200
@@ -40,11 +41,13 @@ def ui_ready(port: int = UI_PORT) -> bool:
 
 
 def is_port_in_use(port: int) -> bool:
+    """True when something is listening on the port."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def check_already_running(port: int = 8000) -> bool:
+    """True when the gateway is already up and healthy."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/gateway/health", timeout=1.0) as resp:
             return resp.status == 200
@@ -69,6 +72,7 @@ def free_ports_on_windows(ports):
 
 
 def main():
+    """Start every service and the v2 UI, open the browser, and stop them all on Ctrl+C."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
     print("\n" + "=" * 58, flush=True)
@@ -77,8 +81,10 @@ def main():
 
     # If services are already running and healthy, simply open the browser
     if check_already_running(GATEWAY[1]):
-        url = f"http://127.0.0.1:{UI_PORT}" if ui_ready() else FALLBACK_URL
+        url = f"http://127.0.0.1:{UI_PORT}"
         print(f"\n[INFO] Platform services are already running and healthy. UI: {url}", flush=True)
+        if not ui_ready():
+            print(f"[WARNING] The v2 UI is not answering on :{UI_PORT}. Start it with: python frontend-v2/serve.py", flush=True)
         print("\n  Demo Credentials:", flush=True)
         print("    Admin / Trainer : admin@gmail.com / Hsbc@123", flush=True)
         print("    Sales Learner   : aarav.sales@example.com / sales123", flush=True)
@@ -99,6 +105,7 @@ def main():
     processes = []
 
     def cleanup(*_):
+        """Stop every started service (politely first, then forcibly) and exit."""
         print("\n\nShutting down all background services...")
         for name, proc in reversed(processes):
             try:
@@ -124,6 +131,7 @@ def main():
     log_handles = []
 
     def cleanup(*_):
+        """Stop every started service (politely first, then forcibly) and exit."""
         print("\n\nShutting down all background services...")
         for name, proc in reversed(processes):
             try:
@@ -192,7 +200,7 @@ def main():
     log_handles.append(ui_log)
     ui_proc = None
     if UI_SERVER.is_file():
-        ui_env = {**os.environ, "V2_PORT": str(UI_PORT), "GATEWAY_URL": FALLBACK_URL}
+        ui_env = {**os.environ, "V2_PORT": str(UI_PORT), "GATEWAY_URL": GATEWAY_URL}
         ui_proc = subprocess.Popen(ui_cmd, cwd=str(ROOT_DIR), stdout=ui_log, stderr=subprocess.STDOUT,
                                    creationflags=flags, env=ui_env)
         processes.append(("frontend-v2", ui_proc))
@@ -208,19 +216,18 @@ def main():
         except Exception:
             time.sleep(0.5)
 
-    url = FALLBACK_URL
+    url = f"http://127.0.0.1:{UI_PORT}"
+    ui_up = False
     for _ in range(10):
         if ui_proc and ui_ready():
-            url = f"http://127.0.0.1:{UI_PORT}"
+            ui_up = True
             break
         time.sleep(0.5)
 
     print("\n" + "=" * 58)
     print(f"  [SUCCESS] UI is running at: {url}")
-    if url == FALLBACK_URL:
-        print(f"  (v2 UI did not start on :{UI_PORT}; see logs/frontend-v2.log. Showing the old UI.)")
-    else:
-        print(f"  Fallback (old UI): {FALLBACK_URL}")
+    if not ui_up:
+        print(f"  (the v2 UI did not answer on :{UI_PORT} yet; see logs/frontend-v2.log)")
     print("=" * 58)
     print("\n  Demo Credentials:")
     print("    Admin / Trainer : admin@gmail.com / Hsbc@123")
@@ -237,8 +244,7 @@ def main():
             time.sleep(1)
             if ui_proc and ui_proc.poll() is not None and restart_count <= 5:
                 restart_count += 1
-                print(f"\n[WARNING] v2 UI exited with code {ui_proc.poll()}; restarting it. "
-                      f"The old UI stays at {FALLBACK_URL}.")
+                print(f"\n[WARNING] v2 UI exited with code {ui_proc.poll()}; restarting it.")
                 processes.remove(("frontend-v2", ui_proc))
                 ui_proc = subprocess.Popen(ui_cmd, cwd=str(ROOT_DIR), stdout=ui_log, stderr=subprocess.STDOUT,
                                            creationflags=flags, env=ui_env)

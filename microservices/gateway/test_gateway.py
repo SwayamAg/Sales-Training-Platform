@@ -76,6 +76,7 @@ REAL_BROCHURE_POLICY = 6  # policies 4 and 5 point at the platform spec PDF (BUG
 
 @pytest.fixture(scope="module")
 def ctx():
+    """Start every service in-process on temporary databases and return clients and login headers."""
     pdf_settings.upload_dir = TMP / "pdf"
     pdf_storage.DB_FILE = TMP / "pdf_service.db"
     pdf_storage.init_db()
@@ -140,11 +141,13 @@ def ctx():
 
 
 def bank(ctx) -> list:
+    """Return the question bank as an admin sees it in /api/bootstrap."""
     data = ctx["gw"].get("/api/bootstrap", headers=ctx["admin"]).json()
     return [q for a in data["assets"] if a["asset_type"] == "question_bank" for q in json.loads(a["body"])]
 
 
 def wait_until(check, timeout=120, every=0.5):
+    """Call check until it returns something truthy and return that; fail after timeout seconds."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         value = check()
@@ -155,6 +158,7 @@ def wait_until(check, timeout=120, every=0.5):
 
 
 def asset_body(asset_id: int) -> dict:
+    """Return the parsed JSON body of a learning asset, read straight from the monolith's database."""
     db = SessionLocal()
     try:
         return json.loads(db.get(LearningAsset, asset_id).body)
@@ -164,11 +168,13 @@ def asset_body(asset_id: int) -> dict:
 
 # ── Routing & access ─────────────────────────────────────────────────────────
 def test_health_reaches_every_service(ctx):
+    """The gateway's health check reports every service as up."""
     data = ctx["gw"].get("/gateway/health").json()
     assert data["status"] == "healthy", data
 
 
 def test_monolith_routes_and_frontend_are_proxied(ctx):
+    """The UI and the monolith's routes are served through the gateway, with access checks."""
     gw = ctx["gw"]
     assert gw.get("/").status_code == 200 and "<html" in gw.get("/").text.lower()
     assert gw.get("/api/users", headers=ctx["admin"]).status_code == 200
@@ -178,6 +184,7 @@ def test_monolith_routes_and_frontend_are_proxied(ctx):
 
 
 def test_access_control(ctx):
+    """Unauthenticated, learner and forged requests are refused; internal routes are hidden."""
     gw = ctx["gw"]
     assert gw.get("/api/bootstrap").status_code == 401
     assert gw.post("/api/question-bank/delete-bulk", json={"qids": ["52_0"]}, headers=ctx["learner"]).status_code == 403
@@ -195,6 +202,7 @@ def test_access_control(ctx):
 
 # ── Sign-in (core-auth-service) ──────────────────────────────────────────────
 def test_sign_in_and_user_changes_through_the_gateway(ctx):
+    """Creating, signing in and deactivating a user works end to end through the gateway."""
     gw, admin = ctx["gw"], ctx["admin"]
     created = gw.post("/api/users", headers=admin, json={"name": "Gateway Rep", "email": "gateway.rep@example.com",
                                                          "password": "Secret-123", "channel": "HSBC"})
@@ -215,6 +223,7 @@ def test_sign_in_and_user_changes_through_the_gateway(ctx):
 
 
 def test_login_limits_reach_the_client(ctx):
+    """Too many failed logins give the client a 429 with Retry-After."""
     gw = ctx["gw"]
     login_limiter.reset()
     try:
@@ -227,6 +236,7 @@ def test_login_limits_reach_the_client(ctx):
 
 
 def test_old_and_forged_tokens_are_refused(ctx):
+    """Forged, old-format and tampered tokens get 401."""
     gw = ctx["gw"]
     for token in ("forged", f"{ctx['learner_id']}:admin.0123abcd", ctx["admin_token"][:-3] + "abc"):
         assert gw.get("/api/bootstrap", headers={"Authorization": f"Bearer {token}"}).status_code == 401
@@ -236,7 +246,9 @@ def test_old_and_forged_tokens_are_refused(ctx):
 # ── Question bank ────────────────────────────────────────────────────────────
 def test_bootstrap_serves_the_bank_from_mcq_service(ctx):
     # the 340 legacy questions minus 12 placeholders, imported in the background at gateway start
+    """The legacy questions are imported into mcq-gen-service, and learners never see answers."""
     def imported():
+        """The bank once all legacy questions are imported, else None."""
         qs = bank(ctx)
         return qs if len(qs) == 328 else None
     questions = wait_until(imported, timeout=30)
@@ -247,6 +259,7 @@ def test_bootstrap_serves_the_bank_from_mcq_service(ctx):
 
 
 def test_manual_question_lifecycle(ctx):
+    """A hand-written question can be added, edited, reviewed and deleted."""
     gw, h = ctx["gw"], ctx["admin"]
     added = gw.post("/api/questions/add", headers=h, json={"policy_id": REAL_BROCHURE_POLICY, "channel": "HSBC", "question": {
         "type": "MCQ", "question_type": "MCQ", "prompt": "Gateway: how long is the free-look period?",
@@ -267,6 +280,7 @@ def test_manual_question_lifecycle(ctx):
 
 
 def test_generate_batch_is_grounded_in_the_policy_document(ctx):
+    """Generated questions cite the policy document, and a policy without one is refused."""
     gw, h = ctx["gw"], ctx["admin"]
     res = gw.post("/api/questions/generate-batch", headers=h, json={
         "policy_id": REAL_BROCHURE_POLICY, "channel": "HSBC", "count": 4, "types": ["MCQ", "TrueFalse"], "difficulty": "Medium"})
@@ -281,6 +295,7 @@ def test_generate_batch_is_grounded_in_the_policy_document(ctx):
 
 
 def test_compose_mixes_legacy_and_new_questions_and_grades(ctx):
+    """A test made from old and new questions can be taken and graded; questions sent by the client are ignored."""
     gw, admin = ctx["gw"], ctx["admin"]
     legacy = next(q for q in bank(ctx) if q["qid"] == "52_0")
     new = gw.post("/api/questions/add", headers=admin, json={"policy_id": REAL_BROCHURE_POLICY, "channel": "HSBC", "question": {
@@ -304,6 +319,7 @@ def test_compose_mixes_legacy_and_new_questions_and_grades(ctx):
 
 
 def test_learners_get_no_answers_and_only_their_tests(ctx):
+    """Learners get papers without answers, and only for tests assigned to them."""
     gw, admin, learner = ctx["gw"], ctx["admin"], ctx["learner"]
     test = gw.post("/api/tests/compose", headers=admin, json={
         "title": "Gateway paper", "qids": ["52_0", "52_1"], "assigned_users": [ctx["learner_id"]]}).json()
@@ -317,6 +333,7 @@ def test_learners_get_no_answers_and_only_their_tests(ctx):
 
 
 def test_violations_are_logged_server_side(ctx):
+    """Proctoring events are recorded by the server, whatever the browser claims."""
     gw, admin, learner = ctx["gw"], ctx["admin"], ctx["learner"]
     test = gw.post("/api/tests/compose", headers=admin, json={
         "title": "Proctored", "qids": ["52_0"], "assigned_users": [ctx["learner_id"]]}).json()
@@ -369,6 +386,7 @@ def test_stopping_a_video_that_is_not_rendering_is_refused(ctx):
 
 # ── Upload with grounded auto-generation ─────────────────────────────────────
 def test_upload_generates_grounded_content_instead_of_hardcoded_chapters(ctx):
+    """Uploading a document generates grounded questions and video modules, not the sample chapters."""
     gw, h = ctx["gw"], ctx["admin"]
     before = len(bank(ctx))
     res = gw.post("/api/documents/upload", headers=h,
@@ -408,6 +426,7 @@ def test_upload_generates_grounded_content_instead_of_hardcoded_chapters(ctx):
 
 # ── Leads & the practice call ────────────────────────────────────────────────
 def test_practice_call_through_the_gateway(ctx):
+    """A learner can run a practice call on their own leads, but not on someone else's."""
     gw, learner = ctx["gw"], ctx["learner"]
     leads = gw.get("/api/leads/practice", headers=learner, params={"count": 5, "user_id": ctx["learner_id"]}).json()
     assert leads and all(l["user_id"] == ctx["learner_id"] for l in leads)
@@ -432,6 +451,7 @@ def test_practice_call_through_the_gateway(ctx):
 
 
 def test_policy_delete_retires_its_tests_but_keeps_call_records(ctx):
+    """Deleting a policy retires its tests and keeps unrelated call records (BUG-24)."""
     gw, admin = ctx["gw"], ctx["admin"]
     created = gw.post("/api/documents/upload", headers=admin, data={"content_name": "Short-lived", "auto_generate": "false"},
                       files={"file": ("short.txt", b"The grace period is 30 days for annual premiums under this plan.", "text/plain")}).json()
@@ -464,6 +484,7 @@ def test_policy_delete_retires_its_tests_but_keeps_call_records(ctx):
 
 # ── Reports ──────────────────────────────────────────────────────────────────
 def test_reports_and_phases_through_the_gateway(ctx):
+    """Reports and phases work through the gateway, with admin and own-user checks."""
     gw, admin, learner = ctx["gw"], ctx["admin"], ctx["learner"]
     report = gw.get("/api/reports/executive", headers=admin)
     assert report.status_code == 200 and report.json()["totals"]["attempts"] >= 1
@@ -478,13 +499,14 @@ def test_reports_and_phases_through_the_gateway(ctx):
 
 # ── Frontend contract: every call the UI makes still reaches a working handler ──
 def frontend_calls() -> set:
-    """(method, path) for every api()/apiForm() call in frontend/*.js; ${...} becomes {}."""
+    """(method, path) for every api() call in frontend-v2/js (all folders); ${...} becomes {}."""
     import re
     calls = set()
-    for f in (ROOT / "frontend").glob("*.js"):
+    for f in (ROOT / "frontend-v2" / "js").rglob("*.js"):
         src = f.read_text(encoding="utf-8")
         for m in re.finditer(r"\bapi(Form)?\(\s*([`'\"])(.*?)\2", src):
             path = re.sub(r"\$\{[^}]*\}", "{}", m.group(3)).split("?")[0]
+            path = path.split("${")[0]  # a query string built inside ${...}: keep the path
             opts = src[m.end():m.end() + 400]
             opts = opts[: opts.find(");")] if ");" in opts else opts
             method = re.search(r"method:\s*'([A-Z]+)'", opts)
@@ -493,6 +515,7 @@ def frontend_calls() -> set:
 
 
 def test_every_frontend_call_reaches_a_handler(ctx):
+    """Every API path the frontend calls reaches a handler (no 404 or 405)."""
     gw, A, L, me = ctx["gw"], ctx["admin"], ctx["learner"], ctx["learner_id"]
     lead = gw.get("/api/leads/practice", headers=L, params={"user_id": me}).json()[0]["id"]
     test = gw.post("/api/tests/compose", headers=A, json={"title": "Contract", "qids": ["52_0"], "assigned_users": [me]}).json()["id"]
@@ -506,6 +529,25 @@ def test_every_frontend_call_reaches_a_handler(ctx):
         ("POST", "/admin/assets/assign"): (A, "/api/admin/assets/assign", {"json": {"asset_id": 40, "user_ids": [me]}}),
         ("POST", "/admin/leads/bulk-assign"): (A, "/api/admin/leads/bulk-assign", {"json": {"lead_ids": [lead], "user_ids": [me]}}),
         ("POST", "/admin/leads/bulk-upload"): (A, "/api/admin/leads/bulk-upload", {"files": {"file": csv}}),
+        ("GET", "/admin/auto-generation"): (A, "/api/admin/auto-generation", {}),
+        ("GET", "/admin/leads/template"): (A, "/api/admin/leads/template", {}),
+        ("GET", "/admin/leads/rules"): (A, "/api/admin/leads/rules", {}),
+        ("PUT", "/admin/leads/rules/{}"): (A, f"/api/admin/leads/rules/{gone}", {"json": {}}),
+        ("DELETE", "/admin/leads/rules/{}"): (A, f"/api/admin/leads/rules/{gone}", {}),
+        ("POST", "/admin/leads/rules/order"): (A, "/api/admin/leads/rules/order", {"json": {"ids": []}}),
+        ("POST", "/admin/leads/rules/apply"): (A, "/api/admin/leads/rules/apply", {"json": {"dry_run": True}}),
+        ("GET", "/admin/leads/performance"): (A, "/api/admin/leads/performance", {}),
+        ("POST", "/admin/leads/performance/apply"): (A, "/api/admin/leads/performance/apply", {}),
+        ("GET", "/leads/my-profile"): (L, "/api/leads/my-profile", {}),
+        ("GET", "/reports/team-skills"): (A, "/api/reports/team-skills", {}),
+        ("GET", "/roleplay/assignments"): (A, "/api/roleplay/assignments", {}),
+        ("POST", "/roleplay/assignments"): (A, "/api/roleplay/assignments", {"json": {"scenario_ids": [1], "user_ids": [me]}}),
+        ("DELETE", "/roleplay/assignments/{}"): (A, f"/api/roleplay/assignments/{gone}", {}),
+        ("GET", "/roleplay/my-path"): (L, "/api/roleplay/my-path", {}),
+        ("GET", "/roleplay/progress"): (A, "/api/roleplay/progress", {"params": {"user_ids": str(me)}}),
+        ("GET", "/roleplay/sessions/{}/report"): (L, "/api/roleplay/sessions/1/report", {}),
+        ("POST", "/roleplay/sessions/{}/abandon"): (L, f"/api/roleplay/sessions/{gone}/abandon", {"json": {"duration_seconds": 30}}),
+        ("POST", "/assets/{}/stop-render"): (A, f"/api/assets/{gone}/stop-render", {}),
         ("GET", "/admin/auto-generation/{}"): (A, f"/api/admin/auto-generation/{gone}", {}),
         ("POST", "/admin/policies/{}/regenerate-modules"): (A, f"/api/admin/policies/{gone}/regenerate-modules", {"json": {}}),
         ("PUT", "/admin/policies/{}/archive"): (A, f"/api/admin/policies/{gone}/archive", {}),
@@ -514,7 +556,6 @@ def test_every_frontend_call_reaches_a_handler(ctx):
         ("GET", "/admin/teams"): (A, "/api/admin/teams", {}),
         ("DELETE", "/admin/teams/{}"): (A, f"/api/admin/teams/{gone}", {}),
         ("PUT", "/admin/teams/{}/members"): (A, f"/api/admin/teams/{team}/members", {"json": [me]}),
-        ("POST", "/ai/chat"): (L, "/api/ai/chat", {"json": {"message": "What is a grace period?"}}),
         ("POST", "/assessments/submit"): (L, "/api/assessments/submit", {"json": {"assessment_id": test, "answers": {"0": "x"}}}),
         ("DELETE", "/assessments/{}"): (A, f"/api/assessments/{gone}", {}),
         ("PUT", "/assessments/{}/assign"): (A, f"/api/assessments/{test}/assign", {"json": {"user_ids": [me]}}),
@@ -527,9 +568,7 @@ def test_every_frontend_call_reaches_a_handler(ctx):
         ("GET", "/bootstrap"): (L, "/api/bootstrap", {}),
         ("POST", "/channels"): (A, "/api/channels", {"json": {"name": "Contract channel"}}),
         ("DELETE", "/channels/{}"): (A, "/api/channels/Contract%20channel", {}),
-        ("POST", "/content/module"): (A, "/api/content/module", {"json": {"policy_id": 6, "topic": "grace period", "render_video": False}}),
         ("POST", "/documents/upload"): (A, "/api/documents/upload", {"files": {"file": txt}, "data": {"auto_generate": "false"}}),
-        ("POST", "/leads/assign"): (A, "/api/leads/assign", {"json": {"lead_id": lead, "user_id": me}}),
         ("GET", "/leads/practice"): (L, "/api/leads/practice", {"params": {"count": 5, "user_id": me}}),
         ("POST", "/leads/{}/chat"): (L, f"/api/leads/{lead}/chat", {"json": history}),
         ("POST", "/leads/{}/evaluate"): (L, f"/api/leads/{lead}/evaluate", {"json": history}),
@@ -555,9 +594,7 @@ def test_every_frontend_call_reaches_a_handler(ctx):
         ("POST", "/reports/learner/{}/coaching"): (A, f"/api/reports/learner/{me}/coaching", {}),
         ("POST", "/tests/compose"): (A, "/api/tests/compose", {"json": {"title": "Contract 2", "qids": ["52_1"], "assigned_users": [me]}}),
         ("POST", "/tts"): (L, "/api/tts", {"json": {"text": "x" * 5000}}),  # refused by size: no network needed
-        ("POST", "/users"): (A, "/api/users", {"json": {"name": "Contract User", "email": "contract.user@example.com", "password": "x1"}}),
         ("DELETE", "/users/{}"): (A, f"/api/users/{gone}", {}),
-        ("PUT", "/users/{}"): (A, f"/api/users/{gone}", {"json": {"branch": "X"}}),
         ("POST", "/users/{}/activate"): (A, f"/api/users/{gone}/activate", {}),
         ("GET", "/users/{}/phases"): (L, f"/api/users/{me}/phases", {}),
         ("POST", "/users/{}/violation"): (L, f"/api/users/{me}/violation", {}),
@@ -575,6 +612,7 @@ def test_every_frontend_call_reaches_a_handler(ctx):
 
 # ── Bootstrap, assembled from every owner ────────────────────────────────────
 def test_bootstrap_is_assembled_from_the_owners(ctx):
+    """/api/bootstrap is assembled from the services that own each part of the data."""
     gw, admin, learner, me = ctx["gw"], ctx["admin"], ctx["learner"], ctx["learner_id"]
     test = gw.post("/api/tests/compose", headers=admin, json={"title": "Bootstrap check", "qids": ["52_0", "52_1"],
                                                                "assigned_users": [me]}).json()
@@ -614,18 +652,19 @@ def test_bootstrap_is_assembled_from_the_owners(ctx):
 
 # ── CORS (SEC-08) ────────────────────────────────────────────────────────────
 def test_cors_allows_only_the_whitelist(ctx):
+    """CORS allows no other origin by default (the v2 UI forwards every call), and never on the monolith."""
     gw = ctx["gw"]
     preflight = {"Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"}
     evil = gw.options("/api/bootstrap", headers={"Origin": "https://evil.example", **preflight})
     assert "access-control-allow-origin" not in evil.headers
-    served_alone = gw.options("/api/bootstrap", headers={"Origin": "http://127.0.0.1:5500", **preflight})
-    assert served_alone.headers.get("access-control-allow-origin") == "http://127.0.0.1:5500"
-    assert "access-control-allow-credentials" not in served_alone.headers
+    old_ui = gw.options("/api/bootstrap", headers={"Origin": "http://127.0.0.1:5500", **preflight})  # the removed v1 UI's port
+    assert "access-control-allow-origin" not in old_ui.headers
     assert "access-control-allow-origin" not in ctx["monolith"].get("/api/health", headers={"Origin": "https://evil.example"}).headers
 
 
 # ── Regenerating the hardcoded-chapter videos (BUG-21) ───────────────────────
 def test_regenerate_modules_from_the_policys_own_document(ctx):
+    """Regenerating a policy's modules replaces the sample chapters with videos from its own document."""
     gw, h = ctx["gw"], ctx["admin"]
     url = f"/api/admin/policies/{REAL_BROCHURE_POLICY}/regenerate-modules"
     assert gw.post(url, headers=ctx["learner"], json={}).status_code == 403

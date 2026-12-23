@@ -1,3 +1,4 @@
+"""Configuration for the API gateway (port 8000). Variables use the GATEWAY_ prefix."""
 from pathlib import Path
 from typing import List
 from pydantic import AliasChoices, Field
@@ -8,6 +9,7 @@ SERVICE_DIR = Path(__file__).resolve().parent
 
 
 class Settings(BaseSettings):
+    """Settings for this service, read from environment variables and the shared .env file at the project root."""
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_prefix="GATEWAY_", extra="ignore")
 
     service_name: str = "api-gateway"
@@ -33,10 +35,10 @@ class Settings(BaseSettings):
     auth_secret: str = Field("", validation_alias=AliasChoices("GATEWAY_AUTH_SECRET", "TRAINING_AUTH_SECRET"))
     identity_cache_seconds: float = 30.0
 
-    # SEC-08: the gateway serves the frontend itself (same origin, no CORS needed). Cross-origin
-    # access only for the stand-alone frontend (frontend/serve.bat on :5500). Set
-    # GATEWAY_CORS_ORIGINS='["https://training.example.com"]' for another host; never "*".
-    cors_origins: List[str] = ["http://127.0.0.1:5500", "http://localhost:5500"]
+    # SEC-08: the v2 UI (frontend-v2/serve.py on :8011) forwards every call to the gateway, so the
+    # browser stays on one origin and no CORS is needed. To let a UI on another host call the
+    # gateway directly, set GATEWAY_CORS_ORIGINS='["https://training.example.com"]'; never "*".
+    cors_origins: List[str] = []
     render_poll_seconds: float = 5.0
     import_legacy_questions_on_start: bool = True
     # Grounded content made when an upload asks for "generate now"
@@ -50,6 +52,7 @@ class Settings(BaseSettings):
     render_scripts: bool = True
 
     def init_dirs(self):
+        """Create the folders this service writes to, if they do not exist yet."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
 

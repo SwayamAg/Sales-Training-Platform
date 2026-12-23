@@ -1,3 +1,8 @@
+"""The monolith backend (FastAPI app on port 8010).
+
+It owns policies, uploaded documents, learning assets (videos, question banks, notes) and
+learner progress. Requests reach it through the API gateway on port 8000.
+"""
 from contextlib import asynccontextmanager
 import json
 import logging
@@ -34,6 +39,7 @@ from .roleplay_engine import seed_scenarios
 settings = get_settings()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    """Prepare the database when the app starts."""
     startup()
     yield
 
@@ -46,7 +52,6 @@ app.include_router(roleplay_router)
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
-FRONTEND_DIR = ROOT_DIR / "frontend"
 
 # Only the API gateway calls this service (browsers talk to the gateway), so no CORS here (SEC-08)
 app.middleware("http")(auth_middleware)
@@ -64,6 +69,11 @@ LEGACY_ALIASES = {"policies": {"file_id": ["document_id", "source_document_id"],
 
 
 def row_dict(row) -> dict:
+    """Turn a database row into a dict for JSON.
+
+    The password hash is dropped, old column names are added as aliases for older clients,
+    and datetimes become UTC ISO strings.
+    """
     data = {column.name: getattr(row, column.name) for column in row.__table__.columns}
     data.pop("password_hash", None)
     for new, olds in LEGACY_ALIASES.get(row.__tablename__, {}).items():
@@ -76,6 +86,7 @@ def row_dict(row) -> dict:
 
 
 def asset_dict(asset: LearningAsset) -> dict:
+    """Turn a learning asset into a dict; video packages also say whether their MP4 is missing."""
     data = row_dict(asset)
     if asset.asset_type == "video_package":
         data["video_missing"] = video_file_missing(asset)
@@ -83,6 +94,7 @@ def asset_dict(asset: LearningAsset) -> dict:
 
 
 def ensure_database() -> None:
+    """Create or upgrade the tables, then add the seed data and any missing question ids."""
     rename_old_tables()
     Base.metadata.create_all(bind=engine)
     migrate_sqlite()
@@ -96,16 +108,19 @@ def ensure_database() -> None:
 
 
 def startup() -> None:
+    """Run once when the app starts."""
     ensure_database()
 
 
 @app.get("/api/health")
 def health() -> dict:
+    """Health check: the app is up and which model it is set to use."""
     return {"ok": True, "model": settings.ollama_model, "database": "connected"}
 
 
 @app.get("/api/ai/status")
 async def ai_status() -> dict:
+    """Whether the AI model can be reached."""
     return await ai_service.status()
 
 
@@ -127,6 +142,7 @@ def bootstrap(db: Session = Depends(get_db)) -> dict:
 # ─── Documents & Policies ─────────────────────────────────────────────────────
 @app.get("/api/documents")
 def list_documents(db: Session = Depends(get_db)) -> list[dict]:
+    """List uploaded documents, newest first, with the policy each one belongs to."""
     docs = db.query(UploadedFile).order_by(UploadedFile.id.desc()).all()
     results = []
     for d in docs:
@@ -141,6 +157,7 @@ def list_documents(db: Session = Depends(get_db)) -> list[dict]:
 
 @app.get("/api/documents/{document_id}")
 def get_document(document_id: int, db: Session = Depends(get_db)) -> dict:
+    """Return one uploaded document with its policy (404 if not found)."""
     doc = db.get(UploadedFile, document_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -164,6 +181,10 @@ async def upload_document(
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ) -> dict:
+    """Upload a policy document and create a policy for it.
+
+    With auto_generate, learning assets are generated from it in the background.
+    """
     allowed_ext = (".pdf", ".docx", ".txt")
     if not any(file.filename.lower().endswith(e) for e in allowed_ext):
         raise HTTPException(status_code=400, detail="Only PDF, DOCX, or TXT files are supported")
@@ -176,11 +197,13 @@ async def upload_document(
 
 @app.get("/api/policies/{policy_id}/pdf")
 def get_policy_pdf(policy_id: int, db: Session = Depends(get_db)):
+    """Send a policy's source document as a PDF."""
     target_path, doc = policy_source_file(db, policy_id)
     return FileResponse(str(target_path), media_type="application/pdf", filename=doc.filename)
 
 @app.post("/api/policies/{policy_id}/approve")
 def approve_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
+    """Mark a policy as Approved."""
     policy = db.get(Policy, policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
@@ -192,6 +215,7 @@ def approve_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
 
 @app.put("/api/policies/{policy_id}")
 def update_policy(policy_id: int, payload: dict, db: Session = Depends(get_db)) -> dict:
+    """Change a policy's editable fields (title, product type, category, ...)."""
     policy = db.get(Policy, policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
@@ -215,6 +239,10 @@ def update_policy(policy_id: int, payload: dict, db: Session = Depends(get_db)) 
 
 @app.delete("/api/policies/{policy_id}")
 def delete_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
+    """Delete a policy with its learning assets and uploaded document.
+
+    Its tests and cached lead guidance are cleaned up by the other services, which the gateway calls.
+    """
     policy = db.get(Policy, policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
@@ -236,6 +264,7 @@ def delete_policy(policy_id: int, db: Session = Depends(get_db)) -> dict:
 # ─── Assets (Videos) ──────────────────────────────────────────────────────────
 @app.post("/api/assets/{asset_id}/approve")
 def approve_asset(asset_id: int, db: Session = Depends(get_db)) -> dict:
+    """Mark a learning asset as Approved."""
     asset = db.get(LearningAsset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -246,6 +275,7 @@ def approve_asset(asset_id: int, db: Session = Depends(get_db)) -> dict:
 
 @app.delete("/api/assets/{asset_id}")
 def delete_asset(asset_id: int, db: Session = Depends(get_db)) -> dict:
+    """Delete a learning asset."""
     asset = db.get(LearningAsset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -256,6 +286,7 @@ def delete_asset(asset_id: int, db: Session = Depends(get_db)) -> dict:
 
 @app.post("/api/assets/approve-bulk")
 def approve_assets_bulk(payload: BulkApproveRequest, db: Session = Depends(get_db)) -> dict:
+    """Approve the listed learning assets, or all of them when no ids are given."""
     query = db.query(LearningAsset)
     if payload.ids:
         query = query.filter(LearningAsset.id.in_(payload.ids))
@@ -269,6 +300,7 @@ def approve_assets_bulk(payload: BulkApproveRequest, db: Session = Depends(get_d
 
 @app.post("/api/assets/{asset_id}/render-video")
 def render_video(asset_id: int, db: Session = Depends(get_db)) -> dict:
+    """Render a video asset's preview MP4 here in the monolith and save the result on the asset."""
     asset = db.get(LearningAsset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -290,6 +322,7 @@ def render_video(asset_id: int, db: Session = Depends(get_db)) -> dict:
 
 @app.put("/api/admin/policies/{pid}/archive")
 def archive_policy(pid: int, db: Session = Depends(get_db)):
+    """Archive a policy, or unarchive it if it is already archived."""
     policy = db.get(Policy, pid)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
@@ -300,6 +333,7 @@ def archive_policy(pid: int, db: Session = Depends(get_db)):
 
 @app.get("/api/question-bank")
 def get_question_bank(policy_id: Optional[int] = None, channel: Optional[str] = None, db: Session = Depends(get_db)) -> dict:
+    """Return the questions in the question-bank assets, optionally filtered by policy and channel."""
     query = db.query(LearningAsset).filter(LearningAsset.asset_type == "question_bank")
     if policy_id is not None:
         query = query.filter(LearningAsset.policy_id == policy_id)
@@ -331,6 +365,7 @@ def get_question_bank(policy_id: Optional[int] = None, channel: Optional[str] = 
 
 @app.post("/api/question-bank/review")
 def review_question_bank(payload: QuestionBankReviewRequest, db: Session = Depends(get_db)) -> dict:
+    """Set the review status of questions in the question bank, by question id."""
     status_by_qid = {item.qid: item.review_status for item in payload.items}
     found = questions_by_qid(db, list(status_by_qid))
     touched = {}
@@ -346,6 +381,7 @@ def review_question_bank(payload: QuestionBankReviewRequest, db: Session = Depen
 # ─── AI ───────────────────────────────────────────────────────────────────────
 @app.post("/api/ai/generate-assets")
 async def generate_assets(payload: GenerateRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
+    """Generate learning assets (questions and more) for a policy with the AI model."""
     policy = db.get(Policy, payload.policy_id)
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
@@ -361,8 +397,9 @@ async def generate_assets(payload: GenerateRequest, background_tasks: Background
     return {"ok": True}
 
 
-@app.post("/api/ai/chat")
+@app.post("/api/ai/chat") #SAM
 async def chat(payload: ChatRequest) -> dict:
+    """Answer a learner's question as a sales training coach."""
     answer = await ai_service.complete(
         (
             "You are an expert Canara HSBC Life sales training coach. Answer the user's insurance questions concisely and clearly. "
@@ -384,6 +421,7 @@ logger = logging.getLogger(__name__)
 # Phases, progress summaries, reports and the leaderboard moved to microservices/analytics_service.
 @app.post("/api/progress")
 def update_progress(payload: ProgressUpdate, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Record that a learner viewed or finished an asset. Learners can only record their own."""
     if request.state.role != "admin":
         payload.user_id = request.state.user_id  # learners record only their own viewing
     existing = db.query(UserProgress).filter(
@@ -399,6 +437,7 @@ def update_progress(payload: ProgressUpdate, request: Request, db: Session = Dep
 
 @app.post("/api/question-bank/delete-bulk")
 def delete_questions_bulk(payload: BulkDeleteQuestionsRequest, db: Session = Depends(get_db)) -> dict:
+    """Delete questions from every question bank, by question id."""
     target_qids = set(payload.qids)
     assets = db.query(LearningAsset).filter(LearningAsset.asset_type == "question_bank").all()
     count = 0
@@ -416,8 +455,12 @@ def delete_questions_bulk(payload: BulkDeleteQuestionsRequest, db: Session = Dep
     return {"ok": True, "deleted": count}
 
 
-@app.post("/api/learning/study-notes")
+@app.post("/api/learning/study-notes") #SAM
 async def generate_study_notes(payload: StudyNotesRequest, db: Session = Depends(get_db)) -> dict:
+    """Return study notes for a learning asset, generating them with the AI model the first time.
+
+    Notes are cached on the asset, so later requests return at once.
+    """
     asset = db.get(LearningAsset, payload.asset_id)
     policy = db.get(Policy, asset.policy_id) if asset and asset.policy_id else None
     title = payload.topic_title or (asset.title if asset else "Training topic")
@@ -517,6 +560,7 @@ def rename_old_tables() -> None:
 
 
 def migrate_sqlite() -> None:
+    """Add columns that older SQLite databases are missing. Does nothing on other databases."""
     if not settings.database_url.startswith("sqlite"):
         return
     try:
@@ -567,8 +611,9 @@ def migrate_sqlite() -> None:
         print(f"Migration note: {e}")
 
 
-@app.post("/api/questions/generate")
+@app.post("/api/questions/generate") #SAM
 async def generate_question(payload: QuestionGenerateRequest, db: Session = Depends(get_db)) -> dict:
+    """Have the AI model write one MCQ or scenario question for a policy (or general topics)."""
     policy = None
     if payload.policy_id > 0:
         policy = db.get(Policy, payload.policy_id)
@@ -593,6 +638,7 @@ async def generate_question(payload: QuestionGenerateRequest, db: Session = Depe
 
 @app.post("/api/questions/add")
 def add_question(payload: QuestionAddRequest, db: Session = Depends(get_db)) -> dict:
+    """Add a question to a policy's question bank, creating the bank if needed."""
     pid = payload.policy_id if payload.policy_id > 0 else None
     
     asset = db.query(LearningAsset).filter(
@@ -630,8 +676,3 @@ def add_question(payload: QuestionAddRequest, db: Session = Depends(get_db)) -> 
     
     return {"ok": True, "qid": new_q["qid"]}
 
-
-# ─── Frontend (static SPA) ────────────────────────────────────────────────────
-# Mounted last so every /api route above takes precedence.
-if FRONTEND_DIR.exists():
-    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
