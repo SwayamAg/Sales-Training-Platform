@@ -15,7 +15,7 @@ This file follows every call that reaches video-gen-service. Each one starts at 
 
 | Short name | Folder |
 |---|---|
-| `FE` | `frontend-v2/js` (the v2 UI, port 8011) |
+| `FE` | `frontend/js` (the v2 UI, port 8011) |
 | `GW` | `microservices/gateway` (port 8000) |
 | `VG` | `microservices/video_gen_service` (port 8004) |
 | `BE` | `backend` (the monolith, port 8010) |
@@ -33,7 +33,7 @@ All line numbers were read from the code on 23 Dec 2026, including the `#SAM` li
           adds "Authorization: Bearer"    FE/core.js:19
           fetch('/api' + path)            FE/core.js:23
              │
-             ──► UI server :8011  _route()            frontend-v2/serve.py:89
+             ──► UI server :8011  _route()            frontend/serve.py:89
                    path starts with /api/ or /generated/ ?   serve.py:91 (list at :22)
                    ──► _proxy()                       serve.py:41
                          conn.request(...)            serve.py:49
@@ -396,7 +396,7 @@ gateway startup: lifespan()               GW/main.py:50
 <video> learner                           FE/learner/videos.js:102
 <video> learner remedial                  FE/learner/assessments.js:53
    ──► GET /generated/<name>.mp4  (the browser, not api())
-          ──► serve.py _route() ──► _proxy()          frontend-v2/serve.py:91 ──► :41
+          ──► serve.py _route() ──► _proxy()          frontend/serve.py:91 ──► :41
                 ──► GW generated_media()              GW/videos.py:134   ★ :134  (route :133)
                       .mp4 ──► forward(GET /videos/<name>)   videos.py:137 ──► GW/proxy.py:13
                       │       └──► VG get_video()      VG/main.py:221   ★ :221

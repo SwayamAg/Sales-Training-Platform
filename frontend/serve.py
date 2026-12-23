@@ -1,7 +1,7 @@
 """Serve the v2 frontend on its own port and pass API and media calls to the gateway.
 
-    python frontend-v2/serve.py            # http://127.0.0.1:8011
-    V2_PORT=8020 GATEWAY_URL=http://127.0.0.1:8000 python frontend-v2/serve.py
+    python frontend/serve.py            # http://127.0.0.1:8011
+    V2_PORT=8020 GATEWAY_URL=http://127.0.0.1:8000 python frontend/serve.py
 
 Static files come from this folder. /api/*, /generated/* and /uploads/* go to the
 gateway unchanged (method, headers, body, Range), so the browser sees one origin and

@@ -2,7 +2,7 @@
 
 How to use the Canara HSBC Life Sales Training Platform as an **admin** or a **sales learner**: where each feature lives and what to do, step by step.
 
-Open the app at **http://127.0.0.1:8011** and sign in with your email and password. Demo account details are in `pass.txt`, which is kept private and not in git. This guide describes that UI (v2), the platform's only UI. If the page does not open, start the platform with `python start.py`, or the UI alone with `python frontend-v2/serve.py`.
+Open the app at **http://127.0.0.1:8011** and sign in with your email and password. Demo account details are in `pass.txt`, which is kept private and not in git. This guide describes that UI (v2), the platform's only UI. If the page does not open, start the platform with `python start.py`, or the UI alone with `python frontend/serve.py`.
 
 ---
 

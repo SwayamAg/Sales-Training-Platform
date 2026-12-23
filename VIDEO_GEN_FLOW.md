@@ -52,15 +52,15 @@ Two background loops keep things moving:
 
 ## 1. Where the frontend starts it
 
-Every call goes through `api()` in `frontend-v2/js/core.js:17`. It adds the login token (`core.js:19`) and sends `fetch('/api' + path)` (`core.js:23`) to the UI server on 8011. The UI server passes it to the gateway unchanged (`frontend-v2/serve.py:49`).
+Every call goes through `api()` in `frontend/js/core.js:17`. It adds the login token (`core.js:19`) and sends `fetch('/api' + path)` (`core.js:23`) to the UI server on 8011. The UI server passes it to the gateway unchanged (`frontend/serve.py:49`).
 
 There are **five triggers**:
 
 | # | Where in the UI | Button | Handler wired at | Handler function | API call it makes |
 |---|---|---|---|---|---|
-| T1 | Admin → Create Content → Generate | **Generate content** (videos ticked) | `frontend-v2/js/admin/content.js:133` | `generate()`, `content.js:234` | `POST /api/admin/policies/{policyId}/regenerate-modules` (`content.js:260`) |
-| T2 | Admin → Create Content → Upload | **Upload document** with "generate now" ticked | `frontend-v2/js/admin/content.js:122` | `upload()`, `content.js:209` | `POST /api/documents/upload` (form data, `content.js:225`) |
-| T3 | Admin → Training Videos → open a product | **Render video** / **Re-render** | `frontend-v2/js/admin/videos.js:131` (button), action map `videos.js:151` | `render` action, `videos.js:154` | `POST /api/assets/{id}/render-video` |
+| T1 | Admin → Create Content → Generate | **Generate content** (videos ticked) | `frontend/js/admin/content.js:133` | `generate()`, `content.js:234` | `POST /api/admin/policies/{policyId}/regenerate-modules` (`content.js:260`) |
+| T2 | Admin → Create Content → Upload | **Upload document** with "generate now" ticked | `frontend/js/admin/content.js:122` | `upload()`, `content.js:209` | `POST /api/documents/upload` (form data, `content.js:225`) |
+| T3 | Admin → Training Videos → open a product | **Render video** / **Re-render** | `frontend/js/admin/videos.js:131` (button), action map `videos.js:151` | `render` action, `videos.js:154` | `POST /api/assets/{id}/render-video` |
 | T4 | Admin → Training Videos → open a product | **Stop render** / **Stop all N renders** | `videos.js:130` and `videos.js:114` (buttons) | `stop`, `videos.js:155-157`; `stop-all`, `videos.js:159-162` | `POST /api/assets/{id}/stop-render` (once per video) |
 | T5 | Admin preview, learner video page, learner "Watch Remedial Video" | the `<video>` player | `admin/videos.js:120`, `learner/videos.js:102`, `learner/assessments.js:53` | the browser | `GET /generated/<file>.mp4` |
 
@@ -83,7 +83,7 @@ So from this page a run makes at most 6 videos. If you picked different channels
 | While anything is generating or rendering, the page reloads its data every 6 seconds | `videos.js:67-68` |
 | An open product refreshes every 6 seconds while one of its videos renders | `watch()`, `videos.js:145-150` |
 
-**How the UI decides what to show for each video.** `videoState()` (`frontend-v2/js/core.js:326-333`) reads the video's `render_status` and `preview_video_url`:
+**How the UI decides what to show for each video.** `videoState()` (`frontend/js/core.js:326-333`) reads the video's `render_status` and `preview_video_url`:
 - A video with a URL is **ready**.
 - `Processing` means **rendering**, and the Stop button is shown.
 - `Script Ready`, `Not Rendered` or `Queued` means **unrendered**, and the Render video button is shown.
@@ -526,13 +526,13 @@ Progress stages saved along the way: `narrating`, `rendering`, `lip-sync`, `comp
 | 1. The render finishes and the job row says `succeeded`, with `result.preview_video_url = /generated/<file>.mp4` | `renderer.py:231-233`, `:267` |
 | 2. Within 5 seconds the gateway's sync loop sees it (`GET /jobs/{id}`) | `microservices/gateway/videos.py:163` |
 | 3. It copies the URL, length and status onto the video in the monolith | `videos.py:173-174` → `backend/internal_routes.py:98` |
-| 4. The admin page's timer reloads `/api/bootstrap` | `frontend-v2/js/admin/videos.js:68` or `:147`; `core.js:38` |
-| 5. `videoState()` now says **ready** | `frontend-v2/js/core.js:328` |
-| 6. **Preview video** shows `<video src="/generated/<file>.mp4">` | `frontend-v2/js/admin/videos.js:120` |
-| 7. The browser asks 8011 for the file, and `serve.py` passes `/generated/` paths on | `frontend-v2/serve.py:22`, `:49` |
+| 4. The admin page's timer reloads `/api/bootstrap` | `frontend/js/admin/videos.js:68` or `:147`; `core.js:38` |
+| 5. `videoState()` now says **ready** | `frontend/js/core.js:328` |
+| 6. **Preview video** shows `<video src="/generated/<file>.mp4">` | `frontend/js/admin/videos.js:120` |
+| 7. The browser asks 8011 for the file, and `serve.py` passes `/generated/` paths on | `frontend/serve.py:22`, `:49` |
 | 8. The gateway sends `.mp4` requests to video-gen | `microservices/gateway/videos.py:133-137` |
 | 9. `get_video()` checks the name is safe, finds the file in `OUTPUT/` (or the older `generated/`) and streams it | `microservices/video_gen_service/main.py:183-189` (name check at `:38`, folders at `config.py:130`) |
-| 10. After the admin approves the video (`POST /api/assets/{id}/approve` → `backend/main.py:266`), learners see it | `frontend-v2/js/learner/videos.js:102` |
+| 10. After the admin approves the video (`POST /api/assets/{id}/approve` → `backend/main.py:266`), learners see it | `frontend/js/learner/videos.js:102` |
 
 ---
 

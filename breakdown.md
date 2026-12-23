@@ -58,7 +58,7 @@ There are two roles: **admin** (trainers and managers) and **sales** (learners).
 - **Rules:**
   - An unknown email and a wrong password get exactly the same answer, so the login cannot be used to find out which emails exist.
   - Deactivated users cannot sign in.
-- **Code:** `microservices/core_auth_service/main.py` (`login`), `tokens.py`, `frontend-v2/js/app.js`.
+- **Code:** `microservices/core_auth_service/main.py` (`login`), `tokens.py`, `frontend/js/app.js`.
 
 ### Login rate limits
 - **What:** stops password guessing.
@@ -111,7 +111,7 @@ A **product** (called `policy` in the code) is one insurance plan with its broch
 
 ### Assign a product
 - **What:** assign a product to a channel, a sales campaign, chosen learners, or everyone.
-- **Code:** `backend/ext_routes.py`, `frontend-v2/js/admin/assign.js`.
+- **Code:** `backend/ext_routes.py`, `frontend/js/admin/assign.js`.
 
 ---
 
@@ -207,7 +207,7 @@ Everything the AI writes or checks is grounded in the brochure through this feat
   - The admin can preview, approve (one or all), re-render, assign, archive or delete.
   - Failed renders show the reason.
   - The page refreshes itself while work is running.
-- **Code:** `frontend-v2/js/admin/videos.js`.
+- **Code:** `frontend/js/admin/videos.js`.
 
 ---
 
@@ -295,7 +295,7 @@ Everything the AI writes or checks is grounded in the brochure through this feat
     - **Script:** the trainer script, scene by scene.
     - **Objections:** customer objections and how to answer them.
 - **Progress:** watching a video records it. Watched videos count towards Phase 1 of the journey (section 15).
-- **Code:** `frontend-v2/js/learner/videos.js`, `backend/main.py` (`generate_study_notes`, `update_progress`).
+- **Code:** `frontend/js/learner/videos.js`, `backend/main.py` (`generate_study_notes`, `update_progress`).
 
 ---
 
@@ -318,7 +318,7 @@ Everything the AI writes or checks is grounded in the brochure through this feat
   - Duplicates are never added: a fingerprint of question and answer is checked.
   - A document with no policy facts is refused instead of being filled with made-up questions.
   - Every new question starts as **Needs Review**.
-- **Code:** `microservices/mcq_gen_service/generator.py`, `microservices/grounding/facts.py`, `microservices/gateway/questions.py`, `frontend-v2/js/admin/content.js`.
+- **Code:** `microservices/mcq_gen_service/generator.py`, `microservices/grounding/facts.py`, `microservices/gateway/questions.py`, `frontend/js/admin/content.js`.
 
 ### Validate questions
 - **Where:** Admin → Question Validation.
@@ -327,7 +327,7 @@ Everything the AI writes or checks is grounded in the brochure through this feat
   - Approve, reject, edit or delete a question, or move it to another channel.
   - Bulk actions: select all N, then approve, reject, move or delete all N.
 - **Rules:** a hand edit is checked; for example, an MCQ's answer must be one of its options. Only approved questions can go into tests.
-- **Code:** `frontend-v2/js/admin/questions.js`, `microservices/mcq_gen_service/storage.py`.
+- **Code:** `frontend/js/admin/questions.js`, `microservices/mcq_gen_service/storage.py`.
 
 ### Add a question by hand
 - **What:** an admin writes a question for a product (or a general one), which is saved as Approved.
@@ -351,7 +351,7 @@ Everything the AI writes or checks is grounded in the brochure through this feat
   - Questions are **copied into the test** when it is built, so later edits to the bank never change a test already given.
   - The gateway looks the questions up itself; questions sent by the browser are ignored.
   - The pass mark defaults to 70% and is capped at 100%.
-- **Code:** `frontend-v2/js/admin/tests.js`, `microservices/gateway/assessments.py`, `microservices/assessment_engine/main.py`.
+- **Code:** `frontend/js/admin/tests.js`, `microservices/gateway/assessments.py`, `microservices/assessment_engine/main.py`.
 
 ### Dynamic tests
 - **What:** each learner gets their own random mix of MCQ and scenario questions from a pool.
@@ -375,7 +375,7 @@ Everything the AI writes or checks is grounded in the brochure through this feat
 - **Rules:**
   - Answers are never sent to the browser while a test is in progress.
   - Only learners the test is assigned to can open or submit it.
-- **Code:** `frontend-v2/js/learner/assessments.js`.
+- **Code:** `frontend/js/learner/assessments.js`.
 
 ### Grading
 - **How:**
@@ -426,7 +426,7 @@ Everything the AI writes or checks is grounded in the brochure through this feat
   - A call **passes** with 60/100 or more and no high-severity compliance flag.
   - A level opens only when **every** scenario in the level below has been passed. The server refuses to start a locked scenario, so the lock cannot be bypassed from the browser.
 - **What the learner sees:** each scenario's status (locked, not started, attempted or passed), their best score and their past attempts with full reports.
-- **Code:** `backend/roleplay_routes.py` (`learner_path`), `frontend-v2/js/learner/roleplay.js`.
+- **Code:** `backend/roleplay_routes.py` (`learner_path`), `frontend/js/learner/roleplay.js`.
 
 ### Trainer assignments with due dates
 - **Where:** Admin → Roleplay → *Assign Roleplay*.
@@ -498,7 +498,7 @@ Everything the AI writes or checks is grounded in the brochure through this feat
   - A tier panel: their tier, strengths, weaknesses and what would unlock more leads.
   - **AI guidance** for each lead: how to open, needs to explore, which real product to suggest, and likely objections. It is generated once and cached, it names only real products, and it is cleared when products change.
   - *Rehearse call* to practise the call first (section 13).
-- **Code:** `frontend-v2/js/learner/leads.js`, `microservices/roleplay_service/calls.py` (`sales_guidance`).
+- **Code:** `frontend/js/learner/leads.js`, `microservices/roleplay_service/calls.py` (`sales_guidance`).
 
 ---
 
@@ -510,7 +510,7 @@ Roleplay scenarios (section 11) and lead rehearsals (section 12) share one call 
 - **What:**
   - The learner speaks, using the browser's speech recognition in Chrome or Edge, or types.
   - The customer replies in text and by voice, using an Indian English neural voice (up to 600 characters per line) and falling back to the browser's own voice.
-- **Code:** `frontend-v2/js/learner/call.js`, `microservices/roleplay_service/tts.py`.
+- **Code:** `frontend/js/learner/call.js`, `microservices/roleplay_service/tts.py`.
 
 ### The AI customer
 - **Rules:**
@@ -556,7 +556,7 @@ analytics-service keeps no data of its own. On each request it pulls the latest 
 | **Leaderboard** | Learner and admin views | Best scores, using each test's own pass mark |
 | **Journey phases** | Dashboards | Where each learner is in the three-phase journey |
 
-- **Code:** `microservices/analytics_service/` (`main.py`, `reports.py`, `sources.py`), `frontend-v2/js/admin/reports.js`, `frontend-v2/js/learner/insights.js`.
+- **Code:** `microservices/analytics_service/` (`main.py`, `reports.py`, `sources.py`), `frontend/js/admin/reports.js`, `frontend/js/learner/insights.js`.
 
 ---
 
@@ -575,14 +575,14 @@ analytics-service keeps no data of its own. On each request it pulls the latest 
   - Skill averages, most-missed topics and hardest questions.
   - Alerts, such as videos that failed to render.
 - **Filter bar:** narrows the whole page to one or more channels and/or sales campaigns. *Manage channels* sits beside it.
-- **Code:** `frontend-v2/js/admin/dashboard.js`.
+- **Code:** `frontend/js/admin/dashboard.js`.
 
 ### My Dashboard (learner)
 - **What:**
   - The three-phase track and the next step to take.
   - The learner's tests.
   - A **deadline calendar**: due days are red, and hovering over one shows what is due (tests and trainer-assigned roleplays).
-- **Code:** `frontend-v2/js/learner/home.js`.
+- **Code:** `frontend/js/learner/home.js`.
 
 ### My Insights (learner)
 - **What:** test history, the Personalized Recommendation, and the scores of every roleplay call.
@@ -596,9 +596,9 @@ analytics-service keeps no data of its own. On each request it pulls the latest 
 | **User management** | Admin → User Management | Add users (name, email, password, role, branch, channel, enrolment id), edit them, deactivate or reactivate them. Emails are unique, ignoring case |
 | **Sales channels** | Admin Dashboard → *Manage channels* | Add or remove channels (HSBC, Canara, Direct Distribution, Agency, ...). Learners, products, questions and tests all carry a channel, so each team sees its own material |
 | **Sales campaigns** (`teams` in code) | Admin → Sales Management | Create a campaign, add or remove members, delete it. Campaigns are used to assign content and to filter reports |
-| **Audience picker** | Everywhere something is assigned | One picker for a channel, a campaign, chosen learners or everyone (`frontend-v2/js/admin/assign.js`) |
+| **Audience picker** | Everywhere something is assigned | One picker for a channel, a campaign, chosen learners or everyone (`frontend/js/admin/assign.js`) |
 
-- **Code:** `microservices/core_auth_service/main.py`, `frontend-v2/js/admin/users.js`, `teams.js`.
+- **Code:** `microservices/core_auth_service/main.py`, `frontend/js/admin/users.js`, `teams.js`.
 
 ---
 
@@ -684,7 +684,7 @@ python start.py
 - **The free voices** use Microsoft Edge's read-aloud service, which has no service guarantee. ElevenLabs or Azure is recommended for production.
 - **SQLite** suits a pilot. Many users at once would need PostgreSQL.
 
-Planned improvements are marked `FUTURE:` in the code. List them with `grep -rn "FUTURE:" backend microservices frontend-v2/js`.
+Planned improvements are marked `FUTURE:` in the code. List them with `grep -rn "FUTURE:" backend microservices frontend/js`.
 
 ---
 

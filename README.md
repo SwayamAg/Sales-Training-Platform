@@ -126,7 +126,7 @@ The platform is partway through moving from one FastAPI app to services. The bro
 
 | Layer | Technology |
 |---|---|
-| Frontend | HTML, CSS, vanilla JavaScript: the v2 UI (ES modules, hash router) and the older single-page app |
+| Frontend | HTML, CSS, vanilla JavaScript (ES modules, hash router) in `frontend/` |
 | Backend | Python 3.10+, FastAPI, Uvicorn, Pydantic / pydantic-settings, httpx; an API gateway in front of 7 services and the monolith |
 | Database | SQLite (one file per service; SQLAlchemy in the monolith) |
 | AI agents | Ollama: runs locally with `gemma4:e2b-it-qat` (Gemma 4 E2B, 4-bit quantisation-aware trained, about 4 GB) set in `.env` as `TRAINING_OLLAMA_MODEL` / `OLLAMA_MODEL`, with thinking turned off; or Ollama cloud, any OpenAI-compatible or Anthropic model per role (planner, script writer, reviewer) |
@@ -153,8 +153,8 @@ The video pipeline in detail, with its review loop and settings: [Video_Gen.md](
 
 ```text
 .
-├── frontend-v2/           # the web UI (the only one), on :8011 (serve.py passes /api and media to the gateway)
-│   ├── serve.py / serve.bat  # serve the v2 UI alone: python frontend-v2/serve.py
+├── frontend/           # the web UI (the only one), on :8011 (serve.py passes /api and media to the gateway)
+│   ├── serve.py / serve.bat  # serve the v2 UI alone: python frontend/serve.py
 │   ├── js/                # app.js (router), core.js, learner/ and admin/ pages
 │   └── css/v2.css
 ├── microservices/
@@ -208,7 +208,7 @@ cd vector-anim-engine/vector-anim-engine && npm install && cd ../..   # animatio
 python start.py                                                     # starts every service and the v2 UI, opens :8011
 ```
 
-Sign in at **http://127.0.0.1:8011** (the v2 UI) with an account from `pass.txt` (git-ignored; ask the project owner). The v2 UI is the only UI; if the backend is already running and only the UI is down, `python frontend-v2/serve.py` starts it alone. Tests: `python -m pytest backend/tests` plus one suite per service.
+Sign in at **http://127.0.0.1:8011** (the v2 UI) with an account from `pass.txt` (git-ignored; ask the project owner). The v2 UI is the only UI; if the backend is already running and only the UI is down, `python frontend/serve.py` starts it alone. Tests: `python -m pytest backend/tests` plus one suite per service.
 
 Manual start, Rhubarb Lip Sync for the presenter, `.env` settings and every test command: [docs/setup.md](docs/setup.md).
 
@@ -281,7 +281,7 @@ POST /api/assessments/submit
 - Live microphone waveform during calls
 - Admin review screen for `irdai_rules.json`, the compliance rules used by the scorecard
 - Docker image for one-command setup
-- More specific notes sit in the code as `FUTURE:` comments (better APIs, queues, renames); list them with `grep -rn "FUTURE:" backend microservices frontend-v2/js`
+- More specific notes sit in the code as `FUTURE:` comments (better APIs, queues, renames); list them with `grep -rn "FUTURE:" backend microservices frontend/js`
 
 ## Documentation
 

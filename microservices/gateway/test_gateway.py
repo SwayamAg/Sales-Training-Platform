@@ -499,10 +499,10 @@ def test_reports_and_phases_through_the_gateway(ctx):
 
 # ── Frontend contract: every call the UI makes still reaches a working handler ──
 def frontend_calls() -> set:
-    """(method, path) for every api() call in frontend-v2/js (all folders); ${...} becomes {}."""
+    """(method, path) for every api() call in frontend/js (all folders); ${...} becomes {}."""
     import re
     calls = set()
-    for f in (ROOT / "frontend-v2" / "js").rglob("*.js"):
+    for f in (ROOT / "frontend" / "js").rglob("*.js"):
         src = f.read_text(encoding="utf-8")
         for m in re.finditer(r"\bapi(Form)?\(\s*([`'\"])(.*?)\2", src):
             path = re.sub(r"\$\{[^}]*\}", "{}", m.group(3)).split("?")[0]

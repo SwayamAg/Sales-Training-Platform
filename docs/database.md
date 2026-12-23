@@ -92,5 +92,5 @@ These were left as they are on purpose: each one touches nearly every service, t
 Code notes marked `FUTURE:` describe these and other improvements where they apply. List them with:
 
 ```
-grep -rn "FUTURE:" backend microservices frontend-v2/js --include='*.py' --include='*.js'
+grep -rn "FUTURE:" backend microservices frontend/js --include='*.py' --include='*.js'
 ```

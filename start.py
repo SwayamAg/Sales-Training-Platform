@@ -27,7 +27,7 @@ SERVICES = [
 ]
 GATEWAY = ("gateway", 8000, "microservices.gateway.main:app")
 UI_PORT = 8011                                   # the v2 UI: the default page to open
-UI_SERVER = ROOT_DIR / "frontend-v2" / "serve.py"
+UI_SERVER = ROOT_DIR / "frontend" / "serve.py"
 GATEWAY_URL = f"http://127.0.0.1:{GATEWAY[1]}"   # the API gateway the v2 UI forwards to
 
 
@@ -84,7 +84,7 @@ def main():
         url = f"http://127.0.0.1:{UI_PORT}"
         print(f"\n[INFO] Platform services are already running and healthy. UI: {url}", flush=True)
         if not ui_ready():
-            print(f"[WARNING] The v2 UI is not answering on :{UI_PORT}. Start it with: python frontend-v2/serve.py", flush=True)
+            print(f"[WARNING] The v2 UI is not answering on :{UI_PORT}. Start it with: python frontend/serve.py", flush=True)
         print("\n  Demo Credentials:", flush=True)
         print("    Admin / Trainer : admin@gmail.com / Hsbc@123", flush=True)
         print("    Sales Learner   : aarav.sales@example.com / sales123", flush=True)
@@ -196,14 +196,14 @@ def main():
 
     # Start the v2 UI; it passes /api, /generated, /uploads and /static to the gateway
     ui_cmd = [python_exe, str(UI_SERVER)]
-    ui_log = open(LOGS_DIR / "frontend-v2.log", "a", encoding="utf-8")
+    ui_log = open(LOGS_DIR / "frontend.log", "a", encoding="utf-8")
     log_handles.append(ui_log)
     ui_proc = None
     if UI_SERVER.is_file():
         ui_env = {**os.environ, "V2_PORT": str(UI_PORT), "GATEWAY_URL": GATEWAY_URL}
         ui_proc = subprocess.Popen(ui_cmd, cwd=str(ROOT_DIR), stdout=ui_log, stderr=subprocess.STDOUT,
                                    creationflags=flags, env=ui_env)
-        processes.append(("frontend-v2", ui_proc))
+        processes.append(("frontend", ui_proc))
 
     # Wait for gateway to become responsive
     gw_url = f"http://127.0.0.1:{gw_port}"
@@ -227,7 +227,7 @@ def main():
     print("\n" + "=" * 58)
     print(f"  [SUCCESS] UI is running at: {url}")
     if not ui_up:
-        print(f"  (the v2 UI did not answer on :{UI_PORT} yet; see logs/frontend-v2.log)")
+        print(f"  (the v2 UI did not answer on :{UI_PORT} yet; see logs/frontend.log)")
     print("=" * 58)
     print("\n  Demo Credentials:")
     print("    Admin / Trainer : admin@gmail.com / Hsbc@123")
@@ -245,10 +245,10 @@ def main():
             if ui_proc and ui_proc.poll() is not None and restart_count <= 5:
                 restart_count += 1
                 print(f"\n[WARNING] v2 UI exited with code {ui_proc.poll()}; restarting it.")
-                processes.remove(("frontend-v2", ui_proc))
+                processes.remove(("frontend", ui_proc))
                 ui_proc = subprocess.Popen(ui_cmd, cwd=str(ROOT_DIR), stdout=ui_log, stderr=subprocess.STDOUT,
                                            creationflags=flags, env=ui_env)
-                processes.append(("frontend-v2", ui_proc))
+                processes.append(("frontend", ui_proc))
             if gw_proc.poll() is not None:
                 ret = gw_proc.poll()
                 restart_count += 1

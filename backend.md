@@ -8,7 +8,7 @@ The backend is a FastAPI monolith (`backend/`) partway through being split into 
 
 ```text
 Browser
-  └─ v2 UI on :8011  (frontend-v2/serve.py: serves the page, forwards /api, /generated, /uploads, /static)
+  └─ v2 UI on :8011  (frontend/serve.py: serves the page, forwards /api, /generated, /uploads, /static)
        └─ API gateway on :8000  (the API only; it serves no pages)
             ├─ core-auth-service   :8001  users, teams, channels, login and tokens
             ├─ pdf-service         :8002  parsing, chunks, hybrid search
@@ -20,7 +20,7 @@ Browser
             └─ monolith            :8010  policies, documents, learning assets, scenario roleplay
 ```
 
-`python start.py` starts all of them and the v2 UI; `python frontend-v2/serve.py` starts the v2 UI alone. The v2 UI is the only UI.
+`python start.py` starts all of them and the v2 UI; `python frontend/serve.py` starts the v2 UI alone. The v2 UI is the only UI.
 
 These rules hold across every service:
 
@@ -223,7 +223,7 @@ The monolith still owns policies, documents, learning assets (videos, question-b
 | File | Role |
 |---|---|
 | `start.py` | Starts every service, the gateway and the v2 UI, then opens :8011. Restarts the gateway or UI if they stop. Ctrl+C stops all. |
-| `frontend-v2/serve.py` | Serves the v2 UI on :8011 and forwards API and media calls to the gateway, so the browser stays on one origin and the backend needs no CORS. Run it alone when the backend is already running. |
+| `frontend/serve.py` | Serves the v2 UI on :8011 and forwards API and media calls to the gateway, so the browser stays on one origin and the backend needs no CORS. Run it alone when the backend is already running. |
 | `scripts/render_scripts.py` | Renders `video.json` files to narrated MP4s with the presenter. |
 | `scripts/generate_sample_video.py` | Runs the full video pipeline on the sample script. |
 | `scripts/reindex_pdf_documents.py` | Re-parses stored documents and builds their search index. |

@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     auth_secret: str = Field("", validation_alias=AliasChoices("GATEWAY_AUTH_SECRET", "TRAINING_AUTH_SECRET"))
     identity_cache_seconds: float = 30.0
 
-    # SEC-08: the v2 UI (frontend-v2/serve.py on :8011) forwards every call to the gateway, so the
+    # SEC-08: the v2 UI (frontend/serve.py on :8011) forwards every call to the gateway, so the
     # browser stays on one origin and no CORS is needed. To let a UI on another host call the
     # gateway directly, set GATEWAY_CORS_ORIGINS='["https://training.example.com"]'; never "*".
     cors_origins: List[str] = []

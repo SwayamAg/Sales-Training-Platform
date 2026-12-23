@@ -16,7 +16,7 @@ The browser never talks to the services directly. Every request goes through two
                                     │  fetch('/api/...')  + "Authorization: Bearer <login token>"
                                     ▼
                    ┌──────────────────────────────────┐
-                   │  UI server  frontend-v2/serve.py │  :8011
+                   │  UI server  frontend/serve.py │  :8011
                    │  files → served directly         │
                    │  /api/* → passed on unchanged    │
                    └──────────────────────────────────┘
@@ -61,7 +61,7 @@ Like `app.py` for a Streamlit app, `python start.py` starts the whole project.
 | Ports left over from an earlier run are freed | `start.py:58`, called at `start.py:97` |
 | Each service is started as `python -m uvicorn <module>:app --port <port>` | `start.py:165-166` |
 | The gateway is started last, after the services | `start.py:182-183` |
-| The UI server (`frontend-v2/serve.py`) is started | `start.py:196-204` |
+| The UI server (`frontend/serve.py`) is started | `start.py:196-204` |
 | The browser is opened on 8011 | `start.py:91` |
 
 How to read the app strings in `start.py:19-28`:
@@ -79,14 +79,14 @@ How to read the app strings in `start.py:19-28`:
 | 8006 | `microservices.roleplay_service.main:app` | [microservices/roleplay_service/main.py:41](microservices/roleplay_service/main.py#L41) |
 | 8007 | `microservices.analytics_service.main:app` | [microservices/analytics_service/main.py:15](microservices/analytics_service/main.py#L15) |
 | 8010 | `backend.main:app` | [backend/main.py:47](backend/main.py#L47) |
-| 8011 | `frontend-v2/serve.py` (plain Python, not FastAPI) | [frontend-v2/serve.py](frontend-v2/serve.py) |
+| 8011 | `frontend/serve.py` (plain Python, not FastAPI) | [frontend/serve.py](frontend/serve.py) |
 
 ---
 
 ## 3. The frontend: from a click to `fetch()`
 
 ### 3.1 How the page loads
-1. The browser opens `http://127.0.0.1:8011/`, and `serve.py` sends back `frontend-v2/index.html` (`serve.py:72-87`).
+1. The browser opens `http://127.0.0.1:8011/`, and `serve.py` sends back `frontend/index.html` (`serve.py:72-87`).
 2. `index.html` loads one script: `<script type="module" src="js/app.js">` (`index.html:16`).
 3. `app.js` holds the list of pages and the JS file each one uses:
    - admin pages: `app.js:5-16`
@@ -97,7 +97,7 @@ How to read the app strings in `start.py:19-28`:
 5. The page file is loaded on demand with `await import(page.mod)` (`app.js:129`). Its `render()` function then draws the page (`app.js:131`).
 
 ### 3.2 The single function every page uses to call the backend
-Every call to the backend goes through `api()` in [frontend-v2/js/core.js:17](frontend-v2/js/core.js#L17):
+Every call to the backend goes through `api()` in [frontend/js/core.js:17](frontend/js/core.js#L17):
 
 ```js
 export async function api(path, { method = 'GET', body, form, quiet401 } = {}) {
@@ -125,7 +125,7 @@ A plain link such as `<a href>` cannot send a header, so `authUrl()` adds `?toke
 ### 3.6 Which page calls which API
 Each entry is `line: path`, the first place that page calls the path. The actual address is `/api` + path.
 
-**Admin pages (`frontend-v2/js/admin/`)**
+**Admin pages (`frontend/js/admin/`)**
 
 | File | Calls |
 |---|---|
@@ -140,7 +140,7 @@ Each entry is `line: path`, the first place that page calls the path. The actual
 | `teams.js` | `8: /admin/teams` · `31: /admin/teams/{id}` |
 | `dashboard.js` | `198: /channels` · `206: /channels/{name}` |
 
-**Learner pages (`frontend-v2/js/learner/`)**
+**Learner pages (`frontend/js/learner/`)**
 
 | File | Calls |
 |---|---|
@@ -156,14 +156,14 @@ Each entry is `line: path`, the first place that page calls the path. The actual
 
 ## 4. The UI server (8011): a simple pass-through
 
-[frontend-v2/serve.py](frontend-v2/serve.py) does two jobs:
+[frontend/serve.py](frontend/serve.py) does two jobs:
 
 | Job | Where |
 |---|---|
 | Decides which paths to pass on: `/api/`, `/generated/`, `/uploads/`, `/static/` | `serve.py:22` |
 | Looks at each request and passes it on or serves a file | `_route()`, `serve.py:89-96` |
 | Passes the request to the gateway unchanged: method, headers (including your token) and body | `_proxy()`, `serve.py:41-69`; the call itself is `conn.request(...)` at `serve.py:49` |
-| Serves a file from `frontend-v2/` | `_static()`, `serve.py:72` |
+| Serves a file from `frontend/` | `_static()`, `serve.py:72` |
 | Where the gateway is (default `http://127.0.0.1:8000`) | `serve.py:21` |
 
 Because the browser only ever sees one address (8011), there are no cross-origin (CORS) problems.

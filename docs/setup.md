@@ -13,7 +13,7 @@ For narrated videos with the presenter, unzip **Rhubarb Lip Sync** (`Rhubarb-Lip
 
 Simplest: **`python start.py`**. It starts every service and the v2 UI in the background and opens the v2 UI; Ctrl+C stops them all. Open **http://127.0.0.1:8011** and sign in with an account from **`pass.txt`** (kept out of git; ask the project owner for it). The v2 UI is the only UI: the gateway on :8000 serves the API, not pages.
 
-If the backend is already running and only the v2 UI is down (or you closed its window), start the UI on its own with **`python frontend-v2/serve.py`** (or `frontend-v2\serve.bat` on Windows). It serves http://127.0.0.1:8011 and stops with Ctrl+C.
+If the backend is already running and only the v2 UI is down (or you closed its window), start the UI on its own with **`python frontend/serve.py`** (or `frontend\serve.bat` on Windows). It serves http://127.0.0.1:8011 and stops with Ctrl+C.
 
 To start them by hand, run each in its own terminal:
 
@@ -27,7 +27,7 @@ python -m uvicorn microservices.roleplay_service.main:app --port 8006
 python -m uvicorn microservices.analytics_service.main:app --port 8007
 python -m uvicorn backend.main:app --port 8010
 python -m uvicorn microservices.gateway.main:app --port 8000
-python frontend-v2/serve.py          # v2 UI on :8011 (V2_PORT and GATEWAY_URL change its port and gateway)
+python frontend/serve.py          # v2 UI on :8011 (V2_PORT and GATEWAY_URL change its port and gateway)
 ```
 
 On first start the services copy their data out of `training.db` once (question banks into mcq-gen-service, tests and attempts into assessment-engine, leads and calls into roleplay-service); `training.db` itself is only read for that. A brand-new install gets its first passwords in the git-ignored `seed_credentials.txt`. Gateway health: http://127.0.0.1:8000/gateway/health.
@@ -46,7 +46,7 @@ Optional settings go in a `.env` file at the project root. Shared ones use the `
 | `VIDEO_{PLANNER,SCRIPT,REVIEWER}_{PROVIDER,MODEL,API_KEY}` | the model for each video agent role |
 | `TRAINING_AUTH_SECRET` | token signing key (auto-generated into `.auth_secret` if unset) |
 
-The v2 UI (`python frontend-v2/serve.py`) serves http://127.0.0.1:8011 and passes `/api`, `/generated`, `/uploads` and `/static` to the gateway on :8000, so the browser stays on one origin and the gateway allows no cross-origin calls by default (`GATEWAY_CORS_ORIGINS` adds a host).
+The v2 UI (`python frontend/serve.py`) serves http://127.0.0.1:8011 and passes `/api`, `/generated`, `/uploads` and `/static` to the gateway on :8000, so the browser stays on one origin and the gateway allows no cross-origin calls by default (`GATEWAY_CORS_ORIGINS` adds a host).
 
 ## Tests
 
@@ -63,7 +63,7 @@ python -m pytest microservices/roleplay_service/test_service.py
 python -m pytest microservices/analytics_service/test_service.py
 ```
 
-All run offline on temporary storage, never modify `training.db` and never call ElevenLabs. `test_gateway.py` also checks that every API call in `frontend-v2/js/` still reaches a working handler. Check the UI itself in a browser at http://127.0.0.1:8011.
+All run offline on temporary storage, never modify `training.db` and never call ElevenLabs. `test_gateway.py` also checks that every API call in `frontend/js/` still reaches a working handler. Check the UI itself in a browser at http://127.0.0.1:8011.
 
 Run the files one per command: the backend reads its settings once per process.
 
