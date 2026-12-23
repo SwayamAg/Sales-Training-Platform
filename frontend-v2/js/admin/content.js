@@ -78,6 +78,7 @@ export async function render(root, ctx) {
                 <div class="field span-2"><span class="label">Question types</span><div class="row">
                   <label class="check is-required"><input type="checkbox" class="q-type" value="MCQ" checked disabled aria-describedby="q-type-hint"> Multiple choice</label>
                   <label class="check"><input type="checkbox" class="q-type" value="TrueFalse"> True / false</label>
+                  <label class="check"><input type="checkbox" class="q-type" value="FillBlank"> Fill in the blank</label>
                   <label class="check is-required"><input type="checkbox" class="q-type" value="Scenario" checked disabled aria-describedby="q-type-hint"> Scenario-based</label></div>
                   <span class="hint" id="q-type-hint">Multiple choice and scenario-based are always included. Add true / false if you want it too.</span></div>
               </div>

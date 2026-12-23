@@ -14,15 +14,25 @@ from .config import settings
 from ..grounding.facts import Fact, chunks_by_fact_density, extract_facts
 from .questions import fingerprint, normalize_question
 from .retrieval import relevant_passages, tokenize
+from .scenarios import scenario_for
+from ..grounding.situations import situation_score
 from .schemas import GenerateRequest
 
-DEFAULT_DIFFICULTY = {"TrueFalse": "Easy", "MCQ": "Medium", "Scenario": "Hard"}
+DEFAULT_DIFFICULTY = {"TrueFalse": "Easy", "FillBlank": "Easy", "MCQ": "Medium", "Scenario": "Hard"}
 
 TYPE_SPEC = {
     "MCQ": "MCQ: 'options' (4 distinct strings) and 'answer' (the exact text of the correct option)",
     "TrueFalse": "TrueFalse: 'answer' is exactly 'True' or 'False'",
-    "Scenario": "Scenario: a realistic customer situation; 'ideal_answer' (string) and 'rubric' "
-                "(3-5 short keywords or figures a good answer must contain)",
+    "FillBlank": "FillBlank: 'prompt' is one sentence copied from the passage with exactly one figure or "
+                 "key term replaced by _____; 'answer' is exactly the missing text",
+    "Scenario": "Scenario: a realistic customer situation, never a sentence with a blank. Name the customer, "
+                "say what has happened to them and what they are worried about or asking, and end with what "
+                "the agent should say or do (e.g. 'How do you respond?'). Do not quote the brochure or give "
+                "away the rule in the prompt: the learner must recognise which rule applies. The person asking "
+                "is alive and talking to the agent: about death or suicide, it is a nominee, a family member or a "
+                "prospect asking how the rule works, never the policyholder who has died. 'ideal_answer' "
+                "(string: what a strong agent says, including the exact figure) and 'rubric' (3-5 short "
+                "keywords or figures a good answer must contain, the figure first)",
 }
 
 SYSTEM_PROMPT = (
@@ -70,20 +80,32 @@ def _template_question(fact: Fact, qtype: str, title: str) -> Dict[str, Any]:
                  answer="True" if is_true else "False")
         if not is_true:
             q["explanation"] = f"False: the brochure states {fact.value}, not {fact.distractors[0]}. " + q["explanation"]
-    else:
+    elif qtype == "FillBlank":
+        q.update(prompt=f'Fill in the blank, as per the {title} brochure ({fact.topic}):\n"{fact.cloze}"',
+                 answer=fact.value)
+    else:  # Scenario: a customer situation, answered in sentences
         topic_words = [w for w in tokenize(fact.topic) if len(w) > 3]
-        q.update(prompt=f"A customer considering {title} asks you about the {fact.topic.lower()}. "
-                        f"Explain what applies, including the exact figure from the brochure. "
-                        f'Context: "{fact.cloze}"',
-                 ideal_answer=fact.sentence, rubric=[fact.value.lower()] + topic_words[:3])
+        q.update(scenario_for(fact, title, topic_words))
     return q
 
 
 def template_candidates(facts: List[Fact], types: List[str], title: str) -> Iterator[Dict[str, Any]]:
     """Every fact x type, in an order that rotates types across facts first."""
+    # one situation per topic, built on the fact the situation is about (grounding/situations.PREFERRED)
+    best: Dict[str, Fact] = {}
+    for fact in facts:
+        if fact.topic not in best or situation_score(fact.topic, fact.sentence) > situation_score(fact.topic, best[fact.topic].sentence):
+            best[fact.topic] = fact
+    scenario_topics = set()
     for rotation in range(len(types)):
         for i, fact in enumerate(facts):
-            yield _template_question(fact, types[(i + rotation) % len(types)], title)
+            qtype = types[(i + rotation) % len(types)]
+            if qtype == "Scenario":
+                # one situation per topic: "explain the survival benefit" must not have two right figures
+                if fact.topic in scenario_topics or best[fact.topic] is not fact:
+                    continue
+                scenario_topics.add(fact.topic)
+            yield _template_question(fact, qtype, title)
 
 
 def _matches_topics(fact: Fact, topics: List[str]) -> bool:
@@ -112,7 +134,8 @@ def _grounded(raw: Dict[str, Any], q: Dict[str, Any], passage: str) -> bool:
 def _from_llm(raw: Dict[str, Any], wanted: str) -> Optional[Dict[str, Any]]:
     """Turn a question written by the model into the bank's format. None if it is not valid."""
     kind = str(raw.get("type") or raw.get("question_type") or wanted).replace(" ", "").replace("/", "").lower()
-    qtype = {"mcq": "MCQ", "truefalse": "TrueFalse", "scenario": "Scenario"}.get(kind, wanted)
+    qtype = {"mcq": "MCQ", "truefalse": "TrueFalse", "fillblank": "FillBlank", "fillintheblank": "FillBlank",
+             "fillintheblanks": "FillBlank", "scenario": "Scenario"}.get(kind, wanted)
     try:
         return normalize_question({
             "question_type": qtype,
@@ -159,7 +182,8 @@ async def llm_questions(req: GenerateRequest, title: str, passages: List[Dict[st
     for i, item in enumerate(r for r in raw if isinstance(r, dict)):
         passage = labelled.get(str(item.get("source") or "").strip().strip("[]").upper())
         q = _from_llm(item, req.types[i % len(req.types)])
-        if not (passage and q and q["question_type"] in req.types and _grounded(item, q, passage["content"])):
+        if not (passage and q and q["question_type"] in req.types and _grounded(item, q, passage["content"])
+                and not (q["question_type"] == "Scenario" and len(q["prompt"].split()) < 20)):  # a one-liner is not a situation
             rejected += 1
             continue
         q.update(source="llm", source_chunk_id=passage["chunk_id"], page_number=passage["page_number"],

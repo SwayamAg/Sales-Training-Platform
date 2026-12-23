@@ -76,6 +76,8 @@ def _native_type(q: Dict[str, Any]) -> str:
     kind = str(q.get("question_type") or q.get("type") or "")
     if kind.upper() == "MCQ":
         return "MCQ"
+    if kind.replace(" ", "").replace("-", "").lower() in ("fillblank", "fillintheblank", "fillintheblanks"):
+        return "FillBlank"
     return "Short Answer" if kind.lower() == "short answer" else "Scenario"
 
 
@@ -159,7 +161,7 @@ async def generate_batch(payload: GenerateBatch, request: Request):
     generated = await call(ctx.ups.mcq, "POST", "/questions/generate", headers=user_headers(request, identity),
                            timeout=settings.question_timeout, json={
         "document_id": document_id, "channel": channels[0], "count": payload.count,
-        "types": [t for t in payload.types if t in ("MCQ", "TrueFalse", "Scenario")] or ["MCQ"],
+        "types": [t for t in payload.types if t in ("MCQ", "TrueFalse", "FillBlank", "Scenario")] or ["MCQ"],
         "difficulty": payload.difficulty if payload.difficulty in ("Easy", "Medium", "Hard", "Mixed") else "Medium",
         "instructions": payload.instructions, "engine": "auto",
         "policy_id": payload.policy_id, "policy_title": info["title"]})

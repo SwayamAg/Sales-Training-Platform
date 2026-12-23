@@ -35,12 +35,20 @@ def _connect() -> Iterator[sqlite3.Connection]:
 
 
 def init_db():
-    """questions: the question bank. document_id is pdf-service's hex id; policy_id the monolith policy.
+    """questions: the question bank. question_type: MCQ, TrueFalse, FillBlank (a brochure sentence with its
+    figure blanked out; the answer is the figure), Scenario (a customer situation, answered in sentences) or
+    Short Answer. document_id is pdf-service's hex id; policy_id the monolith policy.
     source: "llm", "template" or "legacy" (imported; legacy_qid is its old id such as "52_0").
     source_chunk_id / page_number / citation_text: the brochure passage the question was written from.
     fingerprint: a hash of prompt + answer, used to skip duplicates. channel is one channel name or "All".
     FUTURE: rows are not deleted when their policy is; a policy-deleted event should remove them."""
     with _connect() as conn:
+        found = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='questions'").fetchone()
+        if found and "'FillBlank'" not in found[0]:
+            # SQLite cannot widen a CHECK: rebuild the table with FillBlank allowed, rows and ids unchanged
+            conn.execute("ALTER TABLE questions RENAME TO questions_before_fillblank")
+            for column in ("document_id", "policy_id", "status", "channel", "topic", "fingerprint"):
+                conn.execute(f"DROP INDEX IF EXISTS idx_questions_{column}")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS questions (
                 id TEXT PRIMARY KEY,
@@ -50,7 +58,7 @@ def init_db():
                 policy_title TEXT,
                 channel TEXT NOT NULL DEFAULT 'All',
                 topic TEXT NOT NULL DEFAULT 'General',
-                question_type TEXT NOT NULL CHECK (question_type IN ('MCQ', 'TrueFalse', 'Scenario', 'Short Answer')),
+                question_type TEXT NOT NULL CHECK (question_type IN ('MCQ', 'TrueFalse', 'FillBlank', 'Scenario', 'Short Answer')),
                 prompt TEXT NOT NULL,
                 options TEXT NOT NULL DEFAULT '[]',
                 answer TEXT NOT NULL,
@@ -71,6 +79,9 @@ def init_db():
                 updated_at TEXT NOT NULL
             )
         """)
+        if found and "'FillBlank'" not in found[0]:
+            conn.execute("INSERT INTO questions SELECT * FROM questions_before_fillblank")
+            conn.execute("DROP TABLE questions_before_fillblank")
         for column in ("document_id", "policy_id", "status", "channel", "topic", "fingerprint"):
             conn.execute(f"CREATE INDEX IF NOT EXISTS idx_questions_{column} ON questions({column})")
 

@@ -17,9 +17,9 @@ NON_ANSWERS = {"idk", "i dont know", "i don't know", "na", "n/a", "no idea", "no
 
 
 def is_written(question: dict) -> bool:
-    """Scenario / written questions: everything that is not MCQ or True/False."""
+    """Scenario / written questions: everything that is not MCQ, True/False or fill-in-the-blank."""
     kind = str(question.get("question_type") or question.get("type") or "").replace(" ", "").replace("/", "").lower()
-    return kind not in ("mcq", "truefalse", "tf", "boolean")
+    return kind not in ("mcq", "truefalse", "tf", "boolean", "fillblank")
 
 
 def is_real_answer(answer: str) -> bool:
@@ -52,9 +52,21 @@ async def written_answer_feedback(percent: float, policy_id: Optional[int], weak
     answered = [(i, q, " ".join(str(answers.get(str(i), "") or "").split())) for i, q in written]
     answered = [(i, q, a) for i, q, a in answered if is_real_answer(a)]
     if not answered:
+        n = len(written)
+        blank = sum(1 for i, _ in written if not str(answers.get(str(i), "") or "").strip())
+        plural = "s" if n != 1 else ""
+        if blank == n:
+            said = f"You left all {n} scenario question{plural} blank"
+        elif blank:
+            said = (f"You left {blank} of {n} scenario questions blank and answered the rest in under "
+                    f"{MIN_WORDS} words")
+        else:
+            said = (f"Your {n} scenario answer{plural} {'were' if n != 1 else 'was'} under {MIN_WORDS} words each "
+                    "(a figure on its own, for example)")
         summary.update(
             empathy_score=0, persuasion_score=0, language_score=0, strong_topics=[],
-            summary=f"You left all {len(written)} scenario question{'s' if len(written) != 1 else ''} blank or too short to assess, so every soft skill scores 0.",
+            summary=f"{said}, so there was nothing to read empathy, persuasion or language from and each scores 0. "
+                    "A correct figure still earns part of the question's marks.",
             coaching_points="Answer each scenario question in full sentences: what you would say to the customer and why.",
             recommendations=["Complete all scenario questions thoroughly.", "Write full sentences explaining your thought process."])
         return summary, json.dumps(summary, indent=2), 0, 0
@@ -86,7 +98,7 @@ async def written_answer_feedback(percent: float, policy_id: Optional[int], weak
         summary[key] = feedback[key]
     skipped = len(written) - len(answered)
     if skipped:
-        note = (f" {skipped} of {len(written)} scenario questions {'were' if skipped != 1 else 'was'} left blank or too short "
+        note = (f" {skipped} of {len(written)} scenario questions {'were' if skipped != 1 else 'was'} left blank or under {MIN_WORDS} words "
                 "and scored 0, which lowers these skill scores.")
         feedback["summary"] = str(feedback.get("summary") or "").strip() + note
     for key in ("summary", "coaching_points", "recommendations", "weak_topics", "strong_topics"):

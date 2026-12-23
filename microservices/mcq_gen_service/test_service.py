@@ -306,3 +306,22 @@ def test_only_the_gateway_may_call(ctx):
     assert bare.get("/questions").status_code == 401
     assert bare.get("/questions", headers={"X-Internal-Token": "guess"}).status_code == 401
     assert "access-control-allow-origin" not in bare.get("/health", headers={"Origin": "https://evil.example"}).headers
+
+
+def test_scenarios_are_situations_and_blanks_are_their_own_type():
+    from microservices.grounding.facts import Fact
+    from microservices.mcq_gen_service.generator import template_candidates
+    from microservices.mcq_gen_service.questions import normalize_question as norm
+    facts = [Fact("The revival period is 5 years from the due date of first unpaid premium.", "5 years", "years", 5,
+                  "Policy Revival", 4, "c1", "", ["3 years"]),
+             Fact("Revival needs payment of unpaid premiums within 2 years for no medical.", "2 years", "years", 2,
+                  "Policy Revival", 4, "c1", "", ["1 years"])]
+    out = [norm(q) for q in template_candidates(facts, ["Scenario", "FillBlank"], "Plan X")]
+    scenarios = [q for q in out if q["question_type"] == "Scenario"]
+    blanks = [q for q in out if q["question_type"] == "FillBlank"]
+    assert len(scenarios) == 1  # one situation per topic
+    assert "_____" not in scenarios[0]["prompt"] and "?" in scenarios[0]["prompt"]
+    assert scenarios[0]["rubric"][0] == "5 years" and scenarios[0]["marks"] == 2
+    assert blanks and all(q["prompt"].count("_____") == 1 and q["marks"] == 1 for q in blanks)
+    with pytest.raises(ValueError):
+        norm({"question_type": "Scenario", "prompt": 'Explain this: "Revival period is _____."', "rubric": ["5 years"]})

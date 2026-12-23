@@ -7,6 +7,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from .config import settings
 from .context import ctx
 from .identity import identify, require_admin, user_headers
 from .upstreams import call, detail_of
@@ -131,3 +132,60 @@ async def violation(user_id: int, request: Request):
     event = {"event_type": body.get("event_type") or "violation", "assessment_id": body.get("assessment_id"),
              "details": body.get("details") or {}}
     return await _relay(request, identity, "POST", "/proctor/events", json=event)
+
+
+# ── Personal remedial lessons ────────────────────────────────────────────────
+# Built from where the learner went wrong in one attempt (assessment-engine), written and drawn by
+# video-gen-service, remembered here (Links.remedial_lessons) so reopening a result does not redo it.
+async def _remedial_view(saved: Dict[str, Any]) -> Dict[str, Any]:
+    view = {"attempt_id": saved["attempt_id"], "lesson": saved["lesson"], "video_status": "none", "video_url": None,
+            "progress": None, "error": None}
+    if saved.get("job_id"):
+        try:
+            job = (await call(ctx.ups.video, "GET", f"/jobs/{saved['job_id']}")).json()
+        except HTTPException:
+            job = {"status": "unknown"}
+        view["video_status"] = job.get("status", "unknown")
+        view["progress"] = job.get("progress")
+        if job.get("status") == "succeeded":
+            view["video_url"] = f"/generated/{saved['output_name']}"
+        elif job.get("status") == "failed":
+            view["error"] = job.get("error")
+    return view
+
+
+def _own(saved: Dict[str, Any], identity: dict) -> bool:
+    return identity.get("role") == "admin" or int(saved["user_id"]) == int(identity["id"])
+
+
+@router.get("/api/assessments/attempts/{attempt_id}/remedial")
+async def remedial_status(attempt_id: int, request: Request):
+    identity = await identify(request)
+    saved = ctx.links.remedial(attempt_id)
+    if not saved or not _own(saved, identity):
+        raise HTTPException(status_code=404, detail="No remedial lesson for this attempt yet")
+    return await _remedial_view(saved)
+
+
+@router.post("/api/assessments/attempts/{attempt_id}/remedial")
+async def remedial_create(attempt_id: int, request: Request):
+    """The learner's own revision lesson for this attempt: what they got wrong, the rule again and how to
+    say it to a customer. Returns the lesson at once; the video renders in the background."""
+    identity = await identify(request)
+    saved = ctx.links.remedial(attempt_id)
+    if saved and _own(saved, identity):
+        view = await _remedial_view(saved)
+        if view["video_status"] not in ("failed", "cancelled", "unknown"):
+            return view
+    response = await ctx.ups.assessment.get(f"/attempts/{attempt_id}/mistakes", headers=user_headers(request, identity))
+    if response.status_code >= 400:
+        raise HTTPException(status_code=response.status_code, detail=detail_of(response))
+    brief = response.json()
+    if not brief["mistakes"]:
+        raise HTTPException(status_code=422, detail="Every question in this attempt was answered correctly: nothing to revise.")
+    brief["learner_name"] = identity.get("name") or identity.get("full_name") or ""
+    made = (await call(ctx.ups.video, "POST", "/remedial/lessons", json={"brief": brief, "engine": "auto"},
+                       timeout=settings.question_timeout)).json()
+    job = made.get("render") or {}
+    ctx.links.save_remedial(attempt_id, brief["user_id"], job.get("job_id"), job.get("output_name"), made["lesson"])
+    return await _remedial_view(ctx.links.remedial(attempt_id))

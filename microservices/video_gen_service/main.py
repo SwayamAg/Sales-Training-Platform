@@ -4,10 +4,11 @@ Only other services call it, with the service token.
 """
 import re
 from contextlib import asynccontextmanager
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from ..common.service_auth import require_service_token
 from ..grounding import llm
@@ -31,6 +32,7 @@ from .schemas import (
     ScriptRequest,
     ScriptResponse,
 )
+from .remedial import video_spec_for, write_lesson
 from .scripts import NotGrounded, build_package, generate_module, trainer_script
 from .validator import validate
 from .worker import RenderWorker
@@ -138,6 +140,41 @@ async def render_script_video(payload: RenderScriptRequest, request: Request): #
     if payload.narrator_voice:
         package["narrator_voice"] = payload.narrator_voice
     return _enqueue(request, package, payload.asset_id, payload.output_name)
+
+
+class RemedialRequest(BaseModel):
+    """One attempt's mistakes (assessment-engine's /attempts/{id}/mistakes, plus names) -> a personal lesson."""
+    brief: Dict[str, Any]
+    engine: Literal["auto", "llm", "template"] = "auto"
+    render: bool = True
+    narrator_voice: Optional[str] = Field(None, max_length=60)
+
+
+@app.post("/remedial/lessons")
+async def remedial_lesson(payload: RemedialRequest, request: Request):
+    """Write a remedial lesson from where the learner went wrong and queue its video. The lesson text
+    comes back at once; the video's job can be polled at /jobs/{job_id}."""
+    try:
+        lesson, scenes, used = await write_lesson(payload.brief, payload.engine)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except agent_llm.LLMUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"AI model error: {exc}")
+    video_spec, notes = video_spec_for(lesson, scenes)
+    problems = [i for i in validate(video_spec, _audio_stub(video_spec)) if i["severity"] == "blocker"
+                and i["rule"] in ("schema", "timeline", "animation", "catalogue")]
+    if problems:
+        raise HTTPException(status_code=500, detail="The remedial video could not be built: " +
+                            "; ".join(f"{i['where']}: {i['problem']}" for i in problems[:5]))
+    accepted = None
+    if payload.render:
+        package = {"format": "video_script_v1", "title": video_spec["project"]["title"], "video_spec": video_spec,
+                   "scenes": video_spec["scenes"]}
+        if payload.narrator_voice:
+            package["narrator_voice"] = payload.narrator_voice
+        output = f"remedial-attempt-{int(payload.brief.get('attempt_id') or 0)}.mp4"
+        accepted = _enqueue(request, package, None, output)
+    return {"lesson": lesson, "engine_used": used, "notes": notes, "render": accepted}
 
 
 def _audio_stub(spec: dict) -> dict:

@@ -3,7 +3,9 @@ import hashlib
 import re
 from typing import Any, Dict, List
 
-DEFAULT_MARKS = {"MCQ": 1, "TrueFalse": 1, "Scenario": 2, "Short Answer": 2}
+DEFAULT_MARKS = {"MCQ": 1, "TrueFalse": 1, "FillBlank": 1, "Scenario": 2, "Short Answer": 2}
+BLANK = "_____"
+BLANK_RUN = re.compile(r"_{3,}")
 
 
 def _clean(text: Any) -> str:
@@ -54,9 +56,20 @@ def normalize_question(data: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("A True/False answer must be 'True' or 'False'")
         q.update(options=["True", "False"], answer=answer, correct_index=0 if answer == "True" else 1,
                  rubric=[], ideal_answer=None)
+    elif qtype == "FillBlank":
+        q["prompt"] = BLANK_RUN.sub(BLANK, q["prompt"])
+        if q["prompt"].count(BLANK) != 1:
+            raise ValueError("A fill-in-the-blank question needs exactly one blank (_____)")
+        if not answer:
+            raise ValueError("A fill-in-the-blank question needs the missing word or figure as its answer")
+        q.update(options=[], answer=answer, correct_index=None, rubric=[], ideal_answer=None)
     else:  # Scenario / Short Answer: graded against the rubric
+        if qtype == "Scenario" and BLANK_RUN.search(q["prompt"]):
+            raise ValueError("A scenario describes a customer situation to respond to; "
+                             "a sentence with a blank is a fill-in-the-blank question")
         ideal = _clean(q.get("ideal_answer")) or answer
-        rubric = clean_list(q.get("rubric"))[:8]
+        # one keyword or figure per item: models often return "80% of X, loan facility, Y" as a single item
+        rubric = clean_list([part for item in clean_list(q.get("rubric")) for part in re.split(r",(?!\d{2})", item)])[:8]
         if not (ideal or rubric):
             raise ValueError("A scenario question needs an ideal answer or rubric keywords")
         q.update(options=[], answer=ideal, ideal_answer=ideal, rubric=rubric, correct_index=None)
@@ -103,7 +116,7 @@ def to_legacy(q: Dict[str, Any]) -> Dict[str, Any]:
     }
     if q["question_type"] in ("MCQ", "TrueFalse"):
         legacy["options"] = q["options"]
-    else:
+    elif q["question_type"] != "FillBlank":
         legacy["ideal_answer"] = q.get("ideal_answer") or q["answer"]
         legacy["rubric"] = q.get("rubric") or []
     if true_false:
