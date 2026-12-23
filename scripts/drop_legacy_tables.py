@@ -41,7 +41,7 @@ PLAN = {
     "sales_channels": [("core-auth-service", None, "sales_channels")],
     "assessments": [("assessment-engine", None, "assessments")],
     "attempts": [("assessment-engine", "attempt_type = 'assessment'", "attempts"),
-                 ("roleplay-service", "attempt_type IN ('lead_roleplay', 'lead_practice')", "attempts")],
+                 ("roleplay-service", "attempt_type IN ('lead_roleplay', 'lead_practice')", "lead_calls")],
     "leads": [("roleplay-service", None, "leads")],
     "test_progress": [],  # no owner: the monolith's old test progress, dropped only while empty
 }

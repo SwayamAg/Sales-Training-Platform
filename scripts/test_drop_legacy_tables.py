@@ -77,5 +77,5 @@ def test_drops_only_what_the_owners_hold_after_a_backup():
     backup = tool.apply(LEGACY, ready)
     after = tables(LEGACY)
     assert not set(ready) & after and "leads" in after
-    assert {"policies", "documents", "learning_assets", "user_progress"} <= after  # still the monolith's
+    assert {"policies", "uploaded_files", "learning_assets", "user_progress"} <= after  # still the monolith's
     assert tables(backup) == before, "the backup is the database as it was"
